@@ -1,6 +1,6 @@
-# FrameBoost for Unity 6
+# FrameBoost for Unity 6 (Built-in Render Pipeline)
 
-FrameBoost makes your Unity 6 game run at higher frame rates. It is for games that use the Built-in Render Pipeline.
+FrameBoost makes your Unity 6 game run at higher frame rates. This version is for games that use the Built-in Render Pipeline. It is in the branch `BiRP` of this repository.
 
 It adds:
 
@@ -36,14 +36,18 @@ There are two ways. Take the one you like better.
 3. Paste this and click **Install**:
 
    ```
-   https://github.com/ATG-Simulator/FrameBoost-Unity.git
+   https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP
    ```
+
+   The end of the address, `#BiRP`, is important. It means "Built-in Render Pipeline".
 
 **From a folder.** No Git needed.
 
-1. On this page, click **Code**, then **Download ZIP**. Unpack the zip. Keep the folder, because your project uses it from there.
+1. Open the [branch `BiRP`](https://github.com/ATG-Simulator/FrameBoost-Unity/tree/BiRP), click **Code**, then **Download ZIP**. Unpack the zip. Keep the folder, because your project uses it from there.
 2. In Unity, open **Window > Package Manager**. In newer versions it is **Window > Package Management > Package Manager**.
 3. Click **+**, then **Install package from disk**, and select `package.json` in that folder.
+
+**Did you install 1.0.0 without `#BiRP`?** Then install it again with the address above. The address without `#BiRP` is planned to become a version for URP, which will not work in your project.
 
 ### Step 2: Switch it on
 

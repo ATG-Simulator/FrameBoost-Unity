@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- The version for the Built-in Render Pipeline now has its own branch, `BiRP`. Install it with this address: `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`
+- Nothing has changed in the code.
+
 ## 1.0.0
 
 First public release.

@@ -1,0 +1,9 @@
+* text=auto
+*.bat text eol=crlf
+*.dll binary
+*.exr binary
+*.png binary
+*.sh text eol=lf
+# DLSSNR-AMD's files, byte for byte as published by its author
+DLSS5-AMD~/** -text
+src~/third_party/dlssnr-amd/** -text

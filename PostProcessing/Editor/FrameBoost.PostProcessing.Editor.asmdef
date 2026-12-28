@@ -1,0 +1,30 @@
+{
+    "name": "FrameBoost.PostProcessing.Editor",
+    "rootNamespace": "FrameBoost.PostProcessing",
+    "references": [
+        "FrameBoost.Runtime",
+        "FrameBoost.Editor",
+        "FrameBoost.PostProcessing",
+        "Unity.Postprocessing.Runtime",
+        "Unity.Postprocessing.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "FRAMEBOOST_PPV2"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.postprocessing",
+            "expression": "3.0.0",
+            "define": "FRAMEBOOST_PPV2"
+        }
+    ],
+    "noEngineReferences": false
+}

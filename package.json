@@ -1,0 +1,38 @@
+{
+  "name": "com.atg-simulator.frameboost",
+  "displayName": "FrameBoost",
+  "version": "1.0.0",
+  "unity": "6000.0",
+  "description": "Higher frame rates for Unity 6 games with the Built-in Render Pipeline: AMD FSR upscaling and Frame Generation, NVIDIA DLSS, DLAA, DLSS Frame Generation and Reflex, with an in-game menu. Windows x64, Direct3D 12.\n\nDLSS and FSR are included. DLSS 5 (experimental) needs one file that you add yourself, see the README. It is also prepared for AMD Radeon RX 9000 cards, but not tested on one yet.",
+  "documentationUrl": "https://github.com/ATG-Simulator/FrameBoost-Unity#readme",
+  "changelogUrl": "https://github.com/ATG-Simulator/FrameBoost-Unity/blob/main/CHANGELOG.md",
+  "licensesUrl": "https://github.com/ATG-Simulator/FrameBoost-Unity/blob/main/LICENSE-EXCEPTIONS.md",
+  "license": "LGPL-3.0-only WITH LGPL-3.0-linking-exception",
+  "dependencies": {
+    "com.unity.modules.imgui": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0"
+  },
+  "keywords": [
+    "dlss",
+    "dlaa",
+    "fsr",
+    "frame generation",
+    "reflex",
+    "upscaling",
+    "performance",
+    "fps",
+    "built-in render pipeline",
+    "d3d12"
+  ],
+  "author": {
+    "name": "ImDanoush",
+    "url": "https://atg-simulator.com"
+  },
+  "samples": [
+    {
+      "displayName": "Artifact Bench",
+      "description": "A test scene with ten stations that show typical upscaling and frame generation problems: thin lines, fine textures, ghosting, particles and more. Build it as a Windows game to compare DLSS and FSR.",
+      "path": "Samples~/ArtifactBench"
+    }
+  ]
+}

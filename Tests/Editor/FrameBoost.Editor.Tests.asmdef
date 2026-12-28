@@ -1,0 +1,25 @@
+{
+    "name": "FrameBoost.Editor.Tests",
+    "rootNamespace": "FrameBoost.Editor.Tests",
+    "references": [
+        "FrameBoost.Runtime",
+        "FrameBoost.Editor",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

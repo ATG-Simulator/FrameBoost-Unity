@@ -1,5 +1,4 @@
-// Tests FrameBoostNrAmd.dll without Unity, on a real D3D12 device with a moving test picture. Messages from the D3D12 debug layer
-// count as failures. How to build and run it: Documentation~/TESTING.md.
+// Messages from the D3D12 debug layer count as failures. How to build and run it: Documentation~/TESTING.md.
 //
 // amd_host.exe <dll> <folder with dlssnr-amd> <adapter index> <mode> [frames] [w h]
 //   refuse    not an RX 9000: it has to say why, and leave every frame as it is
@@ -37,7 +36,7 @@ static float Half(uint16_t h)
     const float v = e == 31 ? (m ? NAN : INFINITY) : e ? std::ldexp(1024.f + m, e - 25) : std::ldexp((float)m, -24);
     return h & 0x8000 ? -v : v;
 }
-static uint16_t ToHalf(float v) // good enough for the small numbers here
+static uint16_t ToHalf(float v) // only right for small numbers
 {
     uint16_t s = v < 0 ? 0x8000 : 0;
     v = std::fabs(v);
@@ -83,7 +82,6 @@ static D3D12_RESOURCE_DESC Buf(UINT64 size)
 
 struct Pixels { UINT w, h, channels; std::vector<uint16_t> v; };
 
-// Texture <-> memory. The texture is in COMMON before and after.
 static void Transfer(ID3D12Resource* tex, Pixels& p, bool upload)
 {
     const UINT row = (p.w * p.channels * 2 + 255) & ~255u;
@@ -125,7 +123,6 @@ static void Transfer(ID3D12Resource* tex, Pixels& p, bool upload)
     l->Release(); a->Release(); buf->Release();
 }
 
-// Gradient, checkerboard and a soft disc, moved right by `shift` and down by `down` pixels.
 static Pixels Picture(UINT w, UINT h, int shift, int down = 0)
 {
     Pixels p{w, h, 4, std::vector<uint16_t>((size_t)w * h * 4)};
@@ -159,7 +156,7 @@ struct Scene
         f.passes = 1; f.intensity = 1; f.localStructure = f.localTone = 1; f.skinStructure = -1; f.autoMask = 1;
     }
     ~Scene() { WaitIdle(); color->Release(); motion->Release(); }
-    void Motion(float right, float down) // in pixels, since the last frame
+    void Motion(float right, float down)
     {
         Pixels m{rw, rh, 2, std::vector<uint16_t>((size_t)rw * rh * 2)};
         for (size_t i = 0; i < m.v.size(); i += 2) { m.v[i] = ToHalf(right / w); m.v[i + 1] = ToHalf(down / h); } // like Unity: current - previous
@@ -181,14 +178,13 @@ struct Scene
 static std::string Text() { char t[512]; Status(t, sizeof t); return t; }
 
 static bool Finite(const Pixels& p) { for (uint16_t v : p.v) if ((v & 0x7c00) == 0x7c00) return false; return true; }
-static double Difference(const Pixels& a, const Pixels& b) // the largest one, without alpha
+static double Difference(const Pixels& a, const Pixels& b)
 {
     double d = 0;
     for (size_t i = 0; i < a.v.size(); ++i) if (i % 4 != 3) d = (std::max)(d, (double)std::fabs(Half(a.v[i]) - Half(b.v[i])));
     return d;
 }
 
-// Average difference. Leaves out the borders, where the picture wraps around.
 static double Inside(const Pixels& a, const Pixels& b)
 {
     double sum = 0;
@@ -199,7 +195,6 @@ static double Inside(const Pixels& a, const Pixels& b)
     return sum / n;
 }
 
-// Runs frames until the network works, fails, or the time is over.
 static int WaitReady(Scene& s, uint32_t& index, int seconds)
 {
     int state = kFbNrAmdPreparing;
@@ -287,7 +282,7 @@ int wmain(int argc, wchar_t** argv)
         else if (mode == L"motion")
         {
             CHECK(WaitReady(s, index, 600) == kFbNrAmdRan);
-                        // {movement x, y, vectors x, y}: still, moving right, moving right with reversed vectors, then the same downwards
+            // {movement x, y, vectors x, y}
             const int cases[5][4] = {{0, 0, 0, 0}, {24, 0, 24, 0}, {24, 0, -24, 0}, {0, 12, 0, 12}, {0, 12, 0, -12}};
             Pixels out[5];
             for (int i = 0; i < 5; ++i)

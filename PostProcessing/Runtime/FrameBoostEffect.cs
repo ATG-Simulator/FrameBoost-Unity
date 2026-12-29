@@ -1,4 +1,3 @@
-// The FrameBoost effect for Post Processing v2. Only compiled when com.unity.postprocessing is installed.
 using System;
 using UnityEngine.Rendering.PostProcessing;
 
@@ -6,8 +5,7 @@ namespace FrameBoost.PostProcessing
 {
     /// <summary>
     /// An on/off switch: FrameBoost runs on every camera that an active volume with this effect reaches. All other values are in
-    /// <see cref="FrameBoostRuntime.Settings"/>, the same ones the in-game menu shows. The switching is done in
-    /// <see cref="FrameBoostVolumes"/>.
+    /// <see cref="FrameBoostRuntime.Settings"/>.
     /// </summary>
     [Serializable]
     [PostProcess(typeof(FrameBoostEffectRenderer), PostProcessEvent.AfterStack, "FrameBoost/FrameBoost", false)]

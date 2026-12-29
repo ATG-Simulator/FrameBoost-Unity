@@ -1,8 +1,7 @@
-// Loads GfxPluginFrameBoost.dll like Unity does and checks the C functions, the DXGI hooks and the swap chain wrapper. Run it in a
-// folder without the NVIDIA and AMD DLLs, because it expects them to be missing. How to build it: Documentation~/TESTING.md.
+// Run it in a folder without the NVIDIA and AMD DLLs, because it expects them to be missing. How to build it:
+// Documentation~/TESTING.md.
 //
-// smoke_host.exe [path to GfxPluginFrameBoost.dll], returns 0 when everything passed. The fake Unity here only knows
-// IUnityGraphics and never reports a device.
+// smoke_host.exe [path to GfxPluginFrameBoost.dll], returns 0 when everything passed.
 #include "fb.h"
 #include <cstdio>
 #include <string>
@@ -37,7 +36,6 @@ static IUnityInterface* UNITY_INTERFACE_API GetInterfaceSplit(unsigned long long
 static void UNITY_INTERFACE_API RegisterInterface(UnityInterfaceGUID, IUnityInterface*) {}
 static void UNITY_INTERFACE_API RegisterInterfaceSplit(unsigned long long, unsigned long long, IUnityInterface*) {}
 
-// Not a D3D12 queue, so the hook has to pass it on to DXGI.
 struct NotAQueue : IUnknown
 {
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void** o) override { *o = nullptr; return E_NOINTERFACE; }
@@ -67,18 +65,17 @@ int main(int argc, char** argv)
     IUnityInterfaces ui = {GetInterface, RegisterInterface, GetInterfaceSplit, RegisterInterfaceSplit};
     load(&ui);
     CHECK(g_callback != nullptr);
-    CHECK(apiVersion() == 4);
+    CHECK(apiVersion() == 6);
 
     Caps caps{};
     caps.structSize = 1;
-    CHECK(getCaps(&caps) == 0); // wrong struct size
+    CHECK(getCaps(&caps) == 0);
     caps.structSize = sizeof(Caps);
     CHECK(getCaps(&caps) == 1);
     CHECK(caps.isEditor == 0);
     CHECK(caps.hooksInstalled == 1);
     CHECK(caps.slLoaded == 0 && caps.ffxLoaded == 0);
 
-        // Without DLSS, FSR and a device we get the fixed ratios (return value 2).
     uint32_t rw = 0, rh = 0;
     CHECK(renderSize(2, 1, 1920, 1080, &rw, &rh) == 2 && rw == 1280 && rh == 720);   // FSR Quality, 1.5x
     CHECK(renderSize(1, 3, 3840, 2160, &rw, &rh) == 2 && rw == 1920 && rh == 1080);  // DLSS Performance, 2x
@@ -91,14 +88,12 @@ int main(int argc, char** argv)
     CHECK(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))));
     if (factory)
     {
-                // The v-table is shared, so a new factory has our functions too.
         void** vt = *reinterpret_cast<void***>(factory);
         MEMORY_BASIC_INFORMATION mbi{};
         VirtualQuery(vt[15], &mbi, sizeof(mbi));
         CHECK(mbi.AllocationBase == m);
         VirtualQuery(vt[10], &mbi, sizeof(mbi));
         CHECK(mbi.AllocationBase == m);
-                // DXGI refuses this fake device. It just must not crash.
         NotAQueue fake;
         DXGI_SWAP_CHAIN_DESC1 d{};
         d.Width = 64; d.Height = 64; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
@@ -110,7 +105,6 @@ int main(int argc, char** argv)
         factory->Release();
     }
 
-        // A real queue. Without DLSS and FSR we get a normal swap chain inside our wrapper.
     {
         WNDCLASSW wc{};
         wc.lpfnWndProc = DefWindowProcW;
@@ -144,7 +138,6 @@ int main(int argc, char** argv)
                 CHECK(c.swapchainKind == kSwapNative);
                 CHECK(c.backbufferWidth == 320 && c.backbufferHeight == 240 && c.backbufferFormat == DXGI_FORMAT_R8G8B8A8_UNORM);
                 IDXGISwapChain3* sc3 = nullptr;
-                                // Has to be the wrapper again, not the swap chain inside.
                 CHECK(SUCCEEDED(sc->QueryInterface(IID_PPV_ARGS(&sc3))) && sc3 == reinterpret_cast<IDXGISwapChain3*>(sc));
                 ID3D12Resource* bb = nullptr;
                 CHECK(SUCCEEDED(sc3->GetBuffer(sc3->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&bb))));
@@ -154,7 +147,6 @@ int main(int argc, char** argv)
                 CHECK(SUCCEEDED(sc3->ResizeBuffers(0, 400, 300, DXGI_FORMAT_UNKNOWN, 0)));
                 getCaps(&c);
                 CHECK(c.backbufferWidth == 400 && c.backbufferHeight == 300);
-                                // The last Release deletes the wrapper.
                 sc3->Release();
                 CHECK(sc->Release() == 0);
                 getCaps(&c);
@@ -165,11 +157,10 @@ int main(int argc, char** argv)
             device->Release();
         }
         else
-            printf("skipping phase 2: no D3D12 device in this environment\n");
+            printf("no D3D12 device here, the remaining checks are skipped\n");
         if (hwnd) DestroyWindow(hwnd);
     }
 
-        // Writes <exe>.cfg into %LOCALAPPDATA%\FrameBoost. Only affects this test.
     CHECK(saveCfg(3, 1, 1, 0, 1) == 1);
     char line[1100];
     int lines = 0;
@@ -183,7 +174,7 @@ int main(int argc, char** argv)
         void** vt = *reinterpret_cast<void***>(f2);
         MEMORY_BASIC_INFORMATION mbi{};
         VirtualQuery(vt[15], &mbi, sizeof(mbi));
-        CHECK(mbi.AllocationBase != m); // the original function is back
+        CHECK(mbi.AllocationBase != m);
         f2->Release();
     }
     printf("%s (%d failures)\n", g_failures ? "SMOKE TEST FAILED" : "SMOKE TEST PASSED", g_failures);

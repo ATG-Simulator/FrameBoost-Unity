@@ -1,5 +1,3 @@
-// Tools > FrameBoost > Samples > Build Artifact Bench Scene. Makes the textures, materials, meshes and the scene from code, so
-// nothing in it comes from a third party. The README of the sample describes the stations.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,7 +27,6 @@ namespace FrameBoost.Samples
             if (path != null) Debug.Log("[ArtifactBench] built " + path);
         }
 
-        /// <summary>Returns the path of the scene, or null when an open scene has unsaved changes.</summary>
         public static string Build()
         {
             for (int i = 0; i < EditorSceneManager.sceneCount; i++)
@@ -53,7 +50,6 @@ namespace FrameBoost.Samples
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             string scenePath = s_root + "/ArtifactBench.unity";
 
-            // Environment, light, camera
             RenderSettings.skybox = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Skybox.mat");
             RenderSettings.ambientMode = AmbientMode.Skybox;
             RenderSettings.fog = false;
@@ -70,7 +66,7 @@ namespace FrameBoost.Samples
             cam.nearClipPlane = 0.05f;
             cam.farClipPlane = 5000f;
             cam.fieldOfView = 60f;
-            cam.allowMSAA = false;   // FrameBoost needs MSAA off
+            cam.allowMSAA = false;
             cam.allowHDR = true;
             camGo.AddComponent<AudioListener>();
             FrameBoostSetup.AddToCamera(cam);
@@ -81,23 +77,22 @@ namespace FrameBoost.Samples
             bench.benchCamera = cam;
             var stations = new List<ArtifactBenchStation>();
 
-            // Textures and materials that several stations use
             Texture2D checker = Tex("checker_2x2", 256, false, (x, y) => ((x / 128 + y / 128) & 1) == 0 ? Gray(0.85f) : Gray(0.12f));
             Texture2D checker1px = Tex("checker_1px", 512, false, (x, y) => ((x + y) & 1) == 0 ? Color.white : Color.black);
             Texture2D zone = Tex("zone_plate", 1024, false, (x, y) =>
             {
-                float dx = x - 511.5f, dy = y - 511.5f; // 0.5 cycles per texel (Nyquist) at the edge
+                float dx = x - 511.5f, dy = y - 511.5f;
                 return Gray(0.5f + 0.5f * Mathf.Cos(Mathf.PI * (dx * dx + dy * dy) / 1024f));
             });
             Texture2D star = Tex("siemens_star", 1024, false, (x, y) =>
             {
                 float dx = x - 511.5f, dy = y - 511.5f;
                 if (dx * dx + dy * dy > 500f * 500f) return Gray(0.5f);
-                return Mathf.Sin(36f * Mathf.Atan2(dy, dx)) >= 0f ? Color.white : Color.black; // 72 wedges
+                return Mathf.Sin(36f * Mathf.Atan2(dy, dx)) >= 0f ? Color.white : Color.black;
             });
             Texture2D gratings = Tex("gratings", 1024, false, (x, y) =>
             {
-                int[] periods = { 2, 3, 4, 6 };                 // 1, 1.5, 2 and 3 texels wide. Vertical lines on the left, horizontal on the right
+                int[] periods = { 2, 3, 4, 6 };
                 int p = periods[y / 256];
                 int c = x < 512 ? x : y;
                 return (c % p) < p / 2f ? Color.white : Color.black;
@@ -113,7 +108,7 @@ namespace FrameBoost.Samples
                 float r = Mathf.Clamp01(new Vector2(x - 31.5f, y - 31.5f).magnitude / 32f);
                 return new Color(1f, 1f, 1f, (1f - r) * (1f - r));
             }, alpha: true);
-            Texture2D gradient = Tex("dark_gradient", 1024, false, (x, y) => Gray(0.25f * x / 1023f)); // 8-bit, to see banding
+            Texture2D gradient = Tex("dark_gradient", 1024, false, (x, y) => Gray(0.25f * x / 1023f));
             Texture2D bumps = NormalTexture();
 
             Material mFloor = Mat("Floor", Color.white, checker, new Vector2(1000f, 1000f));
@@ -126,21 +121,19 @@ namespace FrameBoost.Samples
             var floor = Prim(PrimitiveType.Plane, "Floor", null, new Vector3(5f * BaySpacing, 0f, 0f), Vector3.zero, new Vector3(200f, 1f, 200f), mFloor);
             floor.isStatic = true;
 
-            // 0: overview
             stations.Add(Station(benchGo, "Overview", "The whole bench. Horizon of the 2 m checker floor: moire, crawling and flicker far away; " +
                 "shimmer of thin geometry at distance. Switch stations with 1-9.", new Vector3(5f * BaySpacing, 45f, -80f),
                 new Vector3(5f * BaySpacing, 0f, 20f), ArtifactBench.CameraMotion.Still, 90f));
 
-            // 1: thin geometry
             {
                 Transform bay = Bay(1, "Thin geometry", mWall, out float x);
-                for (int k = 0; k < 12; k++) // 20 cm down to 0.7 mm
+                for (int k = 0; k < 12; k++)
                 {
                     float d = 0.2f * Mathf.Pow(0.6f, k);
                     Prim(PrimitiveType.Cylinder, $"Pole {d * 1000f:F1}mm", bay, new Vector3(-8f + k * 1.45f, 3f, 5f), Vector3.zero, new Vector3(d, 3f, d), mWire);
                 }
                 Label(bay, "poles 200 mm -> 0.7 mm", new Vector3(3f, 0.7f, 4.5f), 0.08f);
-                for (int k = 0; k < 6; k++) // power lines against the sky
+                for (int k = 0; k < 6; k++)
                 {
                     float d = 0.04f * Mathf.Pow(0.7f, k);
                     Prim(PrimitiveType.Cylinder, $"Wire {d * 1000f:F1}mm", bay, new Vector3(0f, 9.5f + k * 0.6f, 12f), new Vector3(0f, 0f, 90f), new Vector3(d, 20f, d), mWire);
@@ -164,7 +157,6 @@ namespace FrameBoost.Samples
                     new Vector3(x, 1.7f, -7f), new Vector3(x, 4f, 8f), ArtifactBench.CameraMotion.Drift, 15f));
             }
 
-            // 2: texture detail
             {
                 Transform bay = Bay(2, "Texture detail", mWall, out float x);
                 Board(bay, "Zone plate", zone, new Vector3(-7.5f, 2.2f, 6f), 3.2f);
@@ -179,7 +171,6 @@ namespace FrameBoost.Samples
                     new Vector3(x, 2.2f, -5f), new Vector3(x, 3.5f, 8f), ArtifactBench.CameraMotion.Still, 12f));
             }
 
-            // 3: specular aliasing
             {
                 Transform bay = Bay(3, "Specular aliasing", mWall, out float x);
                 for (int row = 0; row < 4; row++)
@@ -208,7 +199,6 @@ namespace FrameBoost.Samples
                     new Vector3(x, 1.8f, -6f), new Vector3(x, 2f, 6f), ArtifactBench.CameraMotion.Still, 12f));
             }
 
-            // 4: motion and ghosting
             {
                 Material mCheckerWall = Mat("CheckerWall", Color.white, checker, new Vector2(13f, 4.5f));
                 Transform bay = Bay(4, "Motion and ghosting", mCheckerWall, out float x);
@@ -239,7 +229,6 @@ namespace FrameBoost.Samples
                     new Vector3(x, 3f, -6f), new Vector3(x, 3.5f, 8f), ArtifactBench.CameraMotion.Still, 14f));
             }
 
-            // 5: transparency, particles, moving textures
             {
                 Transform bay = Bay(5, "Transparency and particles", mWall, out float x);
                 for (int k = 0; k < 5; k++)
@@ -268,7 +257,6 @@ namespace FrameBoost.Samples
                     new Vector3(x, 2.2f, -6f), new Vector3(x, 3f, 8f), ArtifactBench.CameraMotion.Still, 14f));
             }
 
-            // 6: disocclusion
             {
                 Material mDetailWall = Mat("DetailWall", Color.white, gratings, new Vector2(6f, 2f));
                 Transform bay = Bay(6, "Disocclusion", mDetailWall, out float x);
@@ -283,7 +271,6 @@ namespace FrameBoost.Samples
                     new Vector3(x, 1.8f, -6f), new Vector3(x, 3f, 8f), ArtifactBench.CameraMotion.Strafe, 11f));
             }
 
-            // 7: foliage (alpha test)
             {
                 Transform bay = Bay(7, "Foliage", mWall, out float x);
                 Material mGrass = Mat("Grass", Color.white, grass, mode: 1, smoothness: 0.2f);
@@ -301,7 +288,6 @@ namespace FrameBoost.Samples
                     new Vector3(x, 1.2f, -5f), new Vector3(x, 1f, 8f), ArtifactBench.CameraMotion.PanSlow, 10f));
             }
 
-            // 8: HDR, emissive, banding
             {
                 Transform bay = Bay(8, "HDR and emissive", mDark, out float x);
                 var rng = new Random(8);
@@ -326,15 +312,14 @@ namespace FrameBoost.Samples
                     new Vector3(x, 2.5f, -5f), new Vector3(x, 3f, 8f), ArtifactBench.CameraMotion.Drift, 12f));
             }
 
-            // 9: depth range and the sky
             {
-                Transform bay = Bay(9, "Depth and sky", null, out float x); // a wall would hide the far blocks
+                Transform bay = Bay(9, "Depth and sky", null, out float x);
                 float[] far = { 300f, 800f, 2000f };
                 for (int k = 0; k < far.Length; k++)
                     Prim(PrimitiveType.Cube, $"Far block {far[k]} m", bay, new Vector3(-30f + k * 30f, far[k] * 0.02f, far[k]), new Vector3(0f, 30f, 0f), Vector3.one * far[k] * 0.04f, mWall);
                 for (int k = 0; k < 7; k++)
                     Prim(PrimitiveType.Cylinder, "Antenna", bay, new Vector3(-12f + k * 4f, 10f, 20f + k * 6f), Vector3.zero, new Vector3(0.05f, 10f, 0.05f), mWire);
-                for (int k = 0; k < 6; k++) // simple trees against the sky
+                for (int k = 0; k < 6; k++)
                 {
                     Prim(PrimitiveType.Cylinder, "Trunk", bay, new Vector3(-10f + k * 4f, 2f, 30f), Vector3.zero, new Vector3(0.15f, 2f, 0.15f), mWire);
                     Prim(PrimitiveType.Sphere, "Crown", bay, new Vector3(-10f + k * 4f, 5f, 30f), Vector3.zero, Vector3.one * 2.4f, mDark);
@@ -347,7 +332,6 @@ namespace FrameBoost.Samples
 
             bench.stations = stations.ToArray();
 
-            // Realtime light only. The bake just makes the ambient light and the default reflection.
             var lighting = new LightingSettings { name = "ArtifactBench_Lighting", bakedGI = false };
 #if !UNITY_6000_7_OR_NEWER // deprecated in 6000.7, where it is already off by default
             lighting.realtimeGI = false;
@@ -421,7 +405,7 @@ namespace FrameBoost.Samples
             tm.anchor = TextAnchor.MiddleCenter;
             tm.alignment = TextAlignment.Center;
             tm.color = color ?? Color.white;
-            go.GetComponent<MeshRenderer>().sharedMaterial = s_textMat; // hidden behind geometry, unlike the font's own material
+            go.GetComponent<MeshRenderer>().sharedMaterial = s_textMat;
             go.AddComponent<ArtifactBenchLabel>();
             return go;
         }
@@ -456,7 +440,7 @@ namespace FrameBoost.Samples
             var go = new GameObject(name);
             go.transform.SetParent(bay, false);
             go.transform.localPosition = localPos;
-            go.transform.localEulerAngles = new Vector3(-90f, 0f, 0f); // cone points up
+            go.transform.localEulerAngles = new Vector3(-90f, 0f, 0f);
             var ps = go.AddComponent<ParticleSystem>();
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             ps.useAutoRandomSeed = false;
@@ -552,7 +536,7 @@ namespace FrameBoost.Samples
             imp.alphaTestReferenceValue = 0.5f;
             imp.filterMode = FilterMode.Trilinear;
             imp.wrapMode = TextureWrapMode.Repeat;
-            imp.textureCompression = TextureImporterCompression.Uncompressed; // the patterns must stay exact
+            imp.textureCompression = TextureImporterCompression.Uncompressed;
             imp.maxTextureSize = Mathf.Max(size, 32);
             imp.SaveAndReimport();
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
@@ -578,7 +562,6 @@ namespace FrameBoost.Samples
             }, alpha: true);
         }
 
-        // Tileable bumps: a sum of sine waves with a whole number of periods.
         static Texture2D NormalTexture()
         {
             const int n = 512;
@@ -604,7 +587,6 @@ namespace FrameBoost.Samples
             }, normalMap: true);
         }
 
-        // Cards for alpha-tested plants. Grass: three crossed cards per tuft, spread over `area`. Bush: cards at random angles in a box.
         static Mesh CardMesh(string name, int seed, int count, Vector3 area, float width, float height, bool cluster)
         {
             var rng = new Random(seed);

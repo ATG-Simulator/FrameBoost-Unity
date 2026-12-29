@@ -12,7 +12,7 @@ namespace FrameBoost.Editor.Tests
         public void StructsMatchTheNativePlugin()
         {
             Assert.AreEqual(92, Marshal.SizeOf<NativeSettings>());
-            Assert.AreEqual(408, Marshal.SizeOf<NativeFrame>());
+            Assert.AreEqual(424, Marshal.SizeOf<NativeFrame>());
             Assert.AreEqual(948, Marshal.SizeOf<NativeCaps>());
         }
 
@@ -32,7 +32,7 @@ namespace FrameBoost.Editor.Tests
         {
             string cache = FrameBoostDlss5Amd.CacheFolder, folder = Path.GetFullPath("Temp/FrameBoost test");
             string dll = Path.Combine(folder, "nvngx_dlssnr.dll"), model = Path.Combine(folder, "cache", "CC_SMALL_FP8.bin");
-            string converter = Path.Combine(folder, "converter.cmd"); // stand-in that writes a fixed file
+            string converter = Path.Combine(folder, "converter.cmd");
             try
             {
                 Directory.CreateDirectory(folder);
@@ -51,7 +51,6 @@ namespace FrameBoost.Editor.Tests
                 Assert.IsNull(FrameBoostDlss5Amd.Convert(dll, converter));
                 StringAssert.StartsWith("converted", File.ReadAllText(model));
 
-                // The real converter refuses a file it doesn't know, and the old result is gone.
                 string error = FrameBoostDlss5Amd.Convert(dll, Path.Combine(FrameBoostDlss5Amd.PackageFolder, FrameBoostDlss5Amd.Converter));
                 StringAssert.Contains("310.9.16", error);
                 Assert.IsFalse(File.Exists(model));

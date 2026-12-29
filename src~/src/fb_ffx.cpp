@@ -1,10 +1,5 @@
 // FSR upscaling and FSR frame generation through AMD's FFX API (FSR SDK 2.3.0). The .md files named here are in the SDK under
 // Kits/FidelityFX/docs/.
-//
-//   g_swapCtx   the frame generation swap chain, lives as long as Unity's swap chain
-//   g_fg        frame generation
-//   g_upscale   the upscaler
-//
 // g_fg and g_upscale are made again when the size, the flags or a format changes. The old one is destroyed later, once the GPU
 // is done with it (ReplacedContexts). If a configuration can't be created, it is not tried again every frame (g_*FailedKey).
 //
@@ -29,7 +24,6 @@ namespace fb
 {
 namespace
 {
-// From amd_fidelityfx_loader_dx12.dll.
 PfnFfxCreateContext p_create = nullptr;
 PfnFfxDestroyContext p_destroy = nullptr;
 PfnFfxConfigure p_configure = nullptr;
@@ -57,7 +51,7 @@ struct FgKey
         return w == o.w && h == o.h && flags == o.flags && hudlessFormat == o.hudlessFormat && backBufferFormat == o.backBufferFormat;
     }
 } g_fgKey, g_fgFailedKey;
-std::mutex g_fgLock;                              // see the top of the file
+std::mutex g_fgLock;
 std::atomic<uint64_t> g_lockUses{0}, g_lockContended{0};
 
 void AcquireFgLock()
@@ -145,7 +139,6 @@ struct ReplacedContexts
     }
 } g_oldUpscale, g_oldFg; // g_oldFg needs g_fgLock
 
-// Only moves the context to g_oldFg, it is destroyed later.
 void StopFrameGeneration()
 {
     if (g_fg)
@@ -188,12 +181,11 @@ void FfxMessage(uint32_t type, const wchar_t* message)
     Log(type == FFX_API_MESSAGE_TYPE_ERROR ? kLogError : kLogWarn, "FSR: %s", utf8);
 }
 
-// The FSR swap chain calls this during Present (frame-interpolation-swap-chain.md, "Recording and dispatching").
 ffxReturnCode_t DispatchFrameGenerationCallback(ffxDispatchDescFrameGeneration* params, void* userCtx)
 {
     return p_dispatch(reinterpret_cast<ffxContext*>(userCtx), &params->header);
 }
-} // namespace
+}
 
 bool FFX_Load()
 {
@@ -225,7 +217,6 @@ bool FFX_Active()
     return g_loaded;
 }
 
-// Works without a context, but needs the device. FB_GetRenderSize has a fallback when this fails.
 bool FFX_OptimalRenderSize(int quality, uint32_t outW, uint32_t outH, uint32_t* rw, uint32_t* rh)
 {
     if (!g_loaded || !G().device)
@@ -252,7 +243,6 @@ HRESULT FFX_CreateSwapChainForHwnd(IDXGIFactory* factory, ID3D12CommandQueue* qu
     if (g_swapCtx)
         FFX_OnSwapChainReleased();
 
-    // FFX takes non-const pointers.
     DXGI_SWAP_CHAIN_DESC1 d = *desc;
     DXGI_SWAP_CHAIN_FULLSCREEN_DESC fs{};
     if (fullscreen)
@@ -279,7 +269,7 @@ HRESULT FFX_CreateSwapChainForHwnd(IDXGIFactory* factory, ID3D12CommandQueue* qu
         return E_FAIL;
     }
     g_ffxSwapChain = *out;
-    g_backBufferFormat = desc->Format; // FFX_PrepareFrameGeneration notices later changes
+    g_backBufferFormat = desc->Format;
     G().caps.ffxFgReady = 1;
     ProviderVersion(&g_swapCtx, G().caps.ffxFgVersion, sizeof(G().caps.ffxFgVersion));
     return S_OK;
@@ -331,7 +321,6 @@ void FFX_FrameGenerationOff()
     G().caps.fgPresenting = 0;
 }
 
-// The caller has put the inputs and the output into the right states (DoUpscale).
 bool FFX_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s)
 {
     if (!g_loaded || !G().device)
@@ -349,14 +338,14 @@ bool FFX_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings&
     g_oldUpscale.DestroyFinished();
     const UpscaleKey key{f.outputWidth, f.outputHeight, flags};
     if (!g_upscale && key == g_upscaleFailedKey)
-        return false; // this one failed before
+        return false;
     if (!g_upscale || !(g_upscaleKey == key))
     {
         g_oldUpscale.Add(g_upscale);
         ffxCreateContextDescUpscale c{};
         c.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
         c.flags = flags;
-        c.maxRenderSize = {f.outputWidth, f.outputHeight}; // enough for every mode
+        c.maxRenderSize = {f.outputWidth, f.outputHeight};
         c.maxUpscaleSize = {f.outputWidth, f.outputHeight};
         c.fpMessage = &FfxMessage;
         ffxCreateContextDescUpscaleVersion v{};
@@ -385,8 +374,7 @@ bool FFX_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings&
     d.color = ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(f.color), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
     d.depth = ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(f.depth), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
     d.motionVectors = ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(f.motion), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
-    // We have none of these.
-    d.exposure = ffxApiGetResourceDX12(nullptr);
+    d.exposure = ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(f.exposure), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
     d.reactive = ffxApiGetResourceDX12(nullptr);
     d.transparencyAndComposition = ffxApiGetResourceDX12(nullptr);
     d.output = ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(f.output), FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -427,7 +415,6 @@ void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, c
     uint32_t hudlessFormat = FFX_API_SURFACE_FORMAT_UNKNOWN;
     if (f.hudless)
         hudlessFormat = ffxApiGetSurfaceFormatDX12(static_cast<ID3D12Resource*>(f.hudless)->GetDesc().Format);
-    // The format may have changed since the swap chain was created.
     if (G().caps.backbufferFormat != 0)
         g_backBufferFormat = static_cast<DXGI_FORMAT>(G().caps.backbufferFormat);
     uint32_t flags = 0;
@@ -439,7 +426,7 @@ void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, c
     g_oldFg.DestroyFinished();
     const FgKey key{f.outputWidth, f.outputHeight, flags, hudlessFormat, static_cast<uint32_t>(g_backBufferFormat)};
     if (!g_fg && key == g_fgFailedKey)
-        return; // this one failed before
+        return;
     if (!g_fg || !(g_fgKey == key))
     {
         StopFrameGeneration();
@@ -473,7 +460,6 @@ void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, c
             static_cast<int>(g_backBufferFormat), hudlessFormat);
     }
 
-    // From the frame itself, the current settings may already belong to a later frame.
     const bool enabled = (f.flags & kFrameGenerateFrames) && (f.flags & kFrameGameplay) && f.depth && f.motion;
     ffxConfigureDescFrameGeneration c{};
     c.header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;
@@ -534,4 +520,4 @@ void FFX_Shutdown()
     g_oldUpscale.DestroyAll();
     FFX_OnSwapChainReleased();
 }
-} // namespace fb
+}

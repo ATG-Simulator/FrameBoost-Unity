@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2
+
+- DLSS: bright shapes on a dark background are no longer drawn too thin on HDR cameras without Post Processing v2.
+- DLSS 5: thin bright lamps keep more of their light and glow. They lose up to 4 % now, before it was up to 20 %.
+- DLSS 5: dark areas keep their brightness and colour.
+- DLSS Frame Generation: it stays off for a moment when the window size changes, as NVIDIA's guide asks. Before, it came back too early.
+
 ## 1.0.1
 
 - The version for the Built-in Render Pipeline now has its own branch, `BiRP`. Install it with this address: `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`

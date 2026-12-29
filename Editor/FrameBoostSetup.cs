@@ -1,5 +1,3 @@
-// Tools > FrameBoost > Setup: checks the project, fixes what it can, and holds the build options.
-//
 // A fix that changes project settings or reimports something calls GUIUtility.ExitGUI(), because the rest of that OnGUI
 // call would work with old data.
 using System.Collections.Generic;
@@ -12,21 +10,17 @@ namespace FrameBoost.Editor
 {
     public sealed class FrameBoostSetup : EditorWindow
     {
-        /// <summary>AMD's FSR files and the DLSS 5 bridge.</summary>
         public static readonly string[] RuntimeFiles =
         {
             "amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll", "nvngx.dll",
         };
-        /// <summary>NVIDIA's files. You may delete them (see README.md), FSR works without them.</summary>
         public static readonly string[] NvidiaFiles =
         {
             "sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll",
             "nvngx_dlss.dll", "nvngx_dlssg.dll",
         };
 
-        /// <summary>The one file that is not in the package. Only DLSS 5 needs it.</summary>
         public const string Dlss5File = "nvngx_dlssnr.dll";
-        /// <summary>Where that file is in this project, or null.</summary>
         public static string Dlss5FilePath() => PluginImporter.GetImporters(BuildTarget.StandaloneWindows64).Select(i => i.assetPath)
             .FirstOrDefault(p => System.IO.Path.GetFileName(p).Equals(Dlss5File, System.StringComparison.OrdinalIgnoreCase));
         public static bool HasDlss5File() => Dlss5FilePath() != null;
@@ -34,7 +28,6 @@ namespace FrameBoost.Editor
         Vector2 _scroll;
         bool _hasDlss5File;
 
-        // Not looked up on every repaint.
         void OnEnable() => _hasDlss5File = HasDlss5File();
         void OnFocus() => _hasDlss5File = HasDlss5File();
         void OnProjectChange()
@@ -95,7 +88,6 @@ namespace FrameBoost.Editor
             PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, apis.ToArray());
         }
 
-        /// <summary>Null when it isn't in the project. With several copies, the one that goes into Windows x64 builds.</summary>
         public static PluginImporter FindPluginImporter()
         {
             PluginImporter first = null;
@@ -131,7 +123,7 @@ namespace FrameBoost.Editor
                 "DLSS, FSR and frame generation require Direct3D 12.", "Make Direct3D12 first", () =>
                 {
                     MakeD3D12First();
-                    GUIUtility.ExitGUI(); // Unity may ask for a restart
+                    GUIUtility.ExitGUI();
                 });
             PluginImporter importer = FindPluginImporter();
             Check(importer != null, "Native plugin present", "GfxPluginFrameBoost.dll is missing - reimport the package.", null, null);
@@ -215,7 +207,6 @@ namespace FrameBoost.Editor
             EditorGUILayout.EndScrollView();
         }
 
-        // One row: tick, "!" or cross, and a fix button when it failed.
         static void Check(bool ok, string label, string help, string fixLabel, System.Action fix, bool warningOnly = false)
         {
             EditorGUILayout.BeginHorizontal();

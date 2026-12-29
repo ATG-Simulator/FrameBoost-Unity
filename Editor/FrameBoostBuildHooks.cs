@@ -1,5 +1,3 @@
-// Runs with every Windows x64 build: warns about wrong project settings before it, and writes FrameBoost.boot.cfg afterwards.
-//
 // The plugin reads FrameBoost.boot.cfg when the game starts (LoadStartupConfig in fb_util.cpp). A player's own choice in
 // %LOCALAPPDATA%\FrameBoost\<exe>.cfg wins over it.
 using System.IO;
@@ -17,7 +15,6 @@ namespace FrameBoost.Editor
         public const string PluginFileName = "GfxPluginFrameBoost.dll";
         public int callbackOrder => 0;
 
-        /// <summary>Only warns, never stops the build.</summary>
         public void OnPreprocessBuild(BuildReport report)
         {
             if (report.summary.platform != BuildTarget.StandaloneWindows64)
@@ -87,7 +84,6 @@ namespace FrameBoost.Editor
                 Debug.LogWarning("[FrameBoost] NVIDIA files missing from the build: " + string.Join(", ", nvidia) + ". README.md explains how to put them back.");
         }
 
-        // Never stops the build. Without these files DLSS 5 just stays NVIDIA only.
         static void AddDlss5ForAmd(string pluginDir, bool wanted)
         {
             string why;
@@ -99,7 +95,7 @@ namespace FrameBoost.Editor
                     return;
                 why = FrameBoostDlss5Amd.AddToBuild(dlss5File, pluginDir);
             }
-            catch (System.Exception e) // file in use, disk full, converter blocked by a virus scanner
+            catch (System.Exception e)
             {
                 why = e.Message;
             }

@@ -6,10 +6,6 @@ using UnityEngine;
 
 namespace FrameBoost.Editor
 {
-    /// <summary>
-    /// The build options from the Setup window. Saved in ProjectSettings/FrameBoostBuildSettings.json and written into
-    /// FrameBoost.boot.cfg by every Windows build.
-    /// </summary>
     [Serializable]
     public sealed class FrameBoostBuildSettings
     {
@@ -26,7 +22,7 @@ namespace FrameBoost.Editor
         [Tooltip("Write verbose native logs.")]
         public bool verboseLog;
         [Tooltip("Put DLSS 5 for AMD Radeon RX 9000 (experimental) into builds that contain nvngx_dlssnr.dll. Adds about 200 MB.")]
-        public bool dlss5ForAmd = true;      // not in boot.cfg, it decides what gets copied
+        public bool dlss5ForAmd = true;
 
         static FrameBoostBuildSettings s_instance;
 

@@ -1,5 +1,3 @@
-// DLSS 5. On NVIDIA cards nvngx.dll (nvngx_bridge.cpp) does the work, on Radeon RX 9000 FrameBoostNrAmd.dll
-// (amd/fb_nr_amd.cpp). This file loads them and passes the frame on.
 #include "fb.h"
 #include "fb_nr_abi.h"
 #include "fb_nr_amd_abi.h"
@@ -48,9 +46,8 @@ bool Ensure()
     Log(kLogInfo, "DLSS 5: loaded nvngx.dll bridge");
     return true;
 }
-} // namespace
+}
 
-// Only looks if both files are there.
 void NR_Probe()
 {
     std::wstring dir = PluginDirectory();
@@ -60,7 +57,7 @@ void NR_Probe()
 
 bool NR_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s)
 {
-    if (!cl || !G().device || !f.output || !f.outputWidth || !f.outputHeight)
+    if (!cl || !G().device || !f.dlss5 || !f.outputWidth || !f.outputHeight)
         return false;
     int result = 0;
     if (Ensure())
@@ -68,7 +65,7 @@ bool NR_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& 
         FbNrInput in = {};
         in.device = G().device;
         in.cl = cl;
-        in.color = static_cast<ID3D12Resource*>(f.output);
+        in.color = static_cast<ID3D12Resource*>(f.dlss5);
         in.depth = static_cast<ID3D12Resource*>(f.depth);
         in.motion = static_cast<ID3D12Resource*>(f.motion);
         in.outputWidth = f.outputWidth;
@@ -102,7 +99,7 @@ bool NR_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& 
     if (ok)
     {
         G().caps.dlssNrSupport = 0;
-                // shortcut: fixed to the one version we tested, read it from the file if others are used
+        // Not read from nvngx_dlssnr.dll. 310.8.0 is the only version we have used.
         G().caps.dlssNrVersion[0] = 310;
         G().caps.dlssNrVersion[1] = 8;
         G().caps.dlssNrVersion[2] = 0;
@@ -110,12 +107,11 @@ bool NR_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& 
     return ok;
 }
 
-// DLSS 5 on AMD
 namespace
 {
 PFN_FbNrAmd_Run g_amdRun = nullptr;
 PFN_FbNrAmd_Status g_amdStatus = nullptr;
-PFN_FbNrAmd_Close g_amdClose = nullptr; // set while it is open
+PFN_FbNrAmd_Close g_amdClose = nullptr;
 bool g_amdRanOnce = false;
 
 void SetAmdState(int state, const char* text)
@@ -147,7 +143,7 @@ bool OpenAmd()
     g_amdClose = close;
     return true;
 }
-} // namespace
+}
 
 // Only checks the vendor. If the card can run the network is found out in FrameBoostNrAmd.dll, which asks AMD's driver.
 void NRAmd_Probe()
@@ -174,7 +170,7 @@ void NRAmd_Run(const Frame& f, const Settings& s)
     FbNrAmdFrame in{};
     in.structSize = sizeof(in);
     in.frameIndex = f.frameIndex;
-    in.color = static_cast<ID3D12Resource*>(f.output);
+    in.color = static_cast<ID3D12Resource*>(f.dlss5);
     in.motion = static_cast<ID3D12Resource*>(f.motion);
     in.outputWidth = f.outputWidth;
     in.outputHeight = f.outputHeight;
@@ -209,4 +205,4 @@ void NRAmd_Close()
         g_amdClose();
     g_amdClose = nullptr;
 }
-} // namespace fb
+}

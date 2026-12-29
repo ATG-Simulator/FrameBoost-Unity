@@ -1,4 +1,3 @@
-// Inspector of the FrameBoost volume effect, and the Post Processing items in Tools > FrameBoost.
 using UnityEditor;
 using UnityEditor.Rendering.PostProcessing;
 using UnityEngine;
@@ -19,7 +18,6 @@ namespace FrameBoost.PostProcessing
             CameraCheck();
         }
 
-        // A FrameBoost Camera placed by hand also runs without the effect, so offer to remove it.
         static void CameraCheck()
         {
             Camera cam = Camera.main;
@@ -45,16 +43,12 @@ namespace FrameBoost.PostProcessing
 
     static class FrameBoostPostProcessingMenu
     {
-        /// <summary>
-        /// Adds the effect to every profile used in the open scenes, as a hidden sub-asset like the "Add effect..." button does.
-        /// Profiles that already have it stay as they are.
-        /// </summary>
         [MenuItem("Tools/FrameBoost/Add FrameBoost to Post Processing Profiles in Scene", priority = 30)]
         public static void AddToProfilesInScene()
         {
             var done = new System.Collections.Generic.HashSet<PostProcessProfile>();
             var names = new System.Collections.Generic.List<string>();
-#if UNITY_6000_4_OR_NEWER // FindObjectsSortMode is deprecated since 6000.4
+#if UNITY_6000_4_OR_NEWER
             foreach (PostProcessVolume v in Object.FindObjectsByType<PostProcessVolume>(FindObjectsInactive.Include))
 #else
             foreach (PostProcessVolume v in Object.FindObjectsByType<PostProcessVolume>(FindObjectsInactive.Include, FindObjectsSortMode.None))

@@ -1,4 +1,3 @@
-// Log, paths, config files and the signature check.
 #include "fb.h"
 
 #include <softpub.h>
@@ -22,7 +21,6 @@ State& G()
     return s;
 }
 
-// The folder of this DLL, not of the exe. The vendor DLLs are next to it.
 std::wstring PluginDirectory()
 {
     wchar_t path[MAX_PATH * 2] = {};
@@ -32,7 +30,6 @@ std::wstring PluginDirectory()
     return slash == std::wstring::npos ? p : p.substr(0, slash);
 }
 
-// %LOCALAPPDATA%\FrameBoost
 std::wstring UserDataDirectory()
 {
     wchar_t buf[MAX_PATH * 2] = {};
@@ -43,7 +40,6 @@ std::wstring UserDataDirectory()
     return dir;
 }
 
-// "Unity" in the Editor. Also names the log and config file, so games don't share them.
 std::wstring ExeBaseNameW()
 {
     wchar_t path[MAX_PATH * 2] = {};
@@ -69,7 +65,6 @@ std::string ExeBaseName()
 HMODULE LoadRuntimeDll(const std::wstring& fileName)
 {
     std::wstring full = PluginDirectory() + L"\\" + fileName;
-        // Its own folder is searched first for the DLLs it needs.
     HMODULE m = LoadLibraryExW(full.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!m)
     {
@@ -83,10 +78,10 @@ HMODULE LoadRuntimeDll(const std::wstring& fileName)
 namespace
 {
 std::mutex g_logLock;               // for everything below
-std::deque<std::string> g_logQueue; // for FB_PopLog, at most 512 lines
-FILE* g_logFile = nullptr;          // <exe>.log, starts empty every time
+std::deque<std::string> g_logQueue;
+FILE* g_logFile = nullptr;
 bool g_logOpenTried = false;
-} // namespace
+}
 
 // Any thread. Flushed after every line, so the log is complete after a crash. The queue entry starts with the level as a digit.
 void Log(LogLevel level, const char* fmt, ...)
@@ -120,7 +115,6 @@ void Log(LogLevel level, const char* fmt, ...)
     g_logQueue.push_back(std::to_string(static_cast<int>(level)) + line);
 }
 
-// Also keeps the message in Caps::lastError for the menu. Only the last one.
 void ReportError(const char* fmt, ...)
 {
     char msg[256];
@@ -135,7 +129,6 @@ void ReportError(const char* fmt, ...)
     Log(kLogError, "%s", msg);
 }
 
-// Takes the oldest line, 0 when there is none.
 int PopLog(char* buffer, int capacity)
 {
     std::lock_guard<std::mutex> guard(g_logLock);
@@ -157,7 +150,6 @@ StartupConfig& Startup()
 
 namespace
 {
-// key=value lines, # is a comment. A file only overrides the keys it contains.
 void ParseConfigFile(const std::wstring& path, StartupConfig& c)
 {
     std::ifstream in(path.c_str());
@@ -188,20 +180,18 @@ std::wstring UserConfigPath()
 {
     return UserDataDirectory() + L"\\" + ExeBaseNameW() + L".cfg";
 }
-} // namespace
+}
 
 // Has to run before the runtimes are loaded, because it decides which ones.
 void LoadStartupConfig()
 {
     StartupConfig& c = Startup();
-        // First what the build was made with, then this user's file.
     ParseConfigFile(PluginDirectory() + L"\\FrameBoost.boot.cfg", c);
     ParseConfigFile(UserConfigPath(), c);
     if (c.fgProvider < kFGProviderOff || c.fgProvider > kFGProviderFSR)
         c.fgProvider = kFGProviderAuto;
 }
 
-// Counts from the next start. project_id and engine_version always come from FrameBoost.boot.cfg.
 bool SaveUserConfig(int32_t fgProvider, bool streamline, bool ffx, bool allowOTA, bool verboseLog)
 {
     std::ofstream out(UserConfigPath().c_str(), std::ios::trunc);
@@ -216,7 +206,6 @@ bool SaveUserConfig(int32_t fgProvider, bool streamline, bool ffx, bool allowOTA
     return static_cast<bool>(out);
 }
 
-// Checks the embedded Authenticode signature, and that the signer's name contains expectedSigner.
 bool VerifySignature(const std::wstring& path, const wchar_t* expectedSigner)
 {
     WINTRUST_FILE_INFO file = {};
@@ -232,7 +221,7 @@ bool VerifySignature(const std::wstring& path, const wchar_t* expectedSigner)
     data.pFile = &file;
     data.dwStateAction = WTD_STATEACTION_VERIFY;
     LONG status = WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &data);
-        // Every VERIFY needs a CLOSE.
+    // Every VERIFY needs a CLOSE.
     data.dwStateAction = WTD_STATEACTION_CLOSE;
     WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &data);
     if (status != ERROR_SUCCESS)
@@ -241,7 +230,6 @@ bool VerifySignature(const std::wstring& path, const wchar_t* expectedSigner)
         return false;
     }
 
-        // The signature is fine, now find the signer's certificate to read the name.
     HCERTSTORE store = nullptr;
     HCRYPTMSG msg = nullptr;
     DWORD encoding = 0, contentType = 0, formatType = 0;
@@ -251,7 +239,7 @@ bool VerifySignature(const std::wstring& path, const wchar_t* expectedSigner)
 
     bool ok = false;
     DWORD size = 0;
-    if (CryptMsgGetParam(msg, CMSG_SIGNER_INFO_PARAM, 0, nullptr, &size) && size) // only asks for the size
+    if (CryptMsgGetParam(msg, CMSG_SIGNER_INFO_PARAM, 0, nullptr, &size) && size)
     {
         std::string blob(size, '\0');
         auto* signer = reinterpret_cast<CMSG_SIGNER_INFO*>(&blob[0]);
@@ -276,4 +264,4 @@ bool VerifySignature(const std::wstring& path, const wchar_t* expectedSigner)
     CertCloseStore(store, 0);
     return ok;
 }
-} // namespace fb
+}

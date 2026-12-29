@@ -5,11 +5,9 @@ CC_*.bin
 # Written by FrameBoost into builds, contains the project's id
 FrameBoost.boot.cfg
 
-# Packages and build output
 *.unitypackage
 /src~/bin/
 
-# Tools and system files
 .vs/
 .vscode/
 .idea/

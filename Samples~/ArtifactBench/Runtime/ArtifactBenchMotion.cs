@@ -1,16 +1,14 @@
-// Moves the objects of the test scene. Every position depends only on ArtifactBenchClock.Time, so a frozen clock gives the same
-// picture every time and two runs can be compared.
+// Every position depends only on ArtifactBenchClock.Time, so a frozen clock gives the same picture every time.
 using UnityEngine;
 
 #pragma warning disable UAL0010, UAL0013 // Unity 6.7: static values are kept between Play sessions; ArtifactBench.Awake sets them all again
 
 namespace FrameBoost.Samples
 {
-    /// <summary>Uses Time.time when there is no <see cref="ArtifactBench"/> in the scene.</summary>
     public static class ArtifactBenchClock
     {
-        public static bool Driven;   // ArtifactBench sets the time
-        public static bool Frozen;   // stops the objects, not the camera
+        public static bool Driven;
+        public static bool Frozen;
         static float s_time;
 
         public static float Time { get => Driven ? s_time : UnityEngine.Time.time; set => s_time = value; }

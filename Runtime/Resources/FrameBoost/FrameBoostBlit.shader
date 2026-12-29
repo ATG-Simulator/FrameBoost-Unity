@@ -1,5 +1,3 @@
-// Copies between Unity's textures and the plugin's.
-//
 // On Direct3D, Unity's render textures are upside down compared to the back buffer (Unity manual, "Platform-specific rendering
 // differences"). Frame generation works on the back buffer, so everything the plugin gets is stored top-down as well.
 //
@@ -7,10 +5,11 @@
 // whatever the size of the source texture is.
 //
 //   0-2  camera target -> _color, _depth, _motion
-//   3    _output -> screen, or camera target -> _hudless without upscaling (Gamma projects)
+//   3    _output or _dlss5 -> screen, or camera target -> _hudless without upscaling (Gamma projects)
 //   4    camera target -> _hudless without upscaling (Linear projects)
-//   5    _output -> _hudless (Linear projects)
-//   6    _output -> _hudless (Gamma projects)
+//   5    _output or _dlss5 -> _hudless (Linear projects)
+//   6    _output or _dlss5 -> _hudless (Gamma projects)
+//   7    _output -> _dlss5, only with DLSS 5
 //
 // Loaded by name with Resources.Load, so don't move this file.
 Shader "Hidden/FrameBoost/Blit"
@@ -29,7 +28,8 @@ Shader "Hidden/FrameBoost/Blit"
     float4 _CameraDepthTexture_TexelSize;
     sampler2D_half _CameraMotionVectorsTexture;
     float4 _CameraMotionVectorsTexture_TexelSize;
-    float4 _FB_RenderSize; // xy: render size in pixels, z: 1 = highlights are squeezed for DLSS 5
+    sampler2D _FB_Upscaled;
+    float4 _FB_RenderSize; // xy: render size in pixels, z: 1 = highlights are squeezed for DLSS 5, w: 1 = sRGB for DLSS 5
 
     float2 ViewportUVTopDown(float2 uv, float4 texelSize)
     {
@@ -41,18 +41,30 @@ Shader "Hidden/FrameBoost/Blit"
         return float2(uv.x, 1.0 - uv.y);
     }
 
-    // DLSS 5 can't take values above 1. Up to 0.8 nothing changes, brighter values are pressed into 0.8 to 1. It scales by the
-    // largest channel, so the hue stays. Stretch undoes it (exactly up to a brightness of about 40).
-    float3 Squeeze(float3 c)
+    // DLSS 5 wants sRGB values like in a finished picture. With linear ones it makes dark areas brighter and grass bluish. It also can't
+    // take values above 1. So everything up to 0.8 stays as it is, and brighter values are pressed into 0.8 to 1. We scale by the
+    // largest channel, so the hue stays. weight: 0 up to 0.8, near 1 for lamps. Returns the factor.
+    float Squeeze(float3 c, out float weight)
     {
-        float m = max(c.r, max(c.g, c.b)), t = m - 0.8;
-        return _FB_RenderSize.z > 0.5 && t > 0.0 ? c * ((0.8 + 0.2 * t / (t + 0.2)) / m) : c;
+        float m = max(c.r, max(c.g, c.b)), t = max(m - 0.8, 0.0);
+        weight = t / (t + 0.2);
+        return t > 0.0 ? (0.8 + 0.2 * weight) / m : 1.0;
     }
 
-    float3 Stretch(float3 c)
+    // Undoes FragDlss5. Near 1 a tiny change means a lot of light, and DLSS 5 dims thin lamps. So the upscaler's picture gradually
+    // takes over there. Without DLSS 5 it changes nothing.
+    float3 Result(float3 c, float2 uv)
     {
-        float m = max(c.r, max(c.g, c.b)), t = (min(m, 0.999) - 0.8) / 0.2;
-        return _FB_RenderSize.z > 0.5 && t > 0.0 ? c * ((0.8 + 0.2 * t / (1.0 - t)) / m) : c;
+        if (_FB_RenderSize.w > 0.5)
+        {
+            c = max(c, 0.0);
+            c = float3(GammaToLinearSpaceExact(c.r), GammaToLinearSpaceExact(c.g), GammaToLinearSpaceExact(c.b));
+        }
+        if (_FB_RenderSize.z < 0.5)
+            return c;
+        float3 upscaled = tex2D(_FB_Upscaled, uv).rgb;
+        float weight, factor = Squeeze(upscaled, weight);
+        return lerp(c / factor, upscaled, weight);
     }
 
     // In Linear projects the back buffer holds sRGB values, and hudless has to match it.
@@ -64,7 +76,7 @@ Shader "Hidden/FrameBoost/Blit"
 
     float4 FragColor(v2f_img i) : SV_Target
     {
-        return float4(Squeeze(tex2D(_MainTex, ViewportUVTopDown(i.uv, _MainTex_TexelSize)).rgb), 1.0);
+        return float4(tex2D(_MainTex, ViewportUVTopDown(i.uv, _MainTex_TexelSize)).rgb, 1.0);
     }
 
     // Raw depth, not linearised.
@@ -82,7 +94,7 @@ Shader "Hidden/FrameBoost/Blit"
     float4 FragFlip(v2f_img i) : SV_Target
     {
         float4 c = tex2D(_MainTex, FlipV(i.uv));
-        return float4(Stretch(c.rgb), c.a);
+        return float4(Result(c.rgb, FlipV(i.uv)), c.a);
     }
 
     float4 FragFlipEncodeSrgb(v2f_img i) : SV_Target
@@ -94,13 +106,24 @@ Shader "Hidden/FrameBoost/Blit"
     float4 FragCopy(v2f_img i) : SV_Target
     {
         float4 c = tex2D(_MainTex, i.uv);
-        return float4(Stretch(c.rgb), c.a);
+        return float4(Result(c.rgb, i.uv), c.a);
     }
 
     float4 FragEncodeSrgb(v2f_img i) : SV_Target
     {
         float4 c = tex2D(_MainTex, i.uv);
-        return float4(EncodeSrgb(Stretch(c.rgb)), 1.0);
+        return float4(EncodeSrgb(Result(c.rgb, i.uv)), 1.0);
+    }
+
+    float4 FragDlss5(v2f_img i) : SV_Target
+    {
+        float3 c = max(tex2D(_MainTex, i.uv).rgb, 0.0);
+        float weight;
+        if (_FB_RenderSize.z > 0.5)
+            c *= Squeeze(c, weight);
+        if (_FB_RenderSize.w > 0.5)
+            c = float3(LinearToGammaSpaceExact(c.r), LinearToGammaSpaceExact(c.g), LinearToGammaSpaceExact(c.b));
+        return float4(c, 1.0);
     }
     ENDCG
 
@@ -161,6 +184,14 @@ Shader "Hidden/FrameBoost/Blit"
             CGPROGRAM
             #pragma vertex vert_img
             #pragma fragment FragCopy
+            ENDCG
+        }
+
+        Pass // 7: DLSS 5
+        {
+            CGPROGRAM
+            #pragma vertex vert_img
+            #pragma fragment FragDlss5
             ENDCG
         }
     }

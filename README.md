@@ -16,7 +16,7 @@ FrameBoost is an independent project by [ImDanoush](#author). It is not made, ap
 
 ## What you need
 
-- Unity 6 with the **Built-in Render Pipeline**. URP and HDRP do not work.
+- Unity 6 with the **Built-in Render Pipeline**. For URP, use [FrameBoost 2](https://github.com/ATG-Simulator/FrameBoost-Unity). HDRP does not work.
   - For a new project, choose the template **3D (Built-In Render Pipeline)** in Unity Hub. **Universal 3D** is URP, so do not take that one.
   - Not sure what your project uses? Install FrameBoost and open **Tools > FrameBoost > Setup**. The row **Built-in Render Pipeline** tells you.
 - 64-bit Windows 10 or 11 and a graphics card with Direct3D 12.
@@ -47,7 +47,7 @@ There are two ways. Take the one you like better.
 2. In Unity, open **Window > Package Manager**. In newer versions it is **Window > Package Management > Package Manager**.
 3. Click **+**, then **Install package from disk**, and select `package.json` in that folder.
 
-**Did you install 1.0.0 without `#BiRP`?** Then install it again with the address above. The address without `#BiRP` is planned to become a version for URP, which will not work in your project.
+**Did you install 1.0.0 without `#BiRP`?** Then install it again with the address above. The address without `#BiRP` is now the version for URP, which will not work in your project.
 
 ### Step 2: Switch it on
 

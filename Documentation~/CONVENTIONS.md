@@ -30,7 +30,7 @@ That is why every texture for the plugin (colour, depth, motion vectors, output,
   ndepoel/FSR3Unity and in the TAA of Post Processing v2.
 - `camera.nonJitteredProjectionMatrix` gets the projection without jitter, so that Unity's motion vectors have none. It is set again in
   `Camera.onPreCull`, after the `OnPreCull` of all components. Otherwise Post Processing v2 without TAA replaces it with the jittered matrix, and the
-  picture shakes with every upscaler (measured on an RTX 4090).
+  picture shakes with every upscaler.
 - The plugin gets `(jx, −jy)`.
 
 Where the minus comes from:
@@ -81,12 +81,15 @@ becomes `−2·jy/h`, so the same steps give `jy_fsr = jy_unity`. Unity's own DL
 
 - The upscaler gets `R16G16B16A16_SFloat` at render size. FrameBoost treats it as HDR when the camera allows HDR and has no `PostProcessLayer`, because
   Post Processing v2 has already done its tone mapping before our `OnRenderImage`. **Settings > Upscaler input** in the menu overrides this.
-- DLSS 5 gives wrong colours for values above 1 (we measured a strong red cast in the Artifact Bench). With HDR input and DLSS 5 on, `Squeeze` in
-  `FrameBoostBlit.shader` maps everything above 0.8 into 0.8 to 1 before the upscaler, and `Stretch` undoes it afterwards. Values up to 0.8 stay as they
-  are. Without DLSS 5 or with LDR input nothing is changed.
+- DLSS 5 works on a copy of the upscaler's picture, `_dlss5`. It gives wrong colours for values above 1 (a strong red cast in the Artifact
+  Bench). With HDR input, `Squeeze` in `FrameBoostBlit.shader` maps everything above 0.8 into 0.8 to 1 in that copy, and `Result` undoes it afterwards.
+  Values up to 0.8 stay as they are. The upscaler gets the normal picture, because it averages thin lamps too dark when they are squeezed.
+- DLSS 5 also dims thin lamps itself, so from 0.8 up `Result` takes more and more of the upscaler's picture.
+- In a Linear project the copy has sRGB values. NVIDIA has not published what DLSS 5 wants, but with linear values it makes dark areas brighter and
+  changes their colour.
 - The output is `R16G16B16A16_SFloat` at screen size with `enableRandomWrite`, because the upscalers write to it as a UAV.
 - The hudless picture is `R8G8B8A8_UNorm` at screen size. The DLSS-G guide wants the same size and colour space as the back buffer. In a Linear project
-  the back buffer has sRGB values, so the copy is encoded with `LinearToGammaSpaceExact` from UnityCG. In a Gamma project it is a plain copy (plus `Stretch`,
+  the back buffer has sRGB values, so the copy is encoded with `LinearToGammaSpaceExact` from UnityCG. In a Gamma project it is a plain copy (plus `Result`,
   see above).
 - It only exists for 8-bit back buffers (DXGI formats 28 R8G8B8A8 and 87 B8G8R8A8). With HDR back buffers (FP16, R10G10B10A2) Frame Generation runs
   without it.

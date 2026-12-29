@@ -14,7 +14,7 @@ How FrameBoost is built and what happens in a frame. Orientation, jitter and mot
 | `FrameBoostNative.cs` | the functions and structs of the native plugin |
 | `FrameBoostMenu.cs`, `FrameBoostGui.cs` | the in-game menu (Shift+F10) and its IMGUI look |
 | `FrameBoostPresets.cs` | named settings, stored in PlayerPrefs under `FrameBoost.Presets` |
-| `Resources/FrameBoost/FrameBoostBlit.shader` | copies Unity's textures into the ones the plugin reads (7 passes) |
+| `Resources/FrameBoost/FrameBoostBlit.shader` | copies Unity's textures into the ones the plugin reads, prepares the picture for DLSS 5 |
 
 **C#, `Editor`** (assembly `FrameBoost.Editor`)
 
@@ -40,7 +40,7 @@ How FrameBoost is built and what happens in a frame. Orientation, jitter and mot
 |---|---|
 | `fb_plugin.cpp` | Unity's entry points, the exported C functions, render events and command lists |
 | `fb_dxgi.cpp` | hooks into the DXGI factory, creates the swap chain and wraps it |
-| `fb_sl.cpp` | NVIDIA Streamline 2.14.1: DLSS, DLAA, DLSS Frame Generation, Reflex. Also Streamline's own DLSS 5 slot, which the test card does not support |
+| `fb_sl.cpp` | NVIDIA Streamline 2.14.1: DLSS, DLAA, DLSS Frame Generation, Reflex. Also Streamline's own DLSS 5 slot, which an RTX 4090 does not support |
 | `fb_ffx.cpp` | AMD's FFX API (SDK 2.3.0): FSR and FSR Frame Generation |
 | `fb_nr.cpp` | DLSS 5: loads `nvngx.dll` or, on AMD cards, `FrameBoostNrAmd.dll` |
 | `fb_util.cpp` | log, paths, config files, signature check |
@@ -78,7 +78,7 @@ they are all next to our plugin, wherever they were in the project.
 
    A swap chain that Streamline did not create is still passed through `slUpgradeInterface`, because Streamline has to see every Present. Unity
    gets the result inside a `SwapChainWrapper` (section 5).
-4. `FrameBoostRuntime.Initialize` runs before the first scene. It loads the settings, checks `FB_GetApiVersion()` (4), and adds four entries
+4. `FrameBoostRuntime.Initialize` runs before the first scene. It loads the settings, checks `FB_GetApiVersion()` (6), and adds four entries
    to the PlayerLoop (section 3).
 
 The swap chain is created once, so the kind of Frame Generation can't change while the game runs. The menu saves the new choice for the next
@@ -103,8 +103,8 @@ Why some of this is done the way it is:
   components. Cameras that are rendered by hand do the same in their own `OnPreCull`.
 - Post Processing v2 without TAA overwrites `nonJitteredProjectionMatrix` with the jittered matrix. The jitter would then be in Unity's motion
   vectors and the picture would shake. `FrameBoostCamera.RepinNonJittered` puts the right one back.
-- A command list from a plugin runs before the commands that Unity has recorded but not submitted yet. Unity doesn't document this, we measured
-  it on D3D12. That is why `GL.Flush()` comes before the `Upscale` event, and again between the hudless copy and the `FrameGeneration` event.
+- On D3D12, a command list from a plugin runs before the commands that Unity has recorded but not submitted yet (Unity doesn't document this).
+  That is why `GL.Flush()` comes before the `Upscale` event, and again between the hudless copy and the `FrameGeneration` event.
   Without the second one the hudless texture is still in `RENDER_TARGET` when Frame Generation expects `COMMON`.
 - Before a Present, the wrapper calls `GetCurrentBackBufferIndex` if Unity did not. DLSS Frame Generation needs it every frame, and Unity
   6000.0.81f1 calls it about once per swap chain.
@@ -120,18 +120,18 @@ They are sent with `IssuePluginEventAndData`.
 |---|---|---|---|
 | `0x46420001` | BeginRender | frame index | render start marker |
 | `0x46420002` | EndRender | frame index | render end marker, queues the frame for Present |
-| `0x46420003` | Upscale | `Frame*` | DLSS or FSR. Then DLSS 5 on the output if it is on: after DLSS first through Streamline's slot, and if that does not run, through `nvngx.dll`. After FSR always through `nvngx.dll` |
+| `0x46420003` | Upscale | `Frame*` | DLSS or FSR |
 | `0x46420004` | FrameGeneration | `Frame*` | gives depth, motion vectors and the hudless picture to DLSS or FSR Frame Generation |
 | `0x46420005` | FrameGenerationOff | none | switches it off |
-| `0x46420006` | Dlss5Amd | `Frame*` | DLSS 5 on AMD cards, right after Upscale (section 9) |
+| `0x46420006` | Dlss5 | `Frame*` | DLSS 5 on a copy of the upscaler's picture, after Upscale: after DLSS first through Streamline's slot, and if that does not run, through `nvngx.dll`. After FSR always through `nvngx.dll`. On AMD cards see section 9 |
 
-The events with GPU work record a command list of our own (8 lists in turn) and submit it with `IUnityGraphicsD3D12v7::ExecuteCommandList`.
+The events with GPU work record a command list of our own (12 lists in turn) and submit it with `IUnityGraphicsD3D12v7::ExecuteCommandList`.
 Every texture is declared as `COMMON` before and after, and Unity adds the barriers around it, like in its NativeRenderingPlugin sample. Before
 a list is used again, the plugin waits for Unity's frame fence, for at most 2 seconds. After that it skips the work.
 
 AMD's FFX API does not wait for the GPU when a context is destroyed. When the size or HDR changes, `fb_ffx.cpp` therefore keeps the old context
-until Unity's fence says that the last frame with it is done (`ReplacedContexts`). Without this the game crashed on an AMD card. NVIDIA's driver
-did not mind.
+until Unity's fence says that the last frame with it is done (`ReplacedContexts`). Without this the game can crash on an AMD card, even if it runs
+fine on NVIDIA.
 
 With the D3D12 debug layer on, Unity 6000.7.1f1 reports "command allocator is being reset before previous executions have completed" (id 552) as
 soon as a plugin uses `ExecuteCommandList`. The calls come from UnityPlayer.dll and the allocators are Unity's own. We saw no effect of it.
@@ -149,7 +149,7 @@ The structs are in `src~/src/fb.h` and `Runtime/FrameBoostNative.cs`. Change bot
 | C++ / C# | Size | Direction | Content |
 |---|---|---|---|
 | `Settings` / `NativeSettings` | 92 bytes | to the plugin, `FB_SetSettings` | upscaler, quality, sharpness, Frame Generation, Reflex, frame limit, HDR input, auto exposure, DLSS 5 |
-| `Frame` / `NativeFrame` | 408 bytes | to the plugin, with the events | textures (`ID3D12Resource*`), sizes, jitter, motion vector scale, camera, 4 matrices, flags |
+| `Frame` / `NativeFrame` | 424 bytes | to the plugin, with the events | textures (`ID3D12Resource*`), sizes, jitter, motion vector scale, camera, 4 matrices, flags |
 | `Caps` / `NativeCaps` | 948 bytes | from the plugin, `FB_GetCaps` | what is loaded and supported, versions, result codes, swap chain, last error, DLSS 5 state |
 
 `static_assert` in `fb.h` checks the sizes of `Settings` and `Caps`, the Edit Mode tests check all three on the C# side, and `FB_GetCaps` refuses
@@ -176,10 +176,10 @@ Balanced, Performance, Ultra Performance).
 
 - `Present` and `Present1`: see section 3. Nothing extra for `DXGI_PRESENT_TEST`. On an FSR swap chain it also holds the Frame Generation lock.
 - `ResizeBuffers`, `ResizeBuffers1`, `ResizeTarget` and `SetFullscreenState` switch DLSS Frame Generation off first, as NVIDIA's guide requires
-  (ProgrammingGuideDLSS_G.md, 12.0). The next Present switches it on again.
+  (ProgrammingGuideDLSS_G.md, 12.0). The next Present runs without it, the one after that switches it on again.
 - `GetFrameLatencyWaitableObject` and the two frame latency functions: if the swap chain is Streamline's and Unity did not ask for the waitable
   object, it belongs to Streamline (12.1 in the same guide). The wrapper then answers `nullptr` and `DXGI_ERROR_INVALID_CALL`, like a normal swap
-  chain without that flag. We checked that with a small test under Wine.
+  chain without that flag.
 - the last `Release` destroys FSR's contexts before the swap chain goes away.
 
 ## 6. Files

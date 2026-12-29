@@ -1,5 +1,3 @@
-// Adds, enables or disables a camera's FrameBoostCamera, depending on whether a volume with the FrameBoost effect reaches it.
-// Runs every frame right before the cameras render. A FrameBoostCamera you placed yourself is left alone.
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering.PostProcessing;
@@ -11,7 +9,7 @@ namespace FrameBoost.PostProcessing
     public static class FrameBoostVolumes
     {
         static readonly List<PostProcessVolume> s_volumes = new List<PostProcessVolume>();
-        static readonly HashSet<FrameBoostCamera> s_added = new HashSet<FrameBoostCamera>();     // the ones we added
+        static readonly HashSet<FrameBoostCamera> s_added = new HashSet<FrameBoostCamera>();
         static Camera[] s_cameras = new Camera[8];
 
         /// <summary>False for a FrameBoostCamera that was placed by hand.</summary>
@@ -26,14 +24,14 @@ namespace FrameBoost.PostProcessing
 
         static void Update()
         {
-            s_added.RemoveWhere(c => c == null); // destroyed with their camera
+            s_added.RemoveWhere(c => c == null);
             if (s_cameras.Length < Camera.allCamerasCount)
                 s_cameras = new Camera[Camera.allCamerasCount * 2];
             int count = Camera.GetAllCameras(s_cameras);
             for (int i = 0; i < count; i++)
             {
                 Camera cam = s_cameras[i];
-                s_cameras[i] = null; // don't keep destroyed cameras alive
+                s_cameras[i] = null;
                 if (cam == null || cam.cameraType != CameraType.Game)
                     continue;
                 var layer = cam.GetComponent<PostProcessLayer>();
@@ -60,7 +58,6 @@ namespace FrameBoost.PostProcessing
             PostProcessManager.instance.GetActiveVolumes(layer, s_volumes);
             foreach (PostProcessVolume v in s_volumes)
             {
-                // The runtime copy if a script or the panel made one.
                 PostProcessProfile profile = v.HasInstantiatedProfile() ? v.profile : v.sharedProfile;
                 if (profile != null && profile.TryGetSettings(out FrameBoostEffect e) && e.active && e.enabled.value)
                     return true;

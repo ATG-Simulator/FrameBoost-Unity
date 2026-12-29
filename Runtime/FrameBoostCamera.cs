@@ -3,8 +3,8 @@
 //   OnRenderImage  copy colour, depth and motion, run the upscaler, show the result, feed frame generation
 // The camera gets its own values back after every render.
 //
-// The signs of the jitter, the motion vectors and the vertical flips belong together. They are explained in
-// Documentation~/CONVENTIONS.md; read it before changing one of them.
+// The signs of the jitter, the motion vectors and the vertical flips belong together. Read Documentation~/CONVENTIONS.md before
+// you change one of them.
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -29,14 +29,14 @@ namespace FrameBoost
     public sealed class FrameBoostCamera : MonoBehaviour
     {
         // Pass numbers in FrameBoostBlit.shader.
-        enum Pass { Color = 0, Depth = 1, Motion = 2, Flip = 3, FlipEncodeSrgb = 4, EncodeSrgb = 5, Copy = 6 }
+        enum Pass { Color = 0, Depth = 1, Motion = 2, Flip = 3, FlipEncodeSrgb = 4, EncodeSrgb = 5, Copy = 6, Dlss5 = 7 }
 
         static readonly int s_renderSizeId = Shader.PropertyToID("_FB_RenderSize");
+        static readonly int s_upscaledId = Shader.PropertyToID("_FB_Upscaled");
         // The render thread reads a slot later, so it has to get there before 16 more are written.
         const int RingSize = 16;
         static IntPtr s_ring;      // allocated once, never freed
         static int s_ringSlot;
-        // The bias each texture had before we touched it.
         static readonly Dictionary<Texture, float> s_originalMipBias = new Dictionary<Texture, float>();
         static float s_appliedMipBias; // NaN = apply again
         static FrameBoostCamera s_owner; // the plugin can only serve one camera
@@ -45,8 +45,7 @@ namespace FrameBoost
         Camera _cam;
         Material _mat;
         CommandBuffer _cmd;
-        // What RestoreCamera and Deactivate put back. _nonJitteredPinned: we have set nonJitteredProjectionMatrix, and Unity stops
-        // updating it by itself after that.
+        // _nonJitteredPinned: we have set nonJitteredProjectionMatrix, and Unity stops updating it by itself after that.
         Rect _originalRect;
         bool _rectModified, _projectionModified, _aspectModified, _nonJitteredPinned, _cameraStateApplied;
         bool _wasPhysical, _aspectWasAuto;
@@ -55,22 +54,20 @@ namespace FrameBoost
         bool _savedMsaa;
 
         bool _active, _wasActive, _upscaling, _frameGen, _hdr;
-        bool _squeeze;                  // HDR brightness is squeezed below 1 for DLSS 5
         bool _warnedRect, _warnedOwner;
-        Vector2Int _display, _render;   // output size, render size
+        Vector2Int _display, _render;
         bool _prepared;
         Vector2 _jitter;                // in render pixels, y up
         int _jitterIndex;
         Upscaler _lastUpscaler;
         UpscaleQuality _lastQuality;
-        bool _reset = true;             // the history is no longer valid
-        Matrix4x4 _prevViewProj;        // without jitter
-        Matrix4x4 _nonJitteredProj;     // without jitter
+        bool _reset = true;
+        Matrix4x4 _prevViewProj;
+        Matrix4x4 _nonJitteredProj;
         bool _havePrev;
 
-        // What the plugin gets, with their ID3D12Resource pointers.
-        RenderTexture _color, _depth, _motion, _output, _hudless;
-        IntPtr _pColor, _pDepth, _pMotion, _pOutput, _pHudless;
+        RenderTexture _color, _depth, _motion, _output, _hudless, _exposure, _dlss5;
+        IntPtr _pColor, _pDepth, _pMotion, _pOutput, _pHudless, _pExposure, _pDlss5;
 
         public Vector2Int RenderSize => _render;
         public Vector2Int DisplaySize => _display;
@@ -103,7 +100,6 @@ namespace FrameBoost
             SceneManager.sceneLoaded -= OnSceneLoaded;
             Camera.onPreCull -= RepinNonJittered;
             s_instances.Remove(this);
-            // Before the textures go away.
             if (s_owner == this)
                 FrameBoostRuntime.FrameGenerationOffNow();
             Deactivate();
@@ -120,7 +116,7 @@ namespace FrameBoost
             if (s_owner == this)
             {
                 float bias = s_appliedMipBias;
-                s_appliedMipBias = float.NaN; // the new scene's textures don't have the bias yet
+                s_appliedMipBias = float.NaN;
                 SetMipBias(bias);
             }
             _reset = true;
@@ -203,7 +199,7 @@ namespace FrameBoost
             {
                 _jitter = Vector2.zero;
                 if (_nonJitteredPinned)
-                    _cam.nonJitteredProjectionMatrix = _cam.projectionMatrix; // Unity needs it for the motion vectors
+                    _cam.nonJitteredProjectionMatrix = _cam.projectionMatrix;
                 return;
             }
 
@@ -225,10 +221,9 @@ namespace FrameBoost
             if (!_wasPhysical)
                 _cam.ResetProjectionMatrix();
             Matrix4x4 proj = _cam.projectionMatrix;
-            _cam.nonJitteredProjectionMatrix = proj; // no jitter in Unity's motion vectors
+            _cam.nonJitteredProjectionMatrix = proj;
             _nonJitteredProj = proj;
             _nonJitteredPinned = true;
-            // One render pixel is 2 / size in clip space.
             _cam.projectionMatrix = Matrix4x4.Translate(new Vector3(2f * _jitter.x / _render.x, 2f * _jitter.y / _render.y, 0f)) * proj;
             _projectionModified = true;
             _cam.useJitteredProjectionMatrixForTransparentRendering = true;
@@ -277,7 +272,6 @@ namespace FrameBoost
             _wasActive = false;
         }
 
-        // Split screen is not supported: the output covers the whole back buffer.
         bool IsFullScreenRect()
         {
             Rect r = _originalRect;
@@ -292,7 +286,6 @@ namespace FrameBoost
 
         void OnPostRender()
         {
-            // In case OnRenderImage didn't run.
             RestoreCamera();
         }
 
@@ -306,21 +299,30 @@ namespace FrameBoost
                 return;
             }
 
-            // DLSS 5 gives wrong colours for values above 1 (CONVENTIONS.md, section 6).
-            bool squeeze = _upscaling && _hdr && FrameBoostRuntime.Settings.dlss5 && FrameBoostRuntime.Dlss5Available;
-            if (squeeze != _squeeze)
-                _reset = true; // the history has the other brightness range
-            _squeeze = squeeze;
+            bool dlss5 = _upscaling && FrameBoostRuntime.Settings.dlss5 && FrameBoostRuntime.Dlss5Available;
+            if (dlss5 != (_dlss5 != null))
+            {
+                Release(_dlss5);
+                _dlss5 = null;
+                if (dlss5)
+                    _dlss5 = Create(_display, GraphicsFormat.R16G16B16A16_SFloat, true, "FrameBoost DLSS 5");
+                _pDlss5 = dlss5 ? _dlss5.GetNativeTexturePtr() : IntPtr.Zero;
+            }
 
+            bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
             IntPtr frame = WriteFrame();
             _cmd.Clear();
-            _cmd.SetGlobalVector(s_renderSizeId, new Vector4(_render.x, _render.y, squeeze ? 1f : 0f, 0f));
+            _cmd.SetGlobalVector(s_renderSizeId, new Vector4(_render.x, _render.y, dlss5 && _hdr ? 1f : 0f, dlss5 && linear ? 1f : 0f));
             _cmd.Blit(src, _depth, _mat, (int)Pass.Depth);
             _cmd.Blit(src, _motion, _mat, (int)Pass.Motion);
             if (_upscaling)
             {
                 _cmd.Blit(src, _color, _mat, (int)Pass.Color);
                 _cmd.Blit(_color, _output); // plain scaling, in case the upscaler fails
+                // Nothing changes the brightness after us, so the exposure is 1. Without this DLSS guesses one with HDR and draws bright
+                // shapes too small.
+                _cmd.SetRenderTarget(_exposure);
+                _cmd.ClearRenderTarget(false, true, Color.white);
             }
             Graphics.ExecuteCommandBuffer(_cmd);
             // On D3D12 the plugin's commands run before anything Unity has recorded but not submitted yet. Without this flush the
@@ -330,29 +332,32 @@ namespace FrameBoost
             {
                 _cmd.Clear();
                 _cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventUpscale, frame);
-                if (FrameBoostRuntime.Settings.dlss5 && FrameBoostRuntime.Dlss5OnAmd)
-                    _cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventDlss5Amd, frame);
+                if (dlss5)
+                {
+                    _cmd.Blit(_output, _dlss5, _mat, (int)Pass.Dlss5);
+                    _cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventDlss5, frame);
+                    _cmd.SetGlobalTexture(s_upscaledId, _output);
+                }
                 Graphics.ExecuteCommandBuffer(_cmd);
             }
 
+            RenderTexture result = dlss5 ? _dlss5 : _output;
             if (_upscaling)
-                Graphics.Blit(_output, dest, _mat, (int)Pass.Flip);
+                Graphics.Blit(result, dest, _mat, (int)Pass.Flip);
             else
                 Graphics.Blit(src, dest);
 
-            // Also sent while generation is off, so the plugin can turn it off properly.
             if (FrameBoostRuntime.FrameGenAvailable)
             {
                 _cmd.Clear();
                 if (_frameGen && _hudless != null)
                 {
-                    bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
                     if (_upscaling)
                     {
                         // Streamline wants hudless in the back buffer's colour space. In Linear projects that means sRGB encoded, and
                         // _hudless has no sRGB view that would do it for us.
-                        if (linear) _cmd.Blit(_output, _hudless, _mat, (int)Pass.EncodeSrgb);
-                        else _cmd.Blit(_output, _hudless, _mat, (int)Pass.Copy);
+                        if (linear) _cmd.Blit(result, _hudless, _mat, (int)Pass.EncodeSrgb);
+                        else _cmd.Blit(result, _hudless, _mat, (int)Pass.Copy);
                     }
                     else
                     {
@@ -370,7 +375,6 @@ namespace FrameBoost
             _reset = false;
         }
 
-        // Fills the next ring slot and returns its address.
         unsafe IntPtr WriteFrame()
         {
             IntPtr slot = s_ring + Marshal.SizeOf<NativeFrame>() * s_ringSlot;
@@ -397,6 +401,8 @@ namespace FrameBoost
             f->depth = _pDepth;
             f->motion = _pMotion;
             f->output = _pOutput;
+            f->exposure = _pExposure;
+            f->dlss5 = _pDlss5;
             f->hudless = _frameGen ? _pHudless : IntPtr.Zero;
             f->renderWidth = (uint)_render.x;
             f->renderHeight = (uint)_render.y;
@@ -441,7 +447,6 @@ namespace FrameBoost
             dst[2] = v.z;
         }
 
-        // Safe to call more than once.
         void RestoreCamera()
         {
             _prepared = false;
@@ -470,18 +475,18 @@ namespace FrameBoost
 
         void EnsureTargets()
         {
-            // Depends on the setting, not on GameplayFrames, or every menu would reallocate.
+            // Depends on the setting and not on GameplayFrames, or every menu would recreate the textures.
             bool needHudless = FrameBoostRuntime.FrameGenAvailable && FrameBoostRuntime.Settings.frameGeneration && HudlessSupported();
             if (_color != null && _color.width == _render.x && _color.height == _render.y && _output.width == _display.x &&
                 _output.height == _display.y && (_hudless != null) == needHudless)
                 return;
-            // Frame generation may still use the old textures.
             if (s_owner == this)
                 FrameBoostRuntime.FrameGenerationOffNow();
             ReleaseTargets();
             _color = Create(_render, GraphicsFormat.R16G16B16A16_SFloat, false, "FrameBoost Color");
             _depth = Create(_render, GraphicsFormat.R32_SFloat, false, "FrameBoost Depth");
             _motion = Create(_render, GraphicsFormat.R16G16_SFloat, false, "FrameBoost Motion");
+            _exposure = Create(Vector2Int.one, GraphicsFormat.R32_SFloat, false, "FrameBoost Exposure");
             _output = Create(_display, GraphicsFormat.R16G16B16A16_SFloat, true, "FrameBoost Output");
             _hudless = needHudless ? Create(_display, GraphicsFormat.R8G8B8A8_UNorm, false, "FrameBoost Hudless") : null;
             // GetNativeTexturePtr waits for the render thread, so ask only once.
@@ -489,6 +494,7 @@ namespace FrameBoost
             _pDepth = _depth.GetNativeTexturePtr();
             _pMotion = _motion.GetNativeTexturePtr();
             _pOutput = _output.GetNativeTexturePtr();
+            _pExposure = _exposure.GetNativeTexturePtr();
             _pHudless = _hudless != null ? _hudless.GetNativeTexturePtr() : IntPtr.Zero;
             _reset = true;
         }
@@ -508,15 +514,18 @@ namespace FrameBoost
 
         void ReleaseTargets()
         {
-            foreach (RenderTexture rt in new[] { _color, _depth, _motion, _output, _hudless })
-            {
-                if (rt == null)
-                    continue;
-                rt.Release();
-                Destroy(rt);
-            }
-            _color = _depth = _motion = _output = _hudless = null;
-            _pColor = _pDepth = _pMotion = _pOutput = _pHudless = IntPtr.Zero;
+            foreach (RenderTexture rt in new[] { _color, _depth, _motion, _output, _hudless, _exposure, _dlss5 })
+                Release(rt);
+            _color = _depth = _motion = _output = _hudless = _exposure = _dlss5 = null;
+            _pColor = _pDepth = _pMotion = _pOutput = _pHudless = _pExposure = _pDlss5 = IntPtr.Zero;
+        }
+
+        static void Release(RenderTexture rt)
+        {
+            if (rt == null)
+                return;
+            rt.Release();
+            Destroy(rt);
         }
 
         // Only for 8-bit back buffers: DXGI R8G8B8A8 = 28, B8G8R8A8 = 87. FSR accepts RGBA8 hudless with a BGRA8 back buffer.
@@ -526,7 +535,7 @@ namespace FrameBoost
             return format == 28 || format == 87;
         }
 
-        // By name, because Post Processing v2 may not be installed. The list is reused since this runs every frame.
+        // By name, because Post Processing v2 may not be installed.
         static readonly List<MonoBehaviour> s_behaviours = new List<MonoBehaviour>();
         bool HasPostProcessLayer()
         {
@@ -548,7 +557,6 @@ namespace FrameBoost
             }
         }
 
-        // Radical inverse, 0 to 1.
         static float Halton(int index, int radix)
         {
             float result = 0f, fraction = 1f / radix;
@@ -561,8 +569,7 @@ namespace FrameBoost
             return result;
         }
 
-        // Lower mip bias keeps textures sharp at the smaller render size. It covers every texture loaded right now;
-        // OnSceneLoaded repeats it for new scenes. 0 puts the original values back.
+        // Only covers the textures that are loaded right now, OnSceneLoaded repeats it for new scenes. 0 puts the original values back.
         static void SetMipBias(float bias)
         {
             if (Mathf.Approximately(bias, s_appliedMipBias))

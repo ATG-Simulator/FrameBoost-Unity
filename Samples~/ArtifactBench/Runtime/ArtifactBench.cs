@@ -1,5 +1,3 @@
-// Runs the test scene: moves the camera between the stations, draws the "look for" text, and can run a tour that writes the frame
-// times of every station to a file. README.md lists the keys and the command line arguments.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -26,7 +24,6 @@ namespace FrameBoost.Samples
         CameraMotion _motion;
         float _camTime;
 
-        // Station that is being measured, -1 = no tour
         int _tourStation = -1;
         float _tourClock;
         bool _quitAfterTour;
@@ -106,7 +103,7 @@ namespace FrameBoost.Samples
             Quaternion rot = s.rotation;
             switch (_motion)
             {
-                case CameraMotion.Drift:   // less than a pixel at a time
+                case CameraMotion.Drift:
                     pos += s.right * (0.05f * Mathf.Sin(twoPi * 0.05f * t));
                     break;
                 case CameraMotion.PanSlow:
@@ -129,7 +126,7 @@ namespace FrameBoost.Samples
                     rot = q * rot;
                     break;
                 }
-                case CameraMotion.Shake:   // like a hand-held camera
+                case CameraMotion.Shake:
                     rot = rot * Quaternion.Euler(0.8f * Mathf.Sin(twoPi * 3.1f * t), 1.1f * Mathf.Sin(twoPi * 2.3f * t + 1f), 0f);
                     break;
             }
@@ -151,7 +148,7 @@ namespace FrameBoost.Samples
         {
             SetStation(_tourStation);
             ArtifactBenchClock.Time = 0f;
-            _tourClock = -1f; // warm-up
+            _tourClock = -1f;
             _frameMs.Clear();
         }
 
@@ -210,7 +207,6 @@ namespace FrameBoost.Samples
             float w = Mathf.Min(620f, Screen.width - 20f);
             float h = _box.CalcHeight(new GUIContent(text), w);
             var rect = new Rect(10f, 10f, w, h);
-            // The default box is see-through, which makes the text unreadable against the sky.
             GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, new Color(0f, 0f, 0f, 0.7f), 0f, 0f);
             GUI.Box(rect, text, _box);
         }

@@ -1,5 +1,3 @@
-// The in-game menu (Shift+F10), laid out like ReShade's overlay. It only edits FrameBoostRuntime.Settings and the presets.
-//
 // IMGUI runs OnGUI once for the layout and once more for the event itself, and throws "Getting control X's position in a group
 // with only Y controls" when the two differ. A click must not change what is drawn until the window is finished, so every
 // change goes into _deferred and OnGUI runs that list at the end.
@@ -10,17 +8,13 @@ using UnityEngine;
 
 namespace FrameBoost
 {
-    /// <summary>
-    /// In-game settings menu. The keys are read from IMGUI events, so it works with the old Input Manager and with the
-    /// Input System package.
-    /// </summary>
+    /// <summary>The keys are read from IMGUI events, so they work with the old Input Manager and with the Input System package.</summary>
     [AddComponentMenu("Rendering/FrameBoost Menu")]
     [DisallowMultipleComponent]
     public sealed class FrameBoostMenu : MonoBehaviour
     {
         [Tooltip("Key that opens and closes the menu (with the modifiers below). A key set by the player in the Settings tab wins.")]
         public KeyCode toggleKey = KeyCode.F10;
-        /// <summary>Must match exactly: with Shift set here, Ctrl+Shift+F10 does nothing.</summary>
         public EventModifiers toggleModifiers = EventModifiers.Shift;
         [Tooltip("Key that loads the next preset (with the modifiers below). A key set by the player in the Settings tab wins.")]
         public KeyCode nextPresetKey = KeyCode.None;
@@ -37,7 +31,7 @@ namespace FrameBoost
         [Tooltip("Keep the menu alive across scene loads.")]
         public bool persistAcrossScenes = true;
 
-        const int WindowId = 0x46424D; // "FBM"
+        const int WindowId = 0x46424D;
         const string MenuPrefsKey = "FrameBoost.Menu";
         const string NameField = "FrameBoostPresetName";
         const EventModifiers HotkeyModifiers = EventModifiers.Shift | EventModifiers.Control | EventModifiers.Alt | EventModifiers.Command;
@@ -57,7 +51,6 @@ namespace FrameBoost
         };
         static readonly float[] s_frameLimits = { 0f, 30f, 60f, 120f, 144f, 240f };
 
-        // The key the Settings tab is waiting for.
         enum Bind { None, Menu, NextPreset, PreviousPreset }
 
         [Serializable]
@@ -79,7 +72,7 @@ namespace FrameBoost
         CursorLockMode _prevLock;
         bool _prevCursorVisible;
         bool _cursorSaved;
-        bool _dirty; // settings were changed, call Apply()
+        bool _dirty;
         readonly List<Action<FrameBoostSettings>> _deferred = new List<Action<FrameBoostSettings>>();
 
         // Upscaling, DLSS 5, Frame Generation, Reflex
@@ -88,7 +81,7 @@ namespace FrameBoost
         string _newName = "";
         Bind _capture;
 
-        readonly float[] _frameMs = new float[180]; // the last 180 frame times
+        readonly float[] _frameMs = new float[180];
         int _frameHead;
         float _fpsAccum;
         int _fpsFrames;
@@ -106,7 +99,7 @@ namespace FrameBoost
                 if (_visible == value)
                     return;
                 _visible = value;
-                useGUILayout = value; // costs nothing while hidden
+                useGUILayout = value;
                 _capture = Bind.None;
                 _naming = false;
                 _confirmDelete = false;
@@ -214,14 +207,13 @@ namespace FrameBoost
             }
         }
 
-        // Returns true when the key was for us.
         bool HandleKey(Event e)
         {
             EventModifiers mods = e.modifiers & HotkeyModifiers; // F-keys also set EventModifiers.FunctionKey
             if (_capture != Bind.None)
             {
                 if (IsModifierKey(e.keyCode))
-                    return false; // wait for the real key
+                    return false;
                 if (e.keyCode != KeyCode.Escape)
                     SetBinding(_capture, e.keyCode, mods);
                 _capture = Bind.None;
@@ -296,7 +288,7 @@ namespace FrameBoost
 
             GUILayout.Label($"{HotkeyName(toggleKey, toggleModifiers)} to close  ·  settings are saved automatically", g.SmallDim);
 
-            GUI.DragWindow(new Rect(0, 0, 10000, g.Px(56))); // drag by the header
+            GUI.DragWindow(new Rect(0, 0, 10000, g.Px(56)));
         }
 
         void DrawStatus(NativeCaps caps)
@@ -430,7 +422,6 @@ namespace FrameBoost
                     st => st.frameGeneration = !fgOn, false))
                 Body(() => DrawFrameGeneration(caps));
 
-            // Not locked without Reflex, because the frame limit and VSync are in here too.
             bool reflex = FrameBoostRuntime.ReflexAvailable;
             bool rxOn = s.reflex != ReflexMode.Off;
             string rxSummary = !reflex ? "Reflex n/a" : !rxOn ? "Reflex off" : s.reflex == ReflexMode.Boost ? "On + Boost" : "On";
@@ -441,7 +432,6 @@ namespace FrameBoost
                 Body(() => DrawLatency(caps));
         }
 
-        // Returns true when the row is open.
         bool Row(int index, string name, string summary, bool on, bool canToggle, Color accent, Action<FrameBoostSettings> toggle, bool resetHistory)
         {
             _gui.EffectRow(name, summary, on, canToggle, _expanded[index], accent, out bool toggled, out bool expand);
@@ -644,7 +634,7 @@ namespace FrameBoost
             else
                 g.Badge("NOT AVAILABLE", FrameBoostGui.TextDim);
             GUILayout.EndHorizontal();
-            string amd = caps.DlssNrAmdText; // "" on other cards
+            string amd = caps.DlssNrAmdText;
             string status = amd != "" ? amd : caps.dlssNrSupport == 0 && caps.dlssNrEvaluations == 0
                 ? $"Streamline DLSS_NR supported ({Or(caps.DlssNrVersion, "unknown")})"
                 : caps.dlssNrBridge == 0 ? "nvngx_dlssnr.dll is not in this build"
@@ -672,7 +662,7 @@ namespace FrameBoost
             float sk = g.Slider("Skin structure", s.dlss5SkinStructure, -0.05f, 4f, v => v < 0f ? "follow local structure" : v.ToString("0.00"), on, 0.05f);
             if (!Mathf.Approximately(sk, s.dlss5SkinStructure))
                 Defer(st => { st.dlss5SkinStructure = sk; }, false);
-            bool nvidiaOnly = on && amd == ""; // the AMD engine doesn't have it
+            bool nvidiaOnly = on && amd == "";
             float preset = g.Slider("Preset (restart)", s.dlss5Preset, 0f, 8f, v => v.ToString("0"), nvidiaOnly, 1f);
             if (Mathf.RoundToInt(preset) != s.dlss5Preset)
                 Defer(st => { st.dlss5Preset = Mathf.RoundToInt(preset); }, false);
@@ -753,7 +743,6 @@ namespace FrameBoost
                 g.NoteText("FSR frame generation presents one generated frame between rendered frames (2×).");
             }
 
-            // The swap chain is made at start-up, so this can only change with a restart.
             g.Section("Provider for the next start");
             int provider = (int)FrameBoostRuntime.PendingProvider;
             int np = g.Segmented(provider, new[] { "Off", "Auto", "DLSS FG", "FSR FG" }, null, FrameBoostGui.Accent);
@@ -802,7 +791,6 @@ namespace FrameBoost
                 ? "Limits the rendered frame rate through the Reflex limiter (recommended with DLSS Frame Generation)."
                 : "Uses Application.targetFrameRate (has no effect while VSync is on).");
 
-            // This is the game's own setting, FrameBoost doesn't save it.
             g.Section("VSync");
             bool vsyncAllowed = !(FrameBoostRuntime.EffectiveFrameGeneration && FrameBoostRuntime.DlssgAvailable && caps.dlssgVsyncSupported == 0);
             bool vsync = g.Switch("VSync", QualitySettings.vSyncCount > 0, vsyncAllowed,
@@ -963,7 +951,7 @@ namespace FrameBoost
             {
                 return;
             }
-            if (p.toggleKey != KeyCode.None) // or the player could never open the menu again
+            if (p.toggleKey != KeyCode.None)
             {
                 toggleKey = p.toggleKey;
                 toggleModifiers = p.toggleModifiers & HotkeyModifiers;
@@ -1012,7 +1000,6 @@ namespace FrameBoost
         }
 
 
-        // See the top of the file.
         void Defer(Action<FrameBoostSettings> change, bool resetHistory)
         {
             _deferred.Add(st =>
@@ -1024,7 +1011,6 @@ namespace FrameBoost
             });
         }
 
-        // The scale goes up to the slowest frame, between 33.4 and 100 ms. The line marks 60 fps.
         void DrawGraph(Rect rect)
         {
             const int W = 180, H = 40;
@@ -1119,7 +1105,6 @@ namespace FrameBoost
             return result < 0 ? "not available" : $"unsupported ({SlResult(result)})";
         }
 
-        // The first thing that is missing, in the order in which things depend on each other.
         static string DlssReason(NativeCaps c)
         {
             if (!FrameBoostRuntime.NativeReady)
@@ -1200,7 +1185,6 @@ namespace FrameBoost
             }
         }
 
-        // What "Copy diagnostics" puts on the clipboard for a bug report.
         string Diagnostics(NativeCaps c)
         {
             var sb = new StringBuilder();

@@ -1,8 +1,5 @@
-// In-game view of the Post Processing v2 stack (Shift+F11): the layers, the volumes, and what each camera gets after blending.
-//
-// Changes to an effect go to the volume's runtime copy of the profile, never to the profile asset. FrameBoost's own values are
-// FrameBoostRuntime.Settings, the same ones as in the Shift+F10 menu. The buttons only call the public static methods below,
-// so a script or a test can do the same. As in FrameBoostMenu, changes wait until the window is drawn.
+// Changes to an effect go to the volume's runtime copy of the profile, never to the profile asset. As in FrameBoostMenu, they wait
+// until the window is drawn.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,7 +23,7 @@ namespace FrameBoost.PostProcessing
         public bool unlockCursorWhileOpen = true;
         public bool persistAcrossScenes = true;
 
-        const int WindowId = 0x46425050; // "FBPP"
+        const int WindowId = 0x46425050;
         const EventModifiers HotkeyModifiers = EventModifiers.Shift | EventModifiers.Control | EventModifiers.Alt | EventModifiers.Command;
         static readonly string[] Tabs = { "Layers", "Volumes", "Blend" };
         static readonly List<PostProcessVolume> s_panelVolumes = new List<PostProcessVolume>();
@@ -127,7 +124,7 @@ namespace FrameBoost.PostProcessing
         public void Refresh()
         {
             _nextScan = Time.unscaledTime + 0.5f;
-#if UNITY_6000_4_OR_NEWER // FindObjectsSortMode is deprecated since 6000.4
+#if UNITY_6000_4_OR_NEWER
             PostProcessVolume[] volumes = FindObjectsByType<PostProcessVolume>(FindObjectsInactive.Include);
             PostProcessLayer[] layers = FindObjectsByType<PostProcessLayer>(FindObjectsInactive.Include);
 #else
@@ -142,7 +139,6 @@ namespace FrameBoost.PostProcessing
         /// <summary>The runtime copy if there is one, otherwise the asset. Don't change it.</summary>
         public static PostProcessProfile ProfileOf(PostProcessVolume v) => v == null ? null : v.HasInstantiatedProfile() ? v.profile : v.sharedProfile;
 
-        /// <summary>Returns the existing effect if the profile already has one of this type.</summary>
         public static PostProcessEffectSettings AddEffect(PostProcessVolume v, Type type)
         {
             PostProcessProfile p = v.profile; // this makes the runtime copy
@@ -178,7 +174,6 @@ namespace FrameBoost.PostProcessing
                 e.enabled.Override(on);
         }
 
-        /// <summary>Adds a global volume with the FrameBoost effect.</summary>
         public static PostProcessVolume AddFrameBoostVolume(int layer = 0)
         {
             var go = new GameObject("FrameBoost Volume (panel)") { layer = layer };
@@ -218,14 +213,12 @@ namespace FrameBoost.PostProcessing
 
         public static object SettingValue(string field) => typeof(FrameBoostSettings).GetField(field)?.GetValue(FrameBoostRuntime.Settings);
 
-        /// <summary>What the camera gets from this effect after blending.</summary>
         public static PostProcessEffectSettings Blended(PostProcessLayer layer, Type type)
         {
             MethodInfo m = typeof(PostProcessLayer).GetMethod(nameof(PostProcessLayer.GetSettings)).MakeGenericMethod(type);
             return m.Invoke(layer, null) as PostProcessEffectSettings;
         }
 
-        /// <summary>Every parameter except "enabled", in the order they are declared.</summary>
         public static FieldInfo[] ParameterFields(Type type)
         {
             if (!s_fields.TryGetValue(type, out FieldInfo[] fields))
@@ -488,7 +481,6 @@ namespace FrameBoost.PostProcessing
             if (nv != null && !nv.Equals(value)) { PostProcessVolume vv = v; Defer(() => SetParameter(vv, effectType, f.Name, true, nv)); }
         }
 
-        // Null = nothing to change, or a type we can only show.
         object EditValue(string label, FieldInfo f, object value, bool enabled)
         {
             FrameBoostGui g = _gui;
@@ -546,11 +538,10 @@ namespace FrameBoost.PostProcessing
             }
         }
 
-        // Like Segmented, but uses several rows when the labels are too long for one.
         int Seg(int selected, string[] labels, float indent)
         {
             FrameBoostGui g = _gui;
-            float avail = _window.width - g.Px(64 + indent); // padding and scroll bar
+            float avail = _window.width - g.Px(64 + indent);
             float widest = labels.Max(l => g.SegText.CalcSize(new GUIContent(l)).x) + g.Px(16);
             int perRow = Mathf.Clamp(Mathf.FloorToInt(avail / widest), 1, labels.Length);
             if (perRow >= labels.Length)
@@ -579,7 +570,6 @@ namespace FrameBoost.PostProcessing
             return g.Slider(label, x, -span, span, v => v.ToString("0.###"), enabled);
         }
 
-        // From the field's attributes, otherwise around the current value.
         static void Range(FieldInfo f, float value, out float min, out float max)
         {
             var range = f.GetCustomAttribute<RangeAttribute>();
@@ -638,7 +628,6 @@ namespace FrameBoost.PostProcessing
             _ => v.ToString(),
         };
 
-        /// <summary>The InspectorName if it has one, otherwise the name with spaces.</summary>
         public static string EnumLabel(Enum value)
         {
             var a = value.GetType().GetField(value.ToString())?.GetCustomAttribute<InspectorNameAttribute>();
@@ -658,7 +647,7 @@ namespace FrameBoost.PostProcessing
 
         static string ProfileName(PostProcessVolume v)
         {
-            if (v.HasInstantiatedProfile()) // the copy has no name of its own
+            if (v.HasInstantiatedProfile())
                 return (v.sharedProfile != null ? v.sharedProfile.name : v.profile != null && v.profile.name.Length > 0 ? v.profile.name : "runtime profile") + " (runtime copy)";
             return v.sharedProfile != null ? v.sharedProfile.name : "none";
         }
@@ -680,7 +669,6 @@ namespace FrameBoost.PostProcessing
             return 0;
         }
 
-        // "dlss5LocalTone" becomes "Dlss5 Local Tone".
         static string Nice(string s)
         {
             if (string.IsNullOrEmpty(s))

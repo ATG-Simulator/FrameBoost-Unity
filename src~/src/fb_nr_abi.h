@@ -1,4 +1,3 @@
-// What fb_nr.cpp passes to nvngx_bridge.cpp.
 #pragma once
 #include <d3d12.h>
 
@@ -12,7 +11,7 @@ struct FbNrInput
     unsigned outputWidth, outputHeight, renderWidth, renderHeight;
     float mvScaleX, mvScaleY;    // raw motion * scale = pixels of the render size
     int reset, depthInverted;
-        // Negative = the model's default.
+    // Negative = the model's default.
     float intensity;
     int style;
     float localStructure, localTone, skinStructure;

@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
 // The scene as the rays see it. URP's shaders can't be hit by rays, so every material gets a twin with our hit shader and the same
 // values, and every renderer is added with the twins.
 using System;
@@ -509,7 +510,7 @@ namespace FrameBoost
             }
         }
 
-        static readonly int s_baseMap = Shader.PropertyToID("_BaseMap"), s_baseColor = Shader.PropertyToID("_BaseColor"), s_bumpMap = Shader.PropertyToID("_BumpMap"), s_bumpScale = Shader.PropertyToID("_BumpScale");
+        static readonly int s_baseMap = Shader.PropertyToID("_BaseMap"), s_mainTex = Shader.PropertyToID("_MainTex"), s_baseColor = Shader.PropertyToID("_BaseColor"), s_bumpMap = Shader.PropertyToID("_BumpMap"), s_bumpScale = Shader.PropertyToID("_BumpScale");
         static readonly int s_metallicMap = Shader.PropertyToID("_MetallicGlossMap"), s_specMap = Shader.PropertyToID("_SpecGlossMap"), s_specColor = Shader.PropertyToID("_SpecColor"), s_metallic = Shader.PropertyToID("_Metallic");
         static readonly int s_smoothness = Shader.PropertyToID("_Smoothness"), s_smoothnessChannel = Shader.PropertyToID("_SmoothnessTextureChannel"), s_workflow = Shader.PropertyToID("_WorkflowMode");
         static readonly int s_emissionMap = Shader.PropertyToID("_EmissionMap"), s_emissionColor = Shader.PropertyToID("_EmissionColor"), s_cutoff = Shader.PropertyToID("_Cutoff");
@@ -518,15 +519,26 @@ namespace FrameBoost
         static Texture Map(Material m, int id) => m.HasTexture(id) ? m.GetTexture(id) : null;
         static float Number(Material m, int id, float otherwise) => m.HasFloat(id) ? m.GetFloat(id) : otherwise;
 
+        // Material.mainTexture does the same, but logs an error for a shader without a texture.
+        static int MainMap(Shader shader)
+        {
+            for (int i = 0; i < shader.GetPropertyCount(); i++)
+                if ((shader.GetPropertyFlags(i) & ShaderPropertyFlags.MainTexture) != 0)
+                    return shader.GetPropertyNameId(i);
+            return s_mainTex;
+        }
+
         static void Copy(Material m, Twin copy)
         {
             Shader shader = m.shader;
             Material twin = copy.material;
             bool urpNames = m.HasProperty(s_baseMap);
-            Texture baseMap = urpNames ? m.GetTexture(s_baseMap) : m.mainTexture;
+            int map = urpNames ? s_baseMap : MainMap(shader);
+            bool hasMap = m.HasTexture(map);
+            Texture baseMap = hasMap ? m.GetTexture(map) : null;
             twin.SetTexture(s_baseMap, baseMap != null ? baseMap : Texture2D.whiteTexture);
-            twin.SetTextureScale(s_baseMap, urpNames ? m.GetTextureScale(s_baseMap) : m.mainTextureScale);
-            twin.SetTextureOffset(s_baseMap, urpNames ? m.GetTextureOffset(s_baseMap) : m.mainTextureOffset);
+            twin.SetTextureScale(s_baseMap, hasMap ? m.GetTextureScale(map) : Vector2.one);
+            twin.SetTextureOffset(s_baseMap, hasMap ? m.GetTextureOffset(map) : Vector2.zero);
             twin.SetColor(s_baseColor, m.HasColor(s_baseColor) ? m.GetColor(s_baseColor) : m.HasProperty("_Color") ? m.GetColor("_Color") : Color.white);
             Texture bump = Map(m, s_bumpMap);
             if (bump != null)
@@ -621,3 +633,4 @@ namespace FrameBoost
         }
     }
 }
+#endif

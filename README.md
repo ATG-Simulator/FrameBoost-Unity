@@ -23,15 +23,16 @@ FrameBoost is an independent project by [ImDanoush](#author). It is not made, ap
   - For a new project, choose the template **Universal 3D** in Unity Hub.
   - Not sure what your project uses? Open **Edit > Project Settings > Quality**. If **Render Pipeline Asset** is empty there and also in **Graphics**, it is the Built-in Render Pipeline.
 - 64-bit Windows 10 or 11 and a graphics card with Direct3D 12.
+  - Your game can have other platforms, too. See [Other platforms](#other-platforms).
 - For DLSS: an NVIDIA RTX card with an up-to-date driver.
 - For ray tracing: a card that can do it, for example NVIDIA RTX or AMD Radeon RX 6000 and newer.
-- For DLSS Frame Generation: an RTX 40 card or newer, and "Hardware-accelerated GPU scheduling" switched on in Windows.
+- For DLSS Frame Generation: an RTX 40 card or newer, "Hardware-accelerated GPU scheduling" switched on in Windows, and Reflex switched on in the menu. See [Step 4](#step-4-switch-on-frame-generation).
 
 ## Install
 
 ### Step 1: Install the package
 
-There are two ways. Take the one you like better.
+There are three ways. Take the one you like better.
 
 **From GitHub.** You need [Git](https://git-scm.com/downloads) on your computer.
 
@@ -42,6 +43,18 @@ There are two ways. Take the one you like better.
    ```
    https://github.com/ATG-Simulator/FrameBoost-Unity.git
    ```
+
+**From OpenUPM.** No Git needed. [OpenUPM](https://openupm.com) is a free package server for Unity.
+
+1. In Unity, open **Edit > Project Settings > Package Manager**. Under **Scoped Registries**, fill in this and save it:
+   - **Name:** `OpenUPM`
+   - **URL:** `https://package.openupm.com`
+   - **Scope(s):** `com.atg-simulator.frameboost`
+2. Open **Window > Package Manager**. In newer versions it is **Window > Package Management > Package Manager**.
+3. Click **+**, then **Install package by name**. Fill in this and click **Install**:
+   - **Name:** `com.atg-simulator.frameboost`
+
+Unity 6.3 and newer say that the package has no signature. That is expected, FrameBoost is not signed yet.
 
 **From a folder.** No Git needed.
 
@@ -73,6 +86,17 @@ That's it. You do not have to download anything else, and neither do your player
 Only if you also want DLSS 5: paste your own `nvngx_dlssnr.dll` directly into the `Assets` folder of your project and build again. Please read [DLSS 5](#dlss-5-optional) first.
 
 If you want to see the differences first, try the sample **Artifact Bench**. It is a test scene with typical upscaling problems. In the **Package Manager**, select **FrameBoost**, open the **Samples** tab and click **Import**.
+
+### Step 4: Switch on Frame Generation
+
+**With DLSS, Reflex must be on before Frame Generation.** Do it in this order in the menu:
+
+1. Switch on **Reflex + frame limit**. It is on from the start, so you only have to do this if it was switched off.
+2. Switch on **Frame Generation**.
+
+Leave Reflex on while Frame Generation runs. Without Reflex, NVIDIA adds no pictures, and the log fills with the error `eDLSSGStatusFailReflexNotDetectedAtRuntime`.
+
+You do not have to choose a frame limit. It can stay at **Off**. FSR Frame Generation does not need Reflex.
 
 ## Ray tracing (optional)
 
@@ -184,7 +208,7 @@ The package contains files made by NVIDIA and AMD. They come from the companies'
 
 Yes, for example if you only want FSR, or if you do not want to accept NVIDIA's licence.
 
-1. Install FrameBoost [from a folder](#step-1-install-the-package). If you install it from GitHub, Unity locks the files.
+1. Install FrameBoost [from a folder](#step-1-install-the-package). If you install it from GitHub or OpenUPM, Unity locks the files.
 2. Close Unity.
 3. In the FrameBoost folder, open `Runtime/Plugins/x86_64`. Delete the 10 NVIDIA files, and also the 10 files with the same names that end in `.meta`.
 
@@ -199,6 +223,17 @@ FSR and FSR Frame Generation still work. Ray tracing still works too, with our o
 5. Open Unity and build your game again. Unity makes new `.meta` files by itself.
 
 Please use version 2.14.1. We did not test other versions.
+
+## Other platforms
+
+FrameBoost only runs on Windows. If you also build your game for Android, iOS, the web, Linux, macOS or a console, leave the package installed. You do not have to
+remove it and install it again.
+
+- These builds contain no FrameBoost, NVIDIA or AMD libraries and no FrameBoost shaders, and URP keeps no extra shader variants for ray tracing. Only the names of the scripts and their saved values are left,
+  so that your scenes and scripts keep working.
+- The picture is the same as without the package. The menu does not open, and no setting of FrameBoost does anything, not even the frame limit.
+- Your scripts that use FrameBoost still compile. `FrameBoostRuntime.EffectiveUpscaler` is `Off` there.
+- Play mode follows the platform that you choose in **File > Build Profiles**. FrameBoost is off in the Editor until you choose Windows again.
 
 ## Before you release a game
 
@@ -226,6 +261,7 @@ FrameBoost works there with all three scripting backends of Unity: **Mono**, **I
 | Reflex | Switches on. The delay was not measured. |
 | Ray tracing and path tracing | Works with Forward+ and Deferred+, also in the Editor |
 | DLSS Ray Reconstruction | Works |
+| Builds for other platforms | WebGL: runs, with the same picture as without FrameBoost. Android, iOS, Linux and macOS: the scripts compile, but we built no game. |
 | DLSS 5, with the author's own file | Works |
 
 We also ran it on the small AMD graphics chip (RDNA 2) inside the same computer's processor. FSR upscaling, FSR Frame Generation and ray tracing work there.
@@ -249,11 +285,18 @@ If you try one, please tell us how it went. More details are in [Testing](Docume
 ### Limits of ray tracing
 
 - The effect **Shadows** is for the main light. Other lights keep URP's own shadows. With path tracing, every light throws ray traced shadows.
-- The rays see terrain, painted trees and grass, particles, trails and lines. They do not see effects from the Visual Effect Graph and movement that a shader makes, for example grass in the wind.
+- The rays see terrain, painted trees and grass. They see particles, trails and lines when you switch that on, see below. They do not see effects from the Visual Effect Graph and movement that a shader makes, for example grass in the wind.
 - Terrain: the rays use the first 8 layers, without their mask maps. A heightmap with more than 1025 points per side is read less finely.
-- Particles, trails and lines: the 32 nearest ones, in reflections and path tracing.
+- Particles, trails and lines: the 32 nearest ones, in reflections and path tracing, and only when their **Ray Tracing Mode** is not **Off**. Unity starts with **Off** for them and does not show the setting in the normal Inspector. Set it with a script on the same object:
+
+  ```csharp
+  GetComponent<Renderer>().rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry;
+  ```
+
+- Path tracing and a solid object, trail or line with **Ray Tracing Mode: Off**: it stays visible when its shader has a `DepthNormals` pass, like URP's own shaders. Without that pass it can disappear in front of other objects, when the renderer uses URP's ambient occlusion with normals.
 - Other shaders than URP's own are drawn into a picture once, with up to 1024 x 1024 pixels, and again when the material changes. So the rays do not see patterns that depend on the place in the world, on the screen or on the time. In a built game this needs step 3 of [Ray tracing](#ray-tracing-optional).
 - When a script changes the vertices of a mesh, it also has to set new bounds (`mesh.RecalculateBounds()`), or the renderer needs **Ray Tracing Mode: Dynamic Geometry**. Otherwise the rays keep the old shape.
+- Things that your own render passes draw onto solid objects, for example snow or mud, stay visible with path tracing when the pass runs at **After Rendering Opaques** or later. They keep URP's own light, and the rays do not see them.
 - See-through objects keep URP's own light. In reflections, their colours are mixed in a simple way, so glowing effects look a bit darker there.
 - With bounce light or path tracing on, solid objects do not use lightmaps and light probes. Baked lights shine as normal lights instead, but without a highlight.
 
@@ -265,7 +308,9 @@ If you try one, please tell us how it went. More details are in [Testing](Docume
 | DLSS is not available | The in-game menu shows the reason. Check that you have an RTX card and that your driver is up to date. |
 | DLSS or Frame Generation does nothing in the Editor | This is normal. Build the game and run it. |
 | DLSS Frame Generation stops | Click on the game window. NVIDIA pauses it while another window is active. |
+| DLSS Frame Generation is on, but the game does not look smoother, or the log says `eDLSSGStatusFailReflexNotDetectedAtRuntime` | Reflex is off. Switch **Reflex + frame limit** on. The extra pictures then start by themselves. |
 | Frame Generation is not available | Choose it in the menu, then restart the game. Also check "Hardware-accelerated GPU scheduling" in Windows. |
+| Particles, trails or lines are missing in ray traced reflections | Their **Ray Tracing Mode** is **Off**. [Limits of ray tracing](#limits-of-ray-tracing) shows how to change it. |
 | Only path tracing can be switched on in my build | Open **Tools > FrameBoost > Setup**, switch on **Ray tracing in builds** and build again. |
 | The game closes with a graphics error when ray tracing is on, on an AMD card | Switch ray tracing off, and please open an issue with your card and driver version. We could only test one AMD chip. |
 | DLSS 5 does not run on an AMD card | The DLSS 5 row in the menu shows the reason. It needs an RX 9000 card, a new driver and [the right file](#dlss-5-on-amd-rx-9000-cards-please-help-us-test). |

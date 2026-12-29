@@ -198,7 +198,8 @@ namespace FrameBoost.Editor
                 : "This project uses the Built-in Render Pipeline, and this version of FrameBoost is for URP. Remove it and use the BiRP branch: " + BirpAddress,
                 "Open BiRP branch", GraphicsSettings.currentRenderPipeline == null ? () => Application.OpenURL(BirpAddress) : (System.Action)null);
             yield return new Row(EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64, "Build target is Windows x86_64",
-                "Switch the build target to Windows, architecture x86_64 (the plugin is 64-bit only).");
+                "FrameBoost is only part of Windows x86_64 builds. Builds for other platforms work, but without it. So does Play mode while another " +
+                "platform is chosen in Build Profiles.", warningOnly: true);
             yield return new Row(IsD3D12First(), "Direct3D12 is the first Graphics API for Windows",
                 "DLSS, FSR and frame generation require Direct3D 12.", "Make Direct3D12 first", MakeD3D12First);
 

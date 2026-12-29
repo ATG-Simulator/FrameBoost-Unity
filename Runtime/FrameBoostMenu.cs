@@ -32,6 +32,7 @@ namespace FrameBoost
         [Tooltip("Keep the menu alive across scene loads.")]
         public bool persistAcrossScenes = true;
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         const int WindowId = 0x46424D;
         const string MenuPrefsKey = "FrameBoost.Menu";
         const string NameField = "FrameBoostPresetName";
@@ -366,8 +367,8 @@ namespace FrameBoost
             GUILayout.BeginVertical(g.CardStyle);
             GUILayout.Label("Not active", g.Label);
             string why;
-            if (Application.platform != RuntimePlatform.WindowsPlayer && Application.platform != RuntimePlatform.WindowsEditor)
-                why = "FrameBoost runs on Windows (x64) only.";
+            if (!FrameBoostRuntime.OnWindows)
+                why = "FrameBoost runs on Windows (x64) only. In the Editor, the build target has to be Windows, too.";
             else if (caps.structSize == 0)
                 why = "The native plugin GfxPluginFrameBoost.dll was not loaded. Check that it is imported for Windows x86_64 with \"Load on startup\" enabled.";
             else if (caps.isD3D12 == 0)
@@ -1265,5 +1266,8 @@ namespace FrameBoost
                 sb.AppendLine(line);
             return sb.ToString();
         }
+#else
+        public bool Visible { get => false; set { } }
+#endif
     }
 }

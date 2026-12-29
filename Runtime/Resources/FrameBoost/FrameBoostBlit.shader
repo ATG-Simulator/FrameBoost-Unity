@@ -14,6 +14,7 @@ Shader "Hidden/FrameBoost/Blit"
 {
     HLSLINCLUDE
     #pragma target 4.5
+    #pragma only_renderers d3d11
     #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
     #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
     #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/GlobalSamplers.hlsl"

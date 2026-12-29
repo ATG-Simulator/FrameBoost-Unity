@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
 // The copy of a material that the rays use (its "twin"). Only a shader itself knows how it computes its colours, so shaders that are not
 // URP's own draw them once onto a square with the texture coordinates 0 to 1. They do that in the "Meta" pass, like for Unity's lightmapper.
 // Unlit shaders draw their normal pass.
@@ -128,3 +129,4 @@ namespace FrameBoost
         }
     }
 }
+#endif

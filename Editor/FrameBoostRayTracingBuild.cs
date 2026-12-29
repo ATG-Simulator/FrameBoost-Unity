@@ -19,7 +19,8 @@ namespace FrameBoost.Editor
 
         IShaderVariantStripper[] _others;
 
-        public bool active => FrameBoostRayTracingSetup.IsOn;
+        // Not in CanRemoveVariant: if no other stripper is active, a yes from there would remove every variant.
+        public bool active => EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64 && FrameBoostRayTracingSetup.IsOn;
 
         public void BeforeShaderStripping(Shader shader)
         {

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.1
+
+- **Projects for several platforms:** FrameBoost can stay installed when you build for Android, iOS, the web, Linux, macOS or a console. Those builds no longer contain its
+  shaders and its code for Windows. Before, they contained both, and the camera tried to start there.
+- Ray tracing no longer adds shader variants of URP to builds for other platforms.
+- Path tracing no longer covers what other render passes draw after the opaque objects, for example snow, mud or decals of your own.
+- Ray tracing no longer logs `doesn't have a texture property '_MainTex'` for materials whose shader has no texture.
+- **Changed:** the rays now skip particles, trails and lines whose **Ray Tracing Mode** is **Off**, as they already did with other objects. Unity starts with Off for them, so they
+  disappear from ray traced reflections and path traced light until you change the setting. The README shows how.
+- In Play mode, FrameBoost is off while another platform than Windows is chosen in Build Profiles. You see what the other platform gets.
+- Setup shows a build target that is not Windows as a hint, not as an error.
+- The README and the guide now say that DLSS Frame Generation needs Reflex, and in which order to switch them on.
+
 ## 2.0.0
 
 **This version is for the Universal Render Pipeline (URP) and needs Unity 6.7. If your project uses the Built-in Render Pipeline, install the version from the branch `BiRP` instead:** `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`

@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
 // Ray tracing and path tracing for the camera with the FrameBoostCamera component. Per frame:
 //   RaysPass     after URP's depth prepass: update the ray tracing scene, trace, remove the noise and hand bounce light and reflections to
 //                URP's own shader inputs for screen space irradiance and reflections
@@ -5,6 +6,7 @@
 //                occlusion comes in between and would win
 //   RestorePass  after the opaque objects: put the path traced picture in, and switch those inputs off again
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -57,7 +59,7 @@ namespace FrameBoost
         Matrix4x4 _oldViewProj;
         Vector3 _oldEye;
 
-        public static bool Supported => SystemInfo.supportsRayTracingShaders && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12;
+        public static bool Supported => FrameBoostRuntime.RayTracingAvailable;
 
         public RayEffects Effects => _effects;
         internal FrameBoostRayScene Scene => _scene;
@@ -129,8 +131,18 @@ namespace FrameBoost
             _recorded = false;
             renderer.EnqueuePass(_raysPass);
             renderer.EnqueuePass(_publishPass);
-            renderer.EnqueuePass(_restorePass);
+            // Right after the opaque objects, so that what other passes draw there stays on top of the path traced picture. URP sorts by event and
+            // keeps the order otherwise, so the first place in its list comes before passes that were added earlier.
+            bool path = effects == RayEffects.PathTracing;
+            _restorePass.renderPassEvent = path ? RenderPassEvent.AfterRenderingOpaques : RenderPassEvent.BeforeRenderingTransparents;
+            if (path && s_passes != null)
+                s_passes(renderer).Insert(0, _restorePass);
+            else
+                renderer.EnqueuePass(_restorePass);
         }
+
+        static readonly Func<ScriptableRenderer, List<ScriptableRenderPass>> s_passes = (Func<ScriptableRenderer, List<ScriptableRenderPass>>)typeof(ScriptableRenderer)
+            .GetProperty("activeRenderPassQueue", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetMethod.CreateDelegate(typeof(Func<ScriptableRenderer, List<ScriptableRenderPass>>));
 
         public void ResetHistory() => _reset = true;
 
@@ -664,7 +676,6 @@ namespace FrameBoost
             public RestorePass(FrameBoostRayTracing owner)
             {
                 _owner = owner;
-                renderPassEvent = RenderPassEvent.BeforeRenderingTransparents;
                 requiresIntermediateTexture = true;
             }
 
@@ -733,3 +744,4 @@ namespace FrameBoost
         };
     }
 }
+#endif

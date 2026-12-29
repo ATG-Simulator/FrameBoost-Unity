@@ -272,7 +272,7 @@ off, level of detail) is checked in turns, every object at least once in 10 fram
   normal pass. Unity removes all Meta passes from a build before any stripper is asked. It only keeps them for realtime lightmaps or URP's Surface Cache, that is why the
   README has a step for it.
 - Terrain: the heights become a mesh with up to 1025 x 1025 points and the layers are mixed in the hit shader. Trees are instances of their prefab.
-- Particles, trails and lines: Unity bakes them into meshes in every frame. They throw a shadow when their renderer and their material do.
+- Particles, trails and lines whose Ray Tracing Mode is not Off: Unity bakes them into meshes in every frame. They throw a shadow when their renderer and their material do.
 - Instance masks: 1 is what the camera sees, 2 throws a shadow, 4 is only seen by the rays after the first one, 8 throws a shadow with both sides (**Cast Shadows: Two Sided**). The shadow rays for 8
   are a second trace, which only happens when there is such an object.
 - Lights: what the camera sees gets the light of up to 256 lamps. After the first bounce a ray picks 16 of them at random and multiplies them, so the average stays right.
@@ -285,7 +285,7 @@ Only for the camera with `FrameBoostCamera`:
 |---|---|---|
 | Rays | after URP's depth prepass, before the G-buffer | updates the scene, finds the surface of every pixel with a ray (`Guides`), traces the effects, removes the noise |
 | Rays Publish | before the lights | gives shadows and ambient occlusion to URP |
-| Rays Restore | before the transparent objects | puts the path traced picture in, and switches URP's inputs off again |
+| Rays Restore | before the transparent objects. With path tracing right after the opaque objects | puts the path traced picture in, and switches URP's inputs off again |
 
 ### The way into URP
 

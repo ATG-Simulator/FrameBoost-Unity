@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -57,7 +58,7 @@ namespace FrameBoost
                     _effects.RemoveAt(i);
                     continue;
                 }
-                bool drawn = e.renderer.enabled && e.renderer.gameObject.activeInHierarchy && !e.renderer.forceRenderingOff && (camera.cullingMask & 1 << e.renderer.gameObject.layer) != 0;
+                bool drawn = e.renderer.enabled && e.renderer.gameObject.activeInHierarchy && !e.renderer.forceRenderingOff && e.renderer.rayTracingMode != RayTracingMode.Off && (camera.cullingMask & 1 << e.renderer.gameObject.layer) != 0;
                 e.distance = drawn ? e.renderer.bounds.SqrDistance(eye) : float.MaxValue;
             }
             if (_effects.Count > MaxEffects)
@@ -141,3 +142,4 @@ namespace FrameBoost
         }
     }
 }
+#endif

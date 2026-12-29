@@ -1,4 +1,4 @@
-#if FRAMEBOOST_TERRAIN
+#if FRAMEBOOST_TERRAIN && (UNITY_STANDALONE_WIN || UNITY_EDITOR)
 using System;
 using System.Collections.Generic;
 using Unity.Collections;

@@ -31,6 +31,15 @@ with Direct3D 12.
 Reflex switches on, and its frame limit works (60 gives 60.0 frames per second). How much it lowers the input delay was not measured, and neither was how smooth
 generated frames feel.
 
+### Combinations and order
+
+One built game on the RTX 4090 went through 72 combinations, once with DLSS Frame Generation and once with FSR Frame Generation: upscaling with DLSS, FSR or off, Frame Generation, Reflex, DLSS 5, and
+no rays, the four ray effects or path tracing. Then it switched things on and off while Frame Generation was running: Reflex, frame limit, VSync, pause, window size, upscaler, DLSS 5 and path tracing.
+
+- No failed frames, no errors, and with Frame Generation twice as many frames on the screen. The one exception is DLSS Frame Generation without Reflex: it adds no pictures and writes an error in every frame.
+- When Reflex is switched on later, DLSS Frame Generation starts by itself.
+- A frame limit of 60 gives 60 frames on the screen with DLSS Frame Generation, and 120 with FSR Frame Generation.
+
 ### Compatibility
 
 We built a small test game for these cases. All of them work with DLSS and with FSR, also with Frame Generation:
@@ -55,7 +64,7 @@ Tested with small scenes where the right answer can be calculated, on the RTX 40
 | The rays hit what URP draws: moving, turned, mirrored, static batched, cut-out and animated objects | every pixel. A mesh that a script changes needs new bounds, see [limits](../README.md#limits-of-ray-tracing) |
 | Terrain with hills and a hole | the rays find the terrain where the camera sees it. Its shadow agrees with Unity's physics, also after a script changed the heights |
 | Painted trees | the shadow ends in the right place, and it is gone when the trees are removed |
-| Particles and see-through objects in a mirror | the colours are close to the ones that the camera sees directly |
+| Particles (Ray Tracing Mode: Dynamic Geometry) and see-through objects in a mirror | the colours are close to the ones that the camera sees directly |
 | Materials with other shaders in a built game: a shader with its own pattern, Shader Graphs with a checkerboard and with bricks | the rays see the right colour in 95 to 100 % of the pixels. They see a picture of the material, so the thin joints between the bricks are less exact |
 | Shadows behind URP's Shadow Distance | as dark as the ones in front of it |
 | 400 lights | the light next to the camera is found, and the floor under it is as bright as in URP |
@@ -165,7 +174,7 @@ need.
 - Which Frame Generation is used can only change at a restart.
 - The Editor has FSR upscaling and ray tracing with our own denoiser, nothing else.
 - Ray tracing has its [own limits](../README.md#limits-of-ray-tracing).
-- Windows x64 with Direct3D 12 only.
+- Windows x64 with Direct3D 12 only. Builds for other platforms work, but without FrameBoost.
 - URP only. For the Built-in Render Pipeline there is the branch `BiRP`. HDRP is not supported.
 
 ## Test it yourself

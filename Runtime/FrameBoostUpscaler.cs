@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
 // URP calls RecordRenderGraph where its own upscalers run: before Motion Blur, Bloom and tone mapping.
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -68,3 +69,4 @@ namespace FrameBoost
         }
     }
 }
+#endif

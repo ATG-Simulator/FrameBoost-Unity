@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
 // IMGUI calls OnGUI several times per frame (layout, input, repaint) and wants the same controls each time. So a widget always
 // makes the same GUILayout calls, draws only on Repaint, and returns the new value without applying it.
 using System.Collections.Generic;
@@ -419,3 +420,4 @@ namespace FrameBoost
             new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, alpha);
     }
 }
+#endif

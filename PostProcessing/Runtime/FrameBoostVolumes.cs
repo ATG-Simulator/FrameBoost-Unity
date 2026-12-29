@@ -15,6 +15,7 @@ namespace FrameBoost.PostProcessing
         /// <summary>False for a FrameBoostCamera that was placed by hand.</summary>
         public static bool IsManagedByStack(FrameBoostCamera cam) => cam != null && s_added.Contains(cam);
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Install()
         {
@@ -51,6 +52,7 @@ namespace FrameBoost.PostProcessing
                 }
             }
         }
+#endif
 
         public static bool HasActiveEffect(PostProcessLayer layer)
         {

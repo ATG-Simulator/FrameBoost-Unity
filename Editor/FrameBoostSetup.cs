@@ -116,7 +116,8 @@ namespace FrameBoost.Editor
 
             EditorGUILayout.LabelField("Project checks", EditorStyles.boldLabel);
             Check(EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64,
-                "Build target is Windows x86_64", "Switch the build target to Windows, architecture x86_64 (the plugin is 64-bit only).", null, null);
+                "Build target is Windows x86_64", "FrameBoost is only part of Windows x86_64 builds. Builds for other platforms work, but without it. So does Play mode while another " +
+                "platform is chosen in Build Profiles.", null, null, warningOnly: true);
             Check(GraphicsSettings.currentRenderPipeline == null, "Built-in Render Pipeline",
                 "This project uses URP or HDRP. FrameBoost only works with the Built-in Render Pipeline.", null, null);
             Check(IsD3D12First(), "Direct3D12 is the first Graphics API for Windows",

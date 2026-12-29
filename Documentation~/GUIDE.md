@@ -27,7 +27,8 @@ The settings on the Home tab:
   preset, FSR sharpness and texture LOD bias.
 - **Frame Generation:** the multiplier (up to what the graphics card reports), Dynamic Multi Frame Generation where supported, and which
   kind to use: Auto, DLSS, FSR or Off. If you change the kind, restart the game, because it is set up together with the game window.
-- **Reflex and frame limit:** Reflex Off, On or On + Boost, a frame limit and VSync.
+  **DLSS Frame Generation needs Reflex: switch on Reflex + frame limit first, then Frame Generation.** FSR Frame Generation does not need it.
+- **Reflex and frame limit:** Reflex Off, On or On + Boost, a frame limit and VSync. Leave Reflex on while DLSS Frame Generation runs. The frame limit can be Off.
 
 Options on the `FrameBoostMenu` component: `toggleKey` and `toggleModifiers`, keys for the next and previous preset (none by
 default), `startVisible`, `uiScale`, `unlockCursorWhileOpen`, `persistAcrossScenes`. The keys work with the Input Manager and with the
@@ -59,8 +60,8 @@ using FrameBoost;
 FrameBoostSettings s = FrameBoostRuntime.Settings;
 s.autoUpscaler = true;                       // DLSS when available, else FSR
 s.quality = UpscaleQuality.Balanced;
+s.reflex = ReflexMode.On;                    // DLSS Frame Generation needs Reflex
 s.frameGeneration = true;
-s.reflex = ReflexMode.On;
 FrameBoostRuntime.Apply();
 
 // Tell FrameBoost what your game is doing.
@@ -83,7 +84,7 @@ Saved as JSON in PlayerPrefs under `FrameBoost.Settings`.
 | `quality` | `Quality` | `NativeAA` (DLAA / Native AA), `Quality`, `Balanced`, `Performance`, `UltraPerformance` |
 | `dlssPreset` | `Default` | DLSS model: `Default`, `J`, `K`, `L`, `M` |
 | `fsrSharpness` | `0.3` | 0 to 1 |
-| `frameGeneration` | `false` | Frame Generation switch |
+| `frameGeneration` | `false` | Frame Generation switch. With DLSS, `reflex` must be `On` or `Boost` |
 | `frameGenMultiplier` | `2` | 2 to 6 for DLSS, limited to what the card supports. FSR is always 2 |
 | `frameGenDynamic`, `frameGenDynamicTargetFps` | `false`, `0` | DLSS Dynamic Multi Frame Generation and its target (0 = display refresh rate) |
 | `reflex` | `On` | `Off`, `On`, `Boost` |
@@ -112,6 +113,11 @@ Saved as JSON in PlayerPrefs under `FrameBoost.Settings`.
 
 `Save(name)`, `Load(name)`, `Delete(name)`, `Cycle(step)`, `Names`, `Active` and `IsModified`: the same presets as in the menu.
 
+### Other platforms
+
+Everything in this chapter compiles on every platform. Outside of Windows, `EffectiveUpscaler` is `Off`, all `...Available` values are false, `Apply()` does nothing and
+`GetRenderSize()` returns the size that you give it. `FrameBoostNative`, the direct way into the DLL, exists only in the Editor and in Windows builds.
+
 ## Rules for your scene
 
 - Use one full-screen camera. If several cameras have FrameBoost, only the first one uses it. Split screen, rendering to a texture and VR
@@ -139,10 +145,12 @@ Start with **Log > Copy diagnostics** in the menu.
 
 | Problem | Likely reason |
 |---|---|
+| "FrameBoost runs on Windows (x64) only" | You are in Play mode while another platform is chosen in **File > Build Profiles**. Choose Windows. |
 | "The native plugin was not loaded" | The build is not Windows x86_64. |
 | "Direct3D 12 is not the active graphics API" | Direct3D12 is not first in **Player Settings > Graphics APIs for Windows**. Setup can fix this. |
 | DLSS is not available | The menu shows the reason: no NVIDIA RTX card, the driver is too old, or NVIDIA's files were [removed](../README.md#can-i-remove-the-nvidia-files). |
 | Frame Generation is not available | It is set to Off for this start (change it and restart), or Windows' "Hardware-accelerated GPU scheduling" is off. |
+| DLSS Frame Generation is on, but the game does not look smoother, or the log says `eDLSSGStatusFailReflexNotDetectedAtRuntime` | Reflex is off, and DLSS Frame Generation needs it. Switch **Reflex + frame limit** on. The extra pictures then start by themselves. |
 | Frame Generation is on, but nothing is generated | The game window does not have the focus. NVIDIA switches DLSS Frame Generation off then. |
 | DLSS and FSR are missing on some computers only | The [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) is not installed there. |
 | Nothing happens on a camera with Post Processing v2 | No active volume with the FrameBoost effect reaches the camera. The panel (Shift+F11) shows which volumes do. |

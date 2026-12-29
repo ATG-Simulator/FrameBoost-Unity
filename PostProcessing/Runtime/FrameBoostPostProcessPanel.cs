@@ -9,6 +9,9 @@ using UnityEngine;
 using UnityEngine.Rendering.PostProcessing;
 
 #pragma warning disable UAL0010, UAL0013 // Unity 6.7: these static values are kept between Play sessions on purpose
+#if !(UNITY_STANDALONE_WIN || UNITY_EDITOR)
+#pragma warning disable CS0169 // only the Windows code uses these
+#endif
 
 namespace FrameBoost.PostProcessing
 {
@@ -35,7 +38,9 @@ namespace FrameBoost.PostProcessing
             { "autoUpscaler", "upscaler", "quality", "dlssPreset", "dlss5", "hdrInputOverride", "autoExposure" };
         static readonly List<PostProcessVolume> s_tmp = new List<PostProcessVolume>();
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         readonly FrameBoostGui _gui = new FrameBoostGui();
+#endif
         readonly List<Action> _deferred = new List<Action>();
         readonly HashSet<int> _expanded = new HashSet<int>();
         Rect _window;
@@ -47,6 +52,7 @@ namespace FrameBoost.PostProcessing
         PostProcessLayer[] _layers = Array.Empty<PostProcessLayer>();
         float _nextScan;
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         public bool Visible
         {
             get => _visible;
@@ -74,6 +80,9 @@ namespace FrameBoost.PostProcessing
                 }
             }
         }
+#else
+        public bool Visible { get => false; set { } }
+#endif
 
         /// <summary>0 Layers, 1 Volumes, 2 Blend.</summary>
         public int Tab
@@ -84,6 +93,7 @@ namespace FrameBoost.PostProcessing
 
         public void ExpandAll()
         {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
             Refresh();
             foreach (PostProcessLayer l in _layers)
                 if (l != null)
@@ -99,11 +109,13 @@ namespace FrameBoost.PostProcessing
                         if (e != null)
                             _expanded.Add(Key(v, e.GetType().FullName));
             }
+#endif
         }
 
         public IReadOnlyList<PostProcessVolume> Volumes => _volumes;
         public IReadOnlyList<PostProcessLayer> Layers => _layers;
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         void Awake()
         {
             if (persistAcrossScenes && transform.parent == null)
@@ -120,6 +132,7 @@ namespace FrameBoost.PostProcessing
             if (_visible && Time.unscaledTime >= _nextScan)
                 Refresh();
         }
+#endif
 
         public void Refresh()
         {
@@ -232,6 +245,7 @@ namespace FrameBoost.PostProcessing
         }
 
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         void OnGUI()
         {
             Event e = Event.current;
@@ -611,7 +625,7 @@ namespace FrameBoost.PostProcessing
                 g.NoteText("Off: " + (off.Count > 0 ? string.Join(", ", off) : "none"));
             }
         }
-
+#endif
 
         static string SettingsSummary(FrameBoostSettings s) =>
             $"{(s.autoUpscaler ? "Auto" : s.upscaler.ToString())} {QualityName(s.quality)}, sharpness {s.fsrSharpness:0.00}, " +

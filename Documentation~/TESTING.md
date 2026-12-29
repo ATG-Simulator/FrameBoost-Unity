@@ -121,7 +121,7 @@ need.
 - HDR monitors: Frame Generation runs without the extra UI-free picture, so UI can look less clean on generated frames.
 - Which Frame Generation is used can only change at a restart.
 - The Editor has FSR upscaling only.
-- Windows x64 with Direct3D 12 only.
+- Windows x64 with Direct3D 12 only. Builds for other platforms work, but without FrameBoost.
 - Unity has announced that the Built-in Render Pipeline is deprecated. This version of FrameBoost does not support URP or HDRP.
 
 ## Test it yourself

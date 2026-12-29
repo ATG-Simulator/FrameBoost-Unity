@@ -20,6 +20,7 @@ Shader "Hidden/FrameBoost/Blit"
     }
 
     CGINCLUDE
+    #pragma only_renderers d3d11
     #include "UnityCG.cginc"
 
     sampler2D _MainTex;

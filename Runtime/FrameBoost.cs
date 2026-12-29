@@ -8,6 +8,9 @@ using UnityEngine.PlayerLoop;
 using UnityEngine.Rendering;
 
 #pragma warning disable UAL0010, UAL0013 // Unity 6.7: these static values are kept between Play sessions on purpose
+#if !(UNITY_STANDALONE_WIN || UNITY_EDITOR)
+#pragma warning disable CS0067, CS0169, CS0414, CS0649 // only the Windows code uses these
+#endif
 
 namespace FrameBoost
 {
@@ -90,6 +93,14 @@ namespace FrameBoost
             return r;
         }
 
+        // In the Editor this follows the build target, so Play mode shows what the other platforms get.
+        internal static bool OnWindows =>
+#if UNITY_STANDALONE_WIN
+            Application.platform is RuntimePlatform.WindowsPlayer or RuntimePlatform.WindowsEditor;
+#else
+            false;
+#endif
+
         public static bool NativeReady => s_nativeLoaded && s_caps.isD3D12 != 0;
         public static bool IsEditor => s_caps.isEditor != 0;
         public static SwapchainKind Swapchain => (SwapchainKind)s_caps.swapchainKind;
@@ -136,6 +147,7 @@ namespace FrameBoost
 
         public static bool EffectiveFrameGeneration => Settings.frameGeneration && FrameGenAvailable && GameplayFrames;
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Initialize()
         {
@@ -144,7 +156,7 @@ namespace FrameBoost
             s_initialized = true;
             LoadSettings();
             ApplyFrameLimitFallback();
-            if (Application.platform != RuntimePlatform.WindowsPlayer && Application.platform != RuntimePlatform.WindowsEditor)
+            if (!OnWindows)
                 return;
             try
             {
@@ -185,6 +197,7 @@ namespace FrameBoost
                 Settings = new FrameBoostSettings();
             }
         }
+#endif
 
         public static void ResetToDefaults()
         {
@@ -193,9 +206,10 @@ namespace FrameBoost
             Apply();
         }
 
-        /// <summary>Checks the values, sends them to the plugin and saves them.</summary>
+        /// <summary>Checks the values, sends them to the plugin and saves them. Does nothing on other platforms than Windows.</summary>
         public static void Apply()
         {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
             FrameBoostSettings s = Settings;
             s.frameGenMultiplier = Mathf.Clamp(s.frameGenMultiplier, 2, 6);
             s.fsrSharpness = Mathf.Clamp01(s.fsrSharpness);
@@ -203,15 +217,17 @@ namespace FrameBoost
             PlayerPrefs.SetString(PrefsKey, JsonUtility.ToJson(s));
             ApplyFrameLimitFallback();
             PushNative(s_lastHdr);
+#endif
         }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         static bool s_lastHdr;
         static int s_gameTargetFrameRate = int.MinValue;
 
         // Reflex limits the frame rate on NVIDIA. Without it we use Application.targetFrameRate, which Unity ignores while VSync is on.
         static void ApplyFrameLimitFallback()
         {
-            bool useFallback = Settings.frameLimitFps > 0f && !ReflexAvailable;
+            bool useFallback = OnWindows && Settings.frameLimitFps > 0f && !ReflexAvailable;
             if (useFallback)
             {
                 if (s_gameTargetFrameRate == int.MinValue)
@@ -259,24 +275,35 @@ namespace FrameBoost
             };
             FrameBoostNative.FB_SetSettings(ref n);
         }
+#endif
 
         /// <summary>Saves the frame generation provider for the next start.</summary>
         public static void SetStartupProvider(FrameGenProvider provider)
         {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
             if (!s_nativeLoaded)
                 return;
             if (FrameBoostNative.FB_SaveStartupConfig((int)provider, s_startupStreamline, s_startupFfx, s_startupOta, s_startupVerbose) != 0)
                 s_savedProvider = (int)provider;
+#endif
         }
 
         public static Vector2Int GetRenderSize(Upscaler upscaler, UpscaleQuality quality, Vector2Int display)
         {
-            if (upscaler == Upscaler.Off || !s_nativeLoaded)
-                return display;
-            FrameBoostNative.FB_GetRenderSize((int)upscaler, (int)quality, (uint)display.x, (uint)display.y, out uint w, out uint h);
-            return new Vector2Int(Mathf.Clamp((int)w, 1, display.x), Mathf.Clamp((int)h, 1, display.y));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+            if (upscaler != Upscaler.Off && s_nativeLoaded)
+            {
+                FrameBoostNative.FB_GetRenderSize((int)upscaler, (int)quality, (uint)display.x, (uint)display.y, out uint w, out uint h);
+                return new Vector2Int(Mathf.Clamp((int)w, 1, display.x), Mathf.Clamp((int)h, 1, display.y));
+            }
+#endif
+            return display;
         }
 
+        /// <summary>Raised every frame right before the cameras render.</summary>
+        public static event Action BeforeCameras;
+
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         static void RefreshCaps()
         {
             if (s_nativeLoaded)
@@ -301,9 +328,6 @@ namespace FrameBoost
         struct SimulationEnd { }
         struct PrepareCameras { }
         struct RenderEnd { }
-
-        /// <summary>Raised every frame right before the cameras render.</summary>
-        public static event Action BeforeCameras;
 
         static void InstallPlayerLoop()
         {
@@ -394,5 +418,6 @@ namespace FrameBoost
             cmd.Release();
             s_frameGenOnNative = false;
         }
+#endif
     }
 }

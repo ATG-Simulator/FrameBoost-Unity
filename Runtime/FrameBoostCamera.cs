@@ -28,6 +28,7 @@ namespace FrameBoost
     [AddComponentMenu("Rendering/FrameBoost Camera")]
     public sealed class FrameBoostCamera : MonoBehaviour
     {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         // Pass numbers in FrameBoostBlit.shader.
         enum Pass { Color = 0, Depth = 1, Motion = 2, Flip = 3, FlipEncodeSrgb = 4, EncodeSrgb = 5, Copy = 6, Dlss5 = 7 }
 
@@ -591,5 +592,10 @@ namespace FrameBoost
             if (bias == 0f)
                 s_originalMipBias.Clear();
         }
+#else
+        public Vector2Int RenderSize => DisplaySize;
+        public Vector2Int DisplaySize => Vector2Int.RoundToInt(GetComponent<Camera>().pixelRect.size);
+        public bool IsUpscaling => false;
+#endif
     }
 }

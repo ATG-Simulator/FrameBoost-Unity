@@ -20,14 +20,15 @@ FrameBoost is an independent project by [ImDanoush](#author). It is not made, ap
   - For a new project, choose the template **3D (Built-In Render Pipeline)** in Unity Hub. **Universal 3D** is URP, so do not take that one.
   - Not sure what your project uses? Install FrameBoost and open **Tools > FrameBoost > Setup**. The row **Built-in Render Pipeline** tells you.
 - 64-bit Windows 10 or 11 and a graphics card with Direct3D 12.
+  - Your game can have other platforms, too. See [Other platforms](#other-platforms).
 - For DLSS: an NVIDIA RTX card with an up-to-date driver.
-- For DLSS Frame Generation: an RTX 40 card or newer, and "Hardware-accelerated GPU scheduling" switched on in Windows.
+- For DLSS Frame Generation: an RTX 40 card or newer, "Hardware-accelerated GPU scheduling" switched on in Windows, and Reflex switched on in the menu. See [Step 4](#step-4-switch-on-frame-generation).
 
 ## Install
 
 ### Step 1: Install the package
 
-There are two ways. Take the one you like better.
+There are three ways. Take the one you like better.
 
 **From GitHub.** You need [Git](https://git-scm.com/downloads) on your computer.
 
@@ -40,6 +41,21 @@ There are two ways. Take the one you like better.
    ```
 
    The end of the address, `#BiRP`, is important. It means "Built-in Render Pipeline".
+
+**From OpenUPM.** No Git needed. [OpenUPM](https://openupm.com) is a free package server for Unity.
+
+1. In Unity, open **Edit > Project Settings > Package Manager**. Under **Scoped Registries**, fill in this and save it:
+   - **Name:** `OpenUPM`
+   - **URL:** `https://package.openupm.com`
+   - **Scope(s):** `com.atg-simulator.frameboost`
+2. Open **Window > Package Manager**. In newer versions it is **Window > Package Management > Package Manager**.
+3. Click **+**, then **Install package by name**. Fill in this and click **Install**:
+   - **Name:** `com.atg-simulator.frameboost`
+   - **Version:** `1.0.3`
+
+The version is important. Without it, you can get version 2, which is for URP. For the same reason, do not update to version 2 in the Package Manager.
+
+Unity 6.3 and newer say that the package has no signature. That is expected, FrameBoost is not signed yet.
 
 **From a folder.** No Git needed.
 
@@ -73,6 +89,17 @@ That's it. You do not have to download anything else, and neither do your player
 Only if you also want DLSS 5: paste your own `nvngx_dlssnr.dll` directly into the `Assets` folder of your project and build again. Please read [DLSS 5](#dlss-5-optional) first.
 
 If you want to see the differences first, try the sample **Artifact Bench**. It is a test scene with typical upscaling problems. In the **Package Manager**, select **FrameBoost**, open the **Samples** tab and click **Import**.
+
+### Step 4: Switch on Frame Generation
+
+**With DLSS, Reflex must be on before Frame Generation.** Do it in this order in the menu:
+
+1. Switch on **Reflex + frame limit**. It is on from the start, so you only have to do this if it was switched off.
+2. Switch on **Frame Generation**.
+
+Leave Reflex on while Frame Generation runs. Without Reflex, NVIDIA adds no pictures, and the log fills with the error `eDLSSGStatusFailReflexNotDetectedAtRuntime`.
+
+You do not have to choose a frame limit. It can stay at **Off**. FSR Frame Generation does not need Reflex.
 
 ## DLSS 5 (optional)
 
@@ -154,7 +181,7 @@ The package contains files made by NVIDIA and AMD. They come from the companies'
 
 Yes, for example if you only want FSR, or if you do not want to accept NVIDIA's licence.
 
-1. Install FrameBoost [from a folder](#step-1-install-the-package). If you install it from GitHub, Unity locks the files.
+1. Install FrameBoost [from a folder](#step-1-install-the-package). If you install it from GitHub or OpenUPM, Unity locks the files.
 2. Close Unity.
 3. In the FrameBoost folder, open `Runtime/Plugins/x86_64`. Delete the 8 NVIDIA files, and also the 8 files with the same names that end in `.meta`.
 
@@ -169,6 +196,17 @@ FSR and FSR Frame Generation still work. DLSS, DLSS Frame Generation, Reflex and
 5. Open Unity and build your game again. Unity makes new `.meta` files by itself.
 
 Please use version 2.14.1. We did not test other versions.
+
+## Other platforms
+
+FrameBoost only runs on Windows. If you also build your game for Android, iOS, the web, Linux, macOS or a console, leave the package installed. You do not have to
+remove it and install it again.
+
+- These builds contain no FrameBoost, NVIDIA or AMD libraries and no FrameBoost shaders. Only the names of the scripts and their saved values are left,
+  so that your scenes and scripts keep working.
+- The picture is the same as without the package. The menu does not open, and no setting of FrameBoost does anything, not even the frame limit.
+- Your scripts that use FrameBoost still compile. `FrameBoostRuntime.EffectiveUpscaler` is `Off` there.
+- Play mode follows the platform that you choose in **File > Build Profiles**. FrameBoost is off in the Editor until you choose Windows again.
 
 ## Before you release a game
 
@@ -195,6 +233,7 @@ FrameBoost works there with all three scripting backends of Unity: **Mono**, **I
 | FSR Frame Generation | Works | Works |
 | Reflex | Switches on. The delay was not measured. | Switches on. The delay was not measured. |
 | DLSS 5, with the author's own file | Works | Works |
+| Builds for other platforms | WebGL: runs, with the same picture as without FrameBoost. Android, iOS, Linux and macOS: the scripts compile, but we built no game. | Not tested |
 
 We also ran a short test on the small AMD graphics chip (RDNA 2) inside the same computer's processor. FSR upscaling and FSR Frame Generation work there.
 
@@ -221,6 +260,7 @@ If you try one, please tell us how it went. More details are in [Testing](Docume
 | DLSS is not available | The in-game menu shows the reason. Check that you have an RTX card and that your driver is up to date. |
 | DLSS or Frame Generation does nothing in the Editor | This is normal. Build the game and run it. |
 | DLSS Frame Generation stops | Click on the game window. NVIDIA pauses it while another window is active. |
+| DLSS Frame Generation is on, but the game does not look smoother, or the log says `eDLSSGStatusFailReflexNotDetectedAtRuntime` | Reflex is off. Switch **Reflex + frame limit** on. The extra pictures then start by themselves. |
 | Frame Generation is not available | Choose it in the menu, then restart the game. Also check "Hardware-accelerated GPU scheduling" in Windows. |
 | DLSS 5 makes the picture red or pink | Your Post Processing has no tone mapping. Switch it on (Color Grading > Tonemapping), or choose **Settings > Upscaler input > HDR** in the menu. |
 | DLSS 5 does not run on an AMD card | The DLSS 5 row in the menu shows the reason. It needs an RX 9000 card, a new driver and [the right file](#dlss-5-on-amd-rx-9000-cards-please-help-us-test). |

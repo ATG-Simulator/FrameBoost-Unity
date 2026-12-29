@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3
+
+- **Projects for several platforms:** FrameBoost can stay installed when you build for Android, iOS, the web, Linux, macOS or a console. Those builds no longer contain its
+  shaders and its code for Windows. Before, they contained both, and the camera tried to start there.
+- In Play mode, FrameBoost is off while another platform than Windows is chosen in Build Profiles. You see what the other platform gets.
+- Setup shows a build target that is not Windows as a hint, not as an error.
+- The README and the guide now say that DLSS Frame Generation needs Reflex, and in which order to switch them on.
+
 ## 1.0.2
 
 - DLSS: bright shapes on a dark background are no longer drawn too thin on HDR cameras without Post Processing v2.

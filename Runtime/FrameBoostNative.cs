@@ -174,6 +174,7 @@ namespace FrameBoost
         static string Ver(uint* v) => v[0] == 0 && v[1] == 0 && v[2] == 0 ? "" : $"{v[0]}.{v[1]}.{v[2]}";
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
     public static class FrameBoostNative
     {
         // The DLL needs "Load on startup" because it has to be there before Unity creates the swap chain.
@@ -225,4 +226,5 @@ namespace FrameBoost
             return true;
         }
     }
+#endif
 }

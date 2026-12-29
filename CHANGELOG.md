@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.0
+
+**This version is for the Universal Render Pipeline (URP) and needs Unity 6.7. If your project uses the Built-in Render Pipeline, install the version from the branch `BiRP` instead:** `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`
+
+- FrameBoost runs as an upscaler inside URP. You do not have to change your URP asset.
+- New: ray traced shadows, bounce light, ambient occlusion and reflections, and path tracing. They work on NVIDIA and AMD cards and are off at first. The rays also see terrain, trees, grass, particles, and materials with your own shaders.
+- New: DLSS Ray Reconstruction for the ray traced picture. AMD's FSR Ray Regeneration is built in for RX 9000 cards too, but not tested on one yet.
+- DLSS and FSR get the exposure of your scene. Bright, thin things on a dark background keep their shape with DLSS.
+- The sharpness slider now works for DLSS too.
+- DLSS model L is the default. It leaves fewer trails than K.
+- DLSS 5 runs after the upscaler and gets the colours it expects. Lamps and dark areas keep their brightness much better.
+- DLSS Frame Generation now knows where your UI is, so the UI stays clean on the pictures that it adds.
+- DLSS Frame Generation is switched off before the window size changes, as NVIDIA asks. The graphics driver could crash at that moment.
+- Setup checks the URP settings that FrameBoost needs and can fix most of them.
+- After a build, FrameBoost warns you if Unity did not put the plugin into its start list.
+- The Artifact Bench sample is made for URP.
+- Post Processing v2 and its panel are not part of this version. URP has its own post-processing.
+
 ## 1.0.1
 
 - The version for the Built-in Render Pipeline now has its own branch, `BiRP`. Install it with this address: `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`

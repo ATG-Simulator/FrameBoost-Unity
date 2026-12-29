@@ -1,0 +1,539 @@
+// Light has URP's units: a light of colour L gives a white surface the colour L * cos, without the 1/pi.
+#pragma max_recursion_depth 1
+#pragma only_renderers d3d11
+#include "FrameBoostRays.hlsl"
+
+#define PI 3.14159265359
+#define VISIBLE 1        // instance masks, see FrameBoostRayScene.cs
+#define CASTS_SHADOWS 2
+#define ONLY_INDIRECT 4
+#define CASTS_SHADOWS_TWO_SIDED 8
+
+RaytracingAccelerationStructure _FB_Scene;
+Texture2D<float> _FB_Depth;
+float4x4 _FB_ClipToWorld, _FB_WorldToView;
+float4 _FB_Camera;       // xyz: position, w: width of a pixel at distance 1
+float4 _FB_Frame;        // x: frame number, y: bounces, z: radius of the ambient occlusion, w: smoothness below which reflections stop
+float4 _FB_SunDir;       // xyz: to the light, w: cosine of its radius
+float4 _FB_SunColor;     // w: 1 = casts shadows
+float4 _FB_AmbientMode;  // x: 1 = the sky texture lights the scene, otherwise the three colours; y: ambient, z: reflection intensity, w: strength of the shadows
+float4 _FB_AmbientSky, _FB_AmbientEquator, _FB_AmbientGround;
+float4 _FB_SkyDecode;
+TextureCube _FB_Sky;
+SamplerState sampler_FB_Sky;
+
+// position.w: 0 directional, 1 point or spot, 2 rectangle, 3 disc. color.w: casts shadows. direction.w: 1 = baked, URP doesn't draw it.
+// attenuation: 1 / range^2, fade of the falloff "Quadratic" or 0, angle of the spot. right: half the width of an area light, w: half its height
+struct LightData { float4 position; float4 color; float4 direction; float4 attenuation; float4 right; };
+StructuredBuffer<LightData> _FB_Lights;
+int _FB_LightCount;
+int _FB_TwoSidedShadows;
+#define ALL_LIGHTS 0
+#define ONLY_BAKED 1
+#define NOT_BAKED 2
+
+Texture2D<float4> _FB_OldLight, _FB_OldNormal, _FB_OldEmission;
+float4x4 _FB_OldWorldToClip;
+int _FB_OldKind;         // 0: nothing usable, 1: bounce light, 2: all diffuse light
+
+RWTexture2D<float4> _FB_Albedo;    // colour, metallic
+RWTexture2D<float4> _FB_Normal;    // world normal, roughness (perceptual)
+RWTexture2D<float4> _FB_Emission;  // w: distance along the view direction, 0 = sky, negative = not in the ray tracing scene
+RWTexture2D<float4> _FB_SpecularAlbedo;
+RWTexture2D<float4> _FB_Diffuse;   // w: length of the ray. For Shadows: the shadow, w: distance of what throws it
+RWTexture2D<float4> _FB_Specular;  // w: length of the ray
+
+struct Surface
+{
+    float3 position, normal, geoNormal, albedo, diffuse, f0, emission;
+    float metallic, roughness; // perceptual
+};
+
+static uint s_seed;
+void SeedPixel(uint2 pixel, uint salt) { s_seed = Hash(pixel.x + Hash(pixel.y + Hash(salt))); }
+
+// Every pixel has its own start value and then walks through the R2 sequence frame by frame, so few frames already cover everything.
+float2 Random2()
+{
+    s_seed = Hash(s_seed);
+    uint a = s_seed;
+    s_seed = Hash(s_seed);
+    return frac(float2(a, s_seed) * 2.3283064365e-10 + frac(_FB_Frame.x * float2(0.7548776662, 0.5698402910)));
+}
+
+[shader("miss")]
+void Miss(inout Payload p : SV_RayPayload) { p.t = -1; }
+
+Payload Trace(float3 origin, float3 direction, float tMax, float cone, uint mask = VISIBLE)
+{
+    RayDesc ray = { origin, Random2().x * RANDOM_TO_TMIN, direction * (1 + cone), tMax / (1 + cone) };
+    Payload p = (Payload)0;
+    TraceRay(_FB_Scene, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, mask, 0, 1, 0, ray, p);
+    return p;
+}
+
+// From the light's side the back faces are invisible, as in a shadow map. Our ray goes the other way.
+bool Occluded(float3 origin, float3 direction, float tMax, out float blocker, uint skip = 0)
+{
+    blocker = 0;
+    RayDesc ray = { origin, Random2().x * RANDOM_TO_TMIN, direction, tMax };
+    Payload p = (Payload)0;
+    TraceRay(_FB_Scene, RAY_FLAG_CULL_FRONT_FACING_TRIANGLES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | skip, CASTS_SHADOWS, 0, 1, 0, ray, p);
+    if (_FB_TwoSidedShadows && p.t < 0)
+        TraceRay(_FB_Scene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | skip, CASTS_SHADOWS_TWO_SIDED, 0, 1, 0, ray, p);
+    blocker = max(p.t, 0);
+    return p.t >= 0;
+}
+bool Occluded(float3 origin, float3 direction, float tMax) { float t; return Occluded(origin, direction, tMax, t, RAY_FLAG_SKIP_CLOSEST_HIT_SHADER); }
+
+float3 Above(Surface s, float3 direction)
+{
+    float size = max(max(abs(s.position.x), abs(s.position.y)), max(abs(s.position.z), distance(s.position, _FB_Camera.xyz)));
+    return s.position + s.geoNormal * ((dot(s.geoNormal, direction) >= 0 ? 1 : -1) * (1e-3 + size * 2e-5));
+}
+
+void SetMaterial(inout Surface s, float3 albedo, float metallic, float roughness)
+{
+    s.albedo = albedo;
+    s.metallic = metallic;
+    s.roughness = roughness;
+    s.diffuse = albedo * (0.96 * saturate(1 - metallic)); // as in URP, 4 % are always reflected. saturate, because a packed 1 can come back slightly above 1
+    s.f0 = lerp(0.04, albedo, metallic);
+}
+
+Surface HitSurface(Payload p, float3 origin, float3 direction)
+{
+    Surface s;
+    float4 am = UnpackUnorm4(p.albedoMetal);
+    s.position = origin + direction * p.t;
+    s.normal = UnpackDirection(p.normal);
+    s.geoNormal = UnpackDirection(p.geoNormal);
+    s.emission = p.emission;
+    if (dot(s.normal, direction) > -0.01)
+        s.normal = normalize(s.normal - direction * (dot(s.normal, direction) + 0.01));
+    SetMaterial(s, am.rgb * am.rgb, am.a, 1 - (p.smoothness < 0 ? p.smoothness + 2 : p.smoothness));
+    return s;
+}
+
+float3x3 Basis(float3 n)
+{
+    float s = n.z >= 0 ? 1 : -1, a = -1 / (s + n.z), b = n.x * n.y * a;
+    return float3x3(float3(1 + s * n.x * n.x * a, s * b, -s * n.x), float3(b, s + n.y * n.y * a, -n.y), n);
+}
+
+float3 CosineDirection(float3 n, float2 u)
+{
+    float r = sqrt(u.x), phi = 2 * PI * u.y;
+    return normalize(mul(float3(r * cos(phi), r * sin(phi), sqrt(max(0, 1 - u.x))), Basis(n)));
+}
+
+float3 ConeDirection(float3 axis, float cosRadius, float2 u)
+{
+    float c = lerp(1, cosRadius, u.x), r = sqrt(max(0, 1 - c * c)), phi = 2 * PI * u.y;
+    return normalize(mul(float3(r * cos(phi), r * sin(phi), c), Basis(axis)));
+}
+
+// Visible normals of GGX (Dupuy and Benyoub 2023, "Sampling Visible GGX Normals with Spherical Caps"). Returns the reflected direction.
+float3 GgxDirection(float3 n, float3 v, float alpha, float2 u)
+{
+    float3x3 basis = Basis(n);
+    float3 local = mul(basis, v);
+    float3 wi = normalize(float3(local.xy * alpha, local.z));
+    float phi = 2 * PI * u.x, z = (1 - u.y) * (1 + wi.z) - wi.z, r = sqrt(saturate(1 - z * z));
+    float3 h = float3(r * cos(phi), r * sin(phi), z) + wi;
+    h = normalize(float3(h.xy * alpha, max(h.z, 1e-6)));
+    return normalize(mul(reflect(-local, h), basis));
+}
+
+float SmithG1(float cosine, float alpha)
+{
+    float a2 = alpha * alpha;
+    return 2 * cosine / (cosine + sqrt(a2 + (1 - a2) * cosine * cosine));
+}
+
+float3 Fresnel(float3 f0, float cosine) { float x = 1 - saturate(cosine), x2 = x * x; return f0 + (1 - f0) * (x2 * x2 * x); }
+
+// How much of the light from all sides a surface reflects like a mirror. NVIDIA's guide for Ray Reconstruction uses the same formula
+// (Hill, "EnvBRDFApprox2").
+float3 SpecularAlbedo(float3 f0, float roughness, float nv)
+{
+    float alpha = roughness * roughness;
+    float4 x = float4(1, nv, nv * nv, nv * nv * nv), y = float4(1, alpha, alpha * alpha, alpha * alpha * alpha);
+    float2x2 m1 = float2x2(0.99044, -1.28514, 1.29678, -0.755907);
+    float3x3 m2 = float3x3(1, 2.92338, 59.4188, 20.3225, -27.0302, 222.592, 121.563, 626.13, 316.627);
+    float2x2 m3 = float2x2(0.0365463, 3.32707, 9.0632, -9.04756);
+    float3x3 m4 = float3x3(1, 3.59685, -1.36772, 9.04401, -16.3174, 9.22949, 5.56589, 19.7886, -20.2123);
+    float bias = dot(mul(m1, x.xy), y.xy) / dot(mul(m2, x.xyw), y.xyw);
+    float scale = dot(mul(m3, x.xy), y.xy) / dot(mul(m4, x.xzw), y.xyw);
+    bias *= saturate(f0.g * 50);
+    return max(0, f0 * max(0, scale) + max(0, bias));
+}
+
+float3 SkyTexture(float3 d, float mip)
+{
+    float4 c = _FB_Sky.SampleLevel(sampler_FB_Sky, d, mip);
+    return c.rgb * (_FB_SkyDecode.x * pow(max(_FB_SkyDecode.w * (c.a - 1) + 1, 0), _FB_SkyDecode.y));
+}
+
+float3 SkyDiffuse(float3 d)
+{
+    if (_FB_AmbientMode.x > 0)
+        return SkyTexture(d, 2) * _FB_AmbientMode.y; // slightly blurred: less noise from a small bright sun in the texture
+    return (d.y > 0 ? lerp(_FB_AmbientEquator, _FB_AmbientSky, d.y) : lerp(_FB_AmbientEquator, _FB_AmbientGround, -d.y)).rgb;
+}
+float3 SkyReflection(float3 d) { return SkyTexture(d, 0) * _FB_AmbientMode.z; }
+
+float Luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+// URP's DirectBRDFSpecular (BRDF.hlsl), to be multiplied with f0.
+float SpecularTerm(Surface s, float3 l, float3 v)
+{
+    float3 h = normalize(l + v);
+    float nh = saturate(dot(s.normal, h)), lh = saturate(dot(l, h));
+    float r = max(s.roughness * s.roughness, 0.0078125), r2 = r * r;
+    float d = nh * nh * (r2 - 1) + 1.00001;
+    return min(r2 / (d * d * max(0.1, lh * lh) * (r * 4 + 2)), 1000);
+}
+
+// Colour and direction of light i at a point, without shadow. The same formulas as URP's RealtimeLights.hlsl. u: where on an area light.
+float3 LocalLight(LightData light, float3 position, float2 u, out float3 l, out float dist)
+{
+    float area = 0;
+    if (light.position.w > 1)
+    {
+        bool disc = light.position.w == 3;
+        float3 up = normalize(cross(light.direction.xyz, light.right.xyz)) * light.right.w;
+        float2 at = disc ? sqrt(u.x) * float2(cos(2 * PI * u.y), sin(2 * PI * u.y)) : u * 2 - 1;
+        light.position.xyz += light.right.xyz * at.x + up * at.y;
+        area = length(light.right.xyz) * light.right.w * (disc ? PI : 4);
+        light.position.w = 1;
+    }
+    float3 to = light.position.xyz - position * light.position.w;
+    float d2 = max(dot(to, to), 6.1035e-5);
+    dist = light.position.w > 0 ? sqrt(d2) : 1e6;
+    l = to / sqrt(d2);
+    if (light.position.w == 0)
+        return light.color.rgb;
+    float f = d2 * light.attenuation.x;
+    if (area > 0) // its colour is a radiance
+        return light.color.rgb * (saturate(dot(light.direction.xyz, l)) * area / (PI * max(d2, area * 0.01)));
+    if (light.attenuation.y > 0)
+    {
+        float cone = saturate(dot(light.direction.xyz, l) * light.attenuation.z + light.attenuation.w);
+        return light.color.rgb * (saturate((1 - f) * light.attenuation.y) / (1 + 25 * f) * cone * cone);
+    }
+    float fade = saturate(1 - f * f);
+    float spot = saturate(dot(light.direction.xyz, l) * light.attenuation.z + light.attenuation.w);
+    return light.color.rgb * (fade * fade / d2 * spot * spot);
+}
+
+// Light that arrives straight from the sun and from the other lights. diffuse and specular are not yet multiplied with the material.
+// most: with more lights than this, a random part of them stands for all. That is noisier, but still right on average.
+void DirectLight(Surface s, float3 v, bool sun, int which, int most, out float3 diffuse, out float3 specular)
+{
+    diffuse = specular = 0;
+    float2 u = Random2(), pick = Random2(), at = Random2();
+    if (sun && any(_FB_SunColor.rgb > 0))
+    {
+        float cosine = dot(s.normal, _FB_SunDir.xyz);
+        if (cosine > 0)
+        {
+            float3 d = ConeDirection(_FB_SunDir.xyz, _FB_SunDir.w, u);
+            if (_FB_SunColor.w == 0 || !Occluded(Above(s, d), d, 1e5))
+            {
+                diffuse = _FB_SunColor.rgb * cosine;
+                specular = diffuse * SpecularTerm(s, _FB_SunDir.xyz, v);
+            }
+        }
+    }
+    float total = 0, chosen = 0;
+    float3 light = 0, dir = 0;
+    float dist = 0, spec = 0, shadows = 0, r = pick.x;
+    int count = min(_FB_LightCount, most);
+    float share = _FB_LightCount / (float)max(count, 1), first = count < _FB_LightCount ? Random2().x : 0;
+    for (int k = 0; k < count; k++)
+    {
+        int i = min((int)((k + first) * share), _FB_LightCount - 1);
+        float3 l;
+        float far;
+        if (which != ALL_LIGHTS && (_FB_Lights[i].direction.w > 0) != (which == ONLY_BAKED))
+            continue;
+        float3 c = LocalLight(_FB_Lights[i], s.position, at, l, far) * saturate(dot(s.normal, l));
+        float term = SpecularTerm(s, l, v), weight = Luminance(c) * (Luminance(s.diffuse) + Luminance(s.f0) * term + 1e-3);
+        if (weight <= 0)
+            continue;
+        total += weight;
+        float p = weight / total;
+        if (r < p)
+        {
+            r /= p;
+            light = c; dir = l; dist = far; spec = term; chosen = weight; shadows = _FB_Lights[i].color.w;
+        }
+        else
+            r = (r - p) / max(1 - p, 1e-6);
+    }
+    if (chosen > 0 && (shadows == 0 || !Occluded(Above(s, dir), dir, dist * 0.999)))
+    {
+        light *= total / chosen * share;
+        diffuse += light;
+        specular += light * spec;
+    }
+}
+
+bool OldLight(Surface s, out float3 light)
+{
+    light = 0;
+    float4 clip = mul(_FB_OldWorldToClip, float4(s.position, 1));
+    if (_FB_OldKind == 0 || clip.w <= 0 || any(abs(clip.xy) >= clip.w))
+        return false;
+    uint2 pixel = (clip.xy / clip.w * 0.5 + 0.5) * DispatchRaysDimensions().xy;
+    if (abs(_FB_OldEmission[pixel].w - clip.w) > clip.w * 0.01 + 0.005 || dot(_FB_OldNormal[pixel].xyz, s.normal) < 0.9)
+        return false;
+    light = _FB_OldLight[pixel].rgb;
+    return true;
+}
+
+float3 DirectLight(Surface s, float3 v, bool last)
+{
+    float3 diffuse, specular, old;
+    bool known = last && OldLight(s, old);
+    DirectLight(s, v, true, known && _FB_OldKind == 1 ? NOT_BAKED : ALL_LIGHTS, 16, diffuse, specular);
+    if (known)
+        diffuse = _FB_OldKind == 1 ? diffuse + old : old;
+    return diffuse * s.diffuse + specular * s.f0;
+}
+
+float3 Gather(float3 origin, float3 direction, bool diffuseRay, float cone, float spread, int bounces, out float firstDistance)
+{
+    float3 light = 0, throughput = 1;
+    firstDistance = 1e4;
+    for (int i = 0; i < bounces; i++)
+    {
+        Payload p = Trace(origin, direction, 1e5, cone, VISIBLE | ONLY_INDIRECT);
+        if (p.t < 0)
+        {
+            light += throughput * (diffuseRay ? SkyDiffuse(direction) : SkyReflection(direction));
+            break;
+        }
+        if (i == 0)
+            firstDistance = p.t;
+        cone += spread * p.t;
+        Surface s = HitSurface(p, origin, direction);
+        float3 v = -direction;
+        light += throughput * (s.emission + DirectLight(s, v, i == bounces - 1));
+        if (i == bounces - 1)
+            break;
+        float nv = saturate(dot(s.normal, v));
+        float3 specularAlbedo = SpecularAlbedo(s.f0, s.roughness, nv);
+        float ps = Luminance(specularAlbedo), chance = clamp(ps / max(ps + Luminance(s.diffuse), 1e-4), 0.1, 0.9);
+        float2 u = Random2(), pick = Random2();
+        diffuseRay = pick.x >= chance;
+        if (diffuseRay)
+        {
+            direction = CosineDirection(s.normal, u);
+            throughput *= s.diffuse / (1 - chance);
+            spread = 0.5;
+        }
+        else
+        {
+            float alpha = max(s.roughness * s.roughness, 1e-3);
+            direction = GgxDirection(s.normal, v, alpha, u);
+            throughput *= Fresnel(s.f0, dot(normalize(v + direction), v)) * (SmithG1(max(saturate(dot(s.normal, direction)), 1e-4), alpha) / chance);
+            spread = alpha;
+        }
+        if (dot(direction, s.geoNormal) <= 0)
+            break;
+        origin = Above(s, direction);
+    }
+    return any(isnan(light) | isinf(light)) ? 0 : light;
+}
+
+// A single very bright path would stay visible for many frames.
+float3 LimitBright(float3 c) { return c * min(1, 64 / max(Luminance(c), 1e-6)); }
+
+// Unity's depth and motion textures have the first row at the bottom of the picture.
+float3 WorldPosition(uint2 pixel, float depth)
+{
+    float2 uv = (pixel + 0.5) / DispatchRaysDimensions().xy;
+    float4 p = mul(_FB_ClipToWorld, float4(uv * 2 - 1, depth, 1));
+    return p.xyz / p.w;
+}
+
+float ViewDistance(float3 position) { return -mul(_FB_WorldToView, float4(position, 1)).z; }
+
+[shader("raygeneration")]
+void Guides()
+{
+    uint2 pixel = DispatchRaysIndex().xy;
+    float depth = _FB_Depth[pixel];
+    _FB_Albedo[pixel] = 0;
+    _FB_Normal[pixel] = float4(0, 0, 1, 1);
+    _FB_Emission[pixel] = 0;
+    _FB_SpecularAlbedo[pixel] = 0;
+    if (depth == 0)
+        return;
+    float3 position = WorldPosition(pixel, depth), origin = _FB_Camera.xyz;
+    float3 toPixel = position - origin;
+    float range = length(toPixel);
+    float3 direction = toPixel / range;
+    float viewDistance = ViewDistance(position);
+    Payload p = Trace(origin, direction, range * 1.05 + 1, 0);
+    if (p.t >= 0)
+        p = Trace(origin, direction, range * 1.05 + 1, p.t * _FB_Camera.w);
+    // Unity draws a terrain with fewer triangles further away, the rays always see all of them.
+    if (p.t >= 0 && abs(p.t - range) < (p.smoothness < 0 ? range * 0.05 + 0.5 : range * 0.005 + 0.002))
+    {
+        viewDistance *= p.t / range;
+        float4 am = UnpackUnorm4(p.albedoMetal);
+        Surface s = HitSurface(p, origin, direction);
+        _FB_Albedo[pixel] = float4(s.albedo, s.metallic);
+        _FB_Normal[pixel] = float4(s.normal, s.roughness);
+        _FB_Emission[pixel] = float4(s.emission, viewDistance);
+        _FB_SpecularAlbedo[pixel] = float4(max(SpecularAlbedo(s.f0, s.roughness, saturate(-dot(s.normal, direction))), 1e-3), 0);
+        return;
+    }
+    int2 size = DispatchRaysDimensions().xy;
+    int2 px = int2(pixel.x + 1 < (uint)size.x ? 1 : -1, 0), py = int2(0, pixel.y + 1 < (uint)size.y ? 1 : -1);
+    float dx = _FB_Depth[pixel + px], dy = _FB_Depth[pixel + py], dx2 = _FB_Depth[max((int2)pixel - px, 0)], dy2 = _FB_Depth[max((int2)pixel - py, 0)];
+    if (abs(dx2 - depth) < abs(dx - depth)) { px = -px; dx = dx2; }
+    if (abs(dy2 - depth) < abs(dy - depth)) { py = -py; dy = dy2; }
+    float3 n = cross(WorldPosition(pixel + px, dx) - position, WorldPosition(pixel + py, dy) - position);
+    n = dot(n, n) > 0 ? normalize(n) : -direction;
+    _FB_Albedo[pixel] = float4(0.5, 0.5, 0.5, 0);
+    _FB_Normal[pixel] = float4(dot(n, direction) > 0 ? -n : n, 1);
+    _FB_Emission[pixel] = float4(0, 0, 0, -viewDistance);
+    _FB_SpecularAlbedo[pixel] = float4(SpecularAlbedo(0.04, 1, saturate(-dot(_FB_Normal[pixel].xyz, direction))), 0);
+}
+
+bool CameraSurface(out Surface s, out float3 v)
+{
+    uint2 pixel = DispatchRaysIndex().xy;
+    float4 emission = _FB_Emission[pixel], normal = _FB_Normal[pixel], albedo = _FB_Albedo[pixel];
+    s = (Surface)0;
+    v = 0;
+    if (emission.w == 0)
+        return false;
+    s.position = WorldPosition(pixel, _FB_Depth[pixel]);
+    // Move it exactly onto the surface that the rays see.
+    s.position = _FB_Camera.xyz + (s.position - _FB_Camera.xyz) * (abs(emission.w) / ViewDistance(s.position));
+    s.normal = s.geoNormal = normalize(normal.xyz);
+    s.emission = emission.rgb;
+    v = normalize(_FB_Camera.xyz - s.position);
+    SetMaterial(s, albedo.rgb, albedo.a, normal.w);
+    return true;
+}
+
+[shader("raygeneration")]
+void Shadows()
+{
+    uint2 pixel = DispatchRaysIndex().xy;
+    SeedPixel(pixel, 1);
+    Surface s;
+    float3 v;
+    float lit = 1, blocker = 0;
+    if (CameraSurface(s, v))
+    {
+        float3 d = ConeDirection(_FB_SunDir.xyz, _FB_SunDir.w, Random2());
+        lit = dot(s.normal, _FB_SunDir.xyz) > 0 ? 1 : 0;
+        if (lit > 0 && Occluded(Above(s, d), d, 1e5, blocker))
+            lit = 0;
+    }
+    _FB_Diffuse[pixel] = float4(lerp(1, lit, _FB_AmbientMode.w).xxx, blocker);
+}
+
+[shader("raygeneration")]
+void AmbientOcclusion()
+{
+    uint2 pixel = DispatchRaysIndex().xy;
+    SeedPixel(pixel, 2);
+    Surface s;
+    float3 v;
+    float open = 1;
+    if (CameraSurface(s, v))
+    {
+        float3 d = CosineDirection(s.normal, Random2());
+        open = Trace(Above(s, d), d, _FB_Frame.z, 0).t >= 0 ? 0 : 1;
+    }
+    _FB_Diffuse[pixel] = float4(open.xxx, 0);
+}
+
+[shader("raygeneration")]
+void GlobalIllumination()
+{
+    uint2 pixel = DispatchRaysIndex().xy;
+    SeedPixel(pixel, 3);
+    Surface s;
+    float3 v;
+    float4 result = 0;
+    if (CameraSurface(s, v))
+    {
+        float3 d = CosineDirection(s.normal, Random2());
+        result.rgb = LimitBright(Gather(Above(s, d), d, true, 0, 0.5, (int)_FB_Frame.y, result.w));
+        // URP leaves baked lights to the lightmaps, and this light replaces the lightmaps.
+        float3 diffuse, specular;
+        DirectLight(s, v, false, ONLY_BAKED, 256, diffuse, specular);
+        result.rgb += diffuse;
+    }
+    _FB_Diffuse[pixel] = result;
+}
+
+[shader("raygeneration")]
+void Reflections()
+{
+    uint2 pixel = DispatchRaysIndex().xy;
+    SeedPixel(pixel, 4);
+    Surface s;
+    float3 v;
+    float4 result = 0;
+    if (CameraSurface(s, v) && 1 - s.roughness >= _FB_Frame.w)
+    {
+        float alpha = s.roughness * s.roughness;
+        float3 d = alpha < 1e-3 ? reflect(-v, s.normal) : GgxDirection(s.normal, v, alpha, Random2());
+        if (dot(d, s.normal) <= 0)
+            d = reflect(-v, s.normal);
+        result.rgb = LimitBright(Gather(Above(s, d), d, false, distance(s.position, _FB_Camera.xyz) * _FB_Camera.w, max(alpha, _FB_Camera.w), (int)_FB_Frame.y, result.w));
+    }
+    _FB_Specular[pixel] = result;
+}
+
+// Both parts are divided by the material, so the denoiser does not blur textures. FrameBoostRayCompose.shader multiplies it again.
+[shader("raygeneration")]
+void PathTracing()
+{
+    uint2 pixel = DispatchRaysIndex().xy;
+    SeedPixel(pixel, 5);
+    Surface s;
+    float3 v;
+    float4 diffuse = 0, specular = 0;
+    if (CameraSurface(s, v))
+    {
+        float3 specularAlbedo = max(_FB_SpecularAlbedo[pixel].rgb, 1e-3);
+        DirectLight(s, v, true, ALL_LIGHTS, 256, diffuse.rgb, specular.rgb);
+        specular.rgb *= s.f0 / specularAlbedo;
+
+        float ps = Luminance(specularAlbedo), chance = clamp(ps / max(ps + Luminance(s.diffuse), 1e-4), 0.25, 0.75);
+        if (s.metallic > 0.99)
+            chance = 1;
+        float2 u = Random2(), pick = Random2();
+        float cone = distance(s.position, _FB_Camera.xyz) * _FB_Camera.w;
+        if (pick.x >= chance)
+        {
+            float3 d = CosineDirection(s.normal, u);
+            diffuse.rgb += LimitBright(Gather(Above(s, d), d, true, cone, 0.5, (int)_FB_Frame.y, diffuse.w)) / (1 - chance);
+        }
+        else
+        {
+            float alpha = s.roughness * s.roughness;
+            float3 d = alpha < 1e-3 ? reflect(-v, s.normal) : GgxDirection(s.normal, v, alpha, u);
+            if (dot(d, s.normal) > 0)
+            {
+                float3 weight = Fresnel(s.f0, dot(normalize(v + d), v)) * SmithG1(max(dot(s.normal, d), 1e-4), max(alpha, 1e-3));
+                specular.rgb += LimitBright(Gather(Above(s, d), d, false, cone, max(alpha, _FB_Camera.w), (int)_FB_Frame.y, specular.w)) * weight / specularAlbedo / chance;
+            }
+        }
+        diffuse.rgb = LimitBright(diffuse.rgb);
+        specular.rgb = LimitBright(specular.rgb);
+    }
+    _FB_Diffuse[pixel] = diffuse;
+    _FB_Specular[pixel] = specular;
+}

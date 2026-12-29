@@ -1,7 +1,10 @@
 {
     "name": "FrameBoost.Runtime",
     "rootNamespace": "FrameBoost",
-    "references": [],
+    "references": [
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": true,
@@ -9,6 +12,9 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        { "name": "com.unity.modules.terrain", "expression": "", "define": "FRAMEBOOST_TERRAIN" },
+        { "name": "com.unity.modules.particlesystem", "expression": "", "define": "FRAMEBOOST_PARTICLES" }
+    ],
     "noEngineReferences": false
 }

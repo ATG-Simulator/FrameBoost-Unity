@@ -1,26 +1,21 @@
-// The in-game menu (Shift+F10), laid out like ReShade's overlay. It only edits FrameBoostRuntime.Settings and the presets.
-//
 // IMGUI runs OnGUI once for the layout and once more for the event itself, and throws "Getting control X's position in a group
 // with only Y controls" when the two differ. A click must not change what is drawn until the window is finished, so every
 // change goes into _deferred and OnGUI runs that list at the end.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UnityEngine;
 
 namespace FrameBoost
 {
-    /// <summary>
-    /// In-game settings menu. The keys are read from IMGUI events, so it works with the old Input Manager and with the
-    /// Input System package.
-    /// </summary>
+    /// <summary>The keys are read from IMGUI events, so they work with the old Input Manager and with the Input System package.</summary>
     [AddComponentMenu("Rendering/FrameBoost Menu")]
     [DisallowMultipleComponent]
     public sealed class FrameBoostMenu : MonoBehaviour
     {
         [Tooltip("Key that opens and closes the menu (with the modifiers below). A key set by the player in the Settings tab wins.")]
         public KeyCode toggleKey = KeyCode.F10;
-        /// <summary>Must match exactly: with Shift set here, Ctrl+Shift+F10 does nothing.</summary>
         public EventModifiers toggleModifiers = EventModifiers.Shift;
         [Tooltip("Key that loads the next preset (with the modifiers below). A key set by the player in the Settings tab wins.")]
         public KeyCode nextPresetKey = KeyCode.None;
@@ -37,7 +32,7 @@ namespace FrameBoost
         [Tooltip("Keep the menu alive across scene loads.")]
         public bool persistAcrossScenes = true;
 
-        const int WindowId = 0x46424D; // "FBM"
+        const int WindowId = 0x46424D;
         const string MenuPrefsKey = "FrameBoost.Menu";
         const string NameField = "FrameBoostPresetName";
         const EventModifiers HotkeyModifiers = EventModifiers.Shift | EventModifiers.Control | EventModifiers.Alt | EventModifiers.Command;
@@ -57,7 +52,6 @@ namespace FrameBoost
         };
         static readonly float[] s_frameLimits = { 0f, 30f, 60f, 120f, 144f, 240f };
 
-        // The key the Settings tab is waiting for.
         enum Bind { None, Menu, NextPreset, PreviousPreset }
 
         [Serializable]
@@ -79,16 +73,16 @@ namespace FrameBoost
         CursorLockMode _prevLock;
         bool _prevCursorVisible;
         bool _cursorSaved;
-        bool _dirty; // settings were changed, call Apply()
+        bool _dirty;
         readonly List<Action<FrameBoostSettings>> _deferred = new List<Action<FrameBoostSettings>>();
 
-        // Upscaling, DLSS 5, Frame Generation, Reflex
-        readonly bool[] _expanded = { true, false, false, false };
+        // Upscaling, DLSS 5, Frame Generation, Reflex, Ray tracing
+        readonly bool[] _expanded = { true, false, false, false, false };
         bool _naming, _focusName, _confirmDelete;
         string _newName = "";
         Bind _capture;
 
-        readonly float[] _frameMs = new float[180]; // the last 180 frame times
+        readonly float[] _frameMs = new float[180];
         int _frameHead;
         float _fpsAccum;
         int _fpsFrames;
@@ -106,7 +100,7 @@ namespace FrameBoost
                 if (_visible == value)
                     return;
                 _visible = value;
-                useGUILayout = value; // costs nothing while hidden
+                useGUILayout = value;
                 _capture = Bind.None;
                 _naming = false;
                 _confirmDelete = false;
@@ -214,14 +208,13 @@ namespace FrameBoost
             }
         }
 
-        // Returns true when the key was for us.
         bool HandleKey(Event e)
         {
             EventModifiers mods = e.modifiers & HotkeyModifiers; // F-keys also set EventModifiers.FunctionKey
             if (_capture != Bind.None)
             {
                 if (IsModifierKey(e.keyCode))
-                    return false; // wait for the real key
+                    return false;
                 if (e.keyCode != KeyCode.Escape)
                     SetBinding(_capture, e.keyCode, mods);
                 _capture = Bind.None;
@@ -296,7 +289,7 @@ namespace FrameBoost
 
             GUILayout.Label($"{HotkeyName(toggleKey, toggleModifiers)} to close  ·  settings are saved automatically", g.SmallDim);
 
-            GUI.DragWindow(new Rect(0, 0, 10000, g.Px(56))); // drag by the header
+            GUI.DragWindow(new Rect(0, 0, 10000, g.Px(56)));
         }
 
         void DrawStatus(NativeCaps caps)
@@ -430,7 +423,6 @@ namespace FrameBoost
                     st => st.frameGeneration = !fgOn, false))
                 Body(() => DrawFrameGeneration(caps));
 
-            // Not locked without Reflex, because the frame limit and VSync are in here too.
             bool reflex = FrameBoostRuntime.ReflexAvailable;
             bool rxOn = s.reflex != ReflexMode.Off;
             string rxSummary = !reflex ? "Reflex n/a" : !rxOn ? "Reflex off" : s.reflex == ReflexMode.Boost ? "On + Boost" : "On";
@@ -439,9 +431,22 @@ namespace FrameBoost
             if (Row(3, "Reflex + frame limit", rxSummary, rxOn, reflex, FrameBoostGui.Nvidia,
                     st => st.reflex = rxOn ? ReflexMode.Off : ReflexMode.On, false))
                 Body(() => DrawLatency(caps));
+
+            bool rays = FrameBoostRuntime.RayTracingAvailable;
+            bool rtOn = s.pathTracing || s.rayShadows || s.rayAmbientOcclusion || s.rayGlobalIllumination || s.rayReflections;
+            string rtSummary = !rays ? "not available" : !rtOn ? "off" : s.pathTracing ? "path tracing" : !FrameBoostRuntime.RayEffectsAvailable ? "not in this build"
+                : string.Join(", ", new[] { s.rayShadows ? "shadows" : null, s.rayGlobalIllumination ? "bounce light" : s.rayAmbientOcclusion ? "occlusion" : null,
+                    s.rayReflections ? "reflections" : null }.Where(t => t != null));
+            if (Row(4, "Ray tracing", rtSummary, rtOn, rays, FrameBoostGui.Accent, st =>
+                {
+                    bool effects = !rtOn && FrameBoostRuntime.RayEffectsAvailable;
+                    st.rayShadows = st.rayGlobalIllumination = st.rayReflections = effects;
+                    st.rayAmbientOcclusion = false;
+                    st.pathTracing = !rtOn && !effects;
+                }, true))
+                Body(() => DrawRayTracing(caps));
         }
 
-        // Returns true when the row is open.
         bool Row(int index, string name, string summary, bool on, bool canToggle, Color accent, Action<FrameBoostSettings> toggle, bool resetHistory)
         {
             _gui.EffectRow(name, summary, on, canToggle, _expanded[index], accent, out bool toggled, out bool expand);
@@ -612,14 +617,12 @@ namespace FrameBoost
                     }
                     g.NoteText(PresetHint(s.dlssPreset));
                 }
-                else
+
+                GUILayout.Space(g.Px(6));
+                float sharp = g.Slider("Sharpness (RCAS)", s.fsrSharpness, 0f, 1f, v => v <= 0f ? "off" : v.ToString("0.00"), true, 0.01f);
+                if (!Mathf.Approximately(sharp, s.fsrSharpness))
                 {
-                    GUILayout.Space(g.Px(6));
-                    float sharp = g.Slider("Sharpness (RCAS)", s.fsrSharpness, 0f, 1f, v => v <= 0f ? "off" : v.ToString("0.00"), true, 0.01f);
-                    if (!Mathf.Approximately(sharp, s.fsrSharpness))
-                    {
-                        Defer(st => { st.fsrSharpness = sharp; }, false);
-                    }
+                    Defer(st => { st.fsrSharpness = sharp; }, false);
                 }
 
                 GUILayout.Space(g.Px(6));
@@ -644,10 +647,11 @@ namespace FrameBoost
             else
                 g.Badge("NOT AVAILABLE", FrameBoostGui.TextDim);
             GUILayout.EndHorizontal();
-            string amd = caps.DlssNrAmdText; // "" on other cards
+            string amd = caps.DlssNrAmdText;
             string status = amd != "" ? amd : caps.dlssNrSupport == 0 && caps.dlssNrEvaluations == 0
                 ? $"Streamline DLSS_NR supported ({Or(caps.DlssNrVersion, "unknown")})"
                 : caps.dlssNrBridge == 0 ? "nvngx_dlssnr.dll is not in this build"
+                : caps.vendorId != 0x10DE ? "this graphics card can't run it"
                 : caps.dlssNrEvaluations == 0 ? "bridge found · not run yet (needs DLSS or FSR)"
                 : $"bridge · last NGX result 0x{caps.dlssNrLastResult:X8}{(caps.dlssNrLastResult == 1 ? " (ok)" : " (failed)")} · {caps.dlssNrEvaluations} calls";
             bool bad = amd != "" ? caps.dlssNrAmdState == 0 : caps.dlssNrEvaluations > 0 && caps.dlssNrLastResult != 1;
@@ -672,7 +676,7 @@ namespace FrameBoost
             float sk = g.Slider("Skin structure", s.dlss5SkinStructure, -0.05f, 4f, v => v < 0f ? "follow local structure" : v.ToString("0.00"), on, 0.05f);
             if (!Mathf.Approximately(sk, s.dlss5SkinStructure))
                 Defer(st => { st.dlss5SkinStructure = sk; }, false);
-            bool nvidiaOnly = on && amd == ""; // the AMD engine doesn't have it
+            bool nvidiaOnly = on && amd == "";
             float preset = g.Slider("Preset (restart)", s.dlss5Preset, 0f, 8f, v => v.ToString("0"), nvidiaOnly, 1f);
             if (Mathf.RoundToInt(preset) != s.dlss5Preset)
                 Defer(st => { st.dlss5Preset = Mathf.RoundToInt(preset); }, false);
@@ -685,6 +689,53 @@ namespace FrameBoost
             float am = g.Slider("Auto mask", s.dlss5AutoMask, -1f, 1f, v => v < 0f ? "default" : v < 0.5f ? "off" : "on", on, 1f);
             if (Mathf.RoundToInt(am) != s.dlss5AutoMask)
                 Defer(st => { st.dlss5AutoMask = Mathf.RoundToInt(am); }, false);
+        }
+
+        void DrawRayTracing(NativeCaps caps)
+        {
+            FrameBoostGui g = _gui;
+            FrameBoostSettings s = FrameBoostRuntime.Settings;
+            bool rays = FrameBoostRuntime.RayTracingAvailable, effects = FrameBoostRuntime.RayEffectsAvailable;
+            if (!rays)
+                g.NoteText("Needs Direct3D 12 and a graphics card with ray tracing: NVIDIA RTX, AMD RX 6000 or newer.", FrameBoostGui.TextDim);
+            else if (!effects)
+                g.NoteText("Only path tracing is in this build. For the other effects, switch on Ray tracing in Unity: Tools > FrameBoost > Setup.", FrameBoostGui.Warn);
+
+            void Effect(string label, bool on, bool can, string hint, Action<FrameBoostSettings, bool> set)
+            {
+                bool now = g.Switch(label, on, can, hint);
+                if (now != on)
+                    Defer(st => set(st, now), true);
+                GUILayout.Space(g.Px(4));
+            }
+            bool each = effects && !s.pathTracing;
+            Effect("Shadows", s.rayShadows, each, "Of the main light. Sharp at the object, softer further away.", (st, v) => st.rayShadows = v);
+            Effect("Bounce light", s.rayGlobalIllumination, each, "Light that comes back from walls and floors. Replaces baked light on solid objects.", (st, v) => st.rayGlobalIllumination = v);
+            Effect("Ambient occlusion", s.rayAmbientOcclusion, each && !s.rayGlobalIllumination, "Darker corners. Bounce light already has it.", (st, v) => st.rayAmbientOcclusion = v);
+            Effect("Reflections", s.rayReflections, each, "Also of things outside the picture.", (st, v) => st.rayReflections = v);
+            Effect("Path tracing", s.pathTracing, rays, "All light of solid objects, instead of the four above. The slowest one.", (st, v) => st.pathTracing = v);
+
+            GUILayout.Space(g.Px(6));
+            float bounces = g.Slider("Bounces", s.rayBounces, 1f, 8f, v => v.ToString("0"), rays && (s.pathTracing || s.rayGlobalIllumination), 1f);
+            if (Mathf.RoundToInt(bounces) != s.rayBounces)
+                Defer(st => { st.rayBounces = Mathf.RoundToInt(bounces); }, false);
+            float sun = g.Slider("Sun size", s.raySunSize, 0f, 5f, v => v <= 0f ? "hard shadows" : v.ToString("0.0") + "°", rays && (s.pathTracing || s.rayShadows), 0.1f);
+            if (!Mathf.Approximately(sun, s.raySunSize))
+                Defer(st => { st.raySunSize = sun; }, false);
+            float radius = g.Slider("Occlusion radius", s.rayOcclusionRadius, 0.1f, 10f, v => v.ToString("0.0") + " m", each && s.rayAmbientOcclusion && !s.rayGlobalIllumination, 0.1f);
+            if (!Mathf.Approximately(radius, s.rayOcclusionRadius))
+                Defer(st => { st.rayOcclusionRadius = radius; }, false);
+
+            GUILayout.Space(g.Px(6));
+            if (caps.vendorId != 0x10DE)
+            {
+                bool amd = FrameBoostRuntime.RayRegenerationAvailable;
+                Effect("FSR Ray Regeneration", s.rayRegeneration, amd, !amd ? "Not available: needs a Radeon RX 9000." : "Experimental: AMD's AI removes the noise. Not tested on a real card yet.", (st, v) => st.rayRegeneration = v);
+                return;
+            }
+            bool can = FrameBoostRuntime.RayReconstructionAvailable;
+            Effect("DLSS Ray Reconstruction", s.rayReconstruction, can, !can ? "Not available: " + Support(caps.dlssRrSupport, "") + "."
+                : FrameBoostRuntime.EffectiveUpscaler == Upscaler.DLSS ? "NVIDIA's AI removes the noise, together with DLSS." : "Needs DLSS as the upscaler.", (st, v) => st.rayReconstruction = v);
         }
 
         void DrawFrameGeneration(NativeCaps caps)
@@ -753,7 +804,6 @@ namespace FrameBoost
                 g.NoteText("FSR frame generation presents one generated frame between rendered frames (2×).");
             }
 
-            // The swap chain is made at start-up, so this can only change with a restart.
             g.Section("Provider for the next start");
             int provider = (int)FrameBoostRuntime.PendingProvider;
             int np = g.Segmented(provider, new[] { "Off", "Auto", "DLSS FG", "FSR FG" }, null, FrameBoostGui.Accent);
@@ -802,7 +852,6 @@ namespace FrameBoost
                 ? "Limits the rendered frame rate through the Reflex limiter (recommended with DLSS Frame Generation)."
                 : "Uses Application.targetFrameRate (has no effect while VSync is on).");
 
-            // This is the game's own setting, FrameBoost doesn't save it.
             g.Section("VSync");
             bool vsyncAllowed = !(FrameBoostRuntime.EffectiveFrameGeneration && FrameBoostRuntime.DlssgAvailable && caps.dlssgVsyncSupported == 0);
             bool vsync = g.Switch("VSync", QualitySettings.vSyncCount > 0, vsyncAllowed,
@@ -831,9 +880,11 @@ namespace FrameBoost
             g.InfoRow("Streamline", caps.slLoaded != 0 ? Or(caps.SlVersion, "loaded") : "not loaded");
             g.InfoRow("DLSS Super Resolution", Support(caps.dlssSupport, caps.DlssVersion));
             g.InfoRow("DLSS Frame Generation", Support(caps.dlssgSupport, caps.DlssgVersion));
+            g.InfoRow("DLSS Ray Reconstruction", Support(caps.dlssRrSupport, caps.DlssRrVersion));
             g.InfoRow("Reflex", Support(caps.reflexSupport, ""));
             g.InfoRow("DLSS 5 (DLSS_NR)", caps.DlssNrAmdText != "" ? caps.DlssNrAmdText : Support(caps.dlssNrSupport, caps.DlssNrVersion));
             g.InfoRow("FSR upscaler", caps.ffxUpscalerReady != 0 || caps.ffxLoaded != 0 ? Or(caps.FfxUpscalerVersion, "loaded") : "not loaded");
+            g.InfoRow("FSR Ray Regeneration", caps.ffxDenoiserReady != 0 ? Or(caps.FfxDenoiserVersion, "ready") : "not available");
             g.InfoRow("FSR frame generation", caps.ffxFgReady != 0 ? Or(caps.FfxFgVersion, "ready") : caps.ffxLoaded != 0 ? "loaded" : "not loaded");
             g.InfoRow("Last upscale", caps.lastEvaluateOk != 0 ? "ok" : caps.evaluateFailures > 0 ? $"failed ({caps.evaluateFailures}×)" : "—",
                 caps.evaluateFailures > 0 && caps.lastEvaluateOk == 0 ? FrameBoostGui.Bad : (Color?)null);
@@ -963,7 +1014,7 @@ namespace FrameBoost
             {
                 return;
             }
-            if (p.toggleKey != KeyCode.None) // or the player could never open the menu again
+            if (p.toggleKey != KeyCode.None)
             {
                 toggleKey = p.toggleKey;
                 toggleModifiers = p.toggleModifiers & HotkeyModifiers;
@@ -1012,7 +1063,6 @@ namespace FrameBoost
         }
 
 
-        // See the top of the file.
         void Defer(Action<FrameBoostSettings> change, bool resetHistory)
         {
             _deferred.Add(st =>
@@ -1024,7 +1074,6 @@ namespace FrameBoost
             });
         }
 
-        // The scale goes up to the slowest frame, between 33.4 and 100 ms. The line marks 60 fps.
         void DrawGraph(Rect rect)
         {
             const int W = 180, H = 40;
@@ -1119,7 +1168,6 @@ namespace FrameBoost
             return result < 0 ? "not available" : $"unsupported ({SlResult(result)})";
         }
 
-        // The first thing that is missing, in the order in which things depend on each other.
         static string DlssReason(NativeCaps c)
         {
             if (!FrameBoostRuntime.NativeReady)
@@ -1200,7 +1248,6 @@ namespace FrameBoost
             }
         }
 
-        // What "Copy diagnostics" puts on the clipboard for a bug report.
         string Diagnostics(NativeCaps c)
         {
             var sb = new StringBuilder();

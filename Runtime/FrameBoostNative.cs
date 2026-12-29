@@ -1,9 +1,8 @@
-// C# side of GfxPluginFrameBoost.dll. The structs and enums here are copies of the ones in src~/src/fb.h: same fields, same
-// order. Change both sides together. Only NativeCaps has a size check at run time; the C++ side checks its own sizes when it
-// is compiled.
+// The structs and enums here are copies of the ones in src~/src/fb.h: same fields, same order. Change both sides together. Only
+// NativeCaps has a size check at run time.
 //
-// All FB_ functions are called on the main thread. The Event ids below run later, on Unity's render thread, so the
-// NativeFrame passed with them must still exist by then (FrameBoostCamera keeps a small ring of them).
+// Call the FB_ functions on the main thread. The events run later, on Unity's render thread, so the memory passed with them must
+// still exist then.
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -35,14 +34,14 @@ namespace FrameBoost
     /// <summary>The presets Streamline 2.14.1 accepts (sl_dlss.h).</summary>
     public enum DLSSPreset { Default = 0, J = 10, K = 11, L = 12, M = 13 }
 
-    /// <summary>fb::Settings, 92 bytes. Filled by FrameBoostRuntime.PushNative.</summary>
+    /// <summary>fb::Settings, 92 bytes.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct NativeSettings
     {
         public int upscaler;
         public int quality;
         public int dlssPreset;
-        public float sharpness;         // FSR only, 0 = off
+        public float sharpness;         // FSR only (DLSS: FrameBoostBlit.shader), 0 = off
         public int frameGeneration;
         public int framesToGenerate;    // 1 = 2x, 2 = 3x and so on
         public int fgDynamic;
@@ -72,17 +71,19 @@ namespace FrameBoost
     public enum FrameFlags : uint { None = 0, Reset = 1, Gameplay = 2, DepthInverted = 4, GenerateFrames = 8 }
 
     /// <summary>
-    /// fb::Frame, 408 bytes: one camera frame for the upscaler and frame generation. The textures are ID3D12Resource pointers,
+    /// fb::Frame, 592 bytes: one camera frame for the upscaler and frame generation. The textures are ID3D12Resource pointers,
     /// stored top-down like the back buffer.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     public unsafe struct NativeFrame
     {
-        public uint frameIndex;         // from FB_BeginFrame
+        public uint frameIndex;
         public uint flags;              // FrameFlags
         // color, depth and motion have the render size, output and hudless the display size.
         // hudless = the picture without UI, zero when no frames are generated.
-        public IntPtr color, depth, motion, output, hudless;
+        // exposure = 1x1, what the tone mapper multiplies the colour with.
+        // dlss5 = the picture that DLSS 5 changes, display size, zero without DLSS 5.
+        public IntPtr color, depth, motion, output, hudless, exposure, dlss5;
         public uint renderWidth, renderHeight, outputWidth, outputHeight;
         public float jitterX, jitterY;  // in pixels, sign as the upscaler wants it (FrameBoostCamera.WriteFrame)
         public float mvScaleX, mvScaleY; // motion vector * scale = where the pixel was, in UV units
@@ -98,10 +99,36 @@ namespace FrameBoost
         public fixed float cameraUp[3];
         public fixed float cameraRight[3];
         public fixed float cameraFwd[3];
+        // Only for DLSS Ray Reconstruction, otherwise zero. All of them have the render size.
+        // normalRoughness = world space normal, roughness in w. specularHit = how far reflections see, in world units.
+        public IntPtr albedo, specularAlbedo, normalRoughness, specularHit;
+        public fixed float worldToView[16];
+        public fixed float viewToWorld[16];
+        /// <summary>How much of each pixel is UI, display size, one channel. Only for DLSS Frame Generation, otherwise zero.</summary>
+        public IntPtr uiAlpha;
+    }
+
+    /// <summary>FfxApiDenoiserSignalFlags in ffx_denoiser.h.</summary>
+    static class DenoiseSignals
+    {
+        public const uint AmbientOcclusion = 1, Sun = 8, IndirectDiffuse = 16, IndirectSpecular = 32;
+    }
+
+    /// <summary>fb::Denoise, 296 bytes: the rays of one frame for FSR Ray Regeneration.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeDenoise
+    {
+        public uint frameIndex, reset, width, height, signals, unused;
+        public IntPtr linearDepth, motion, normals, specularAlbedo, diffuseAlbedo;
+        public IntPtr shadowIn, diffuseIn, specularIn, shadowOut, diffuseOut, specularOut;
+        public UnityEngine.Vector2 jitter;
+        public UnityEngine.Vector3 cameraDelta, sunDirection, sunColor;
+        public float sunRadius, farClip, unused2;
+        public UnityEngine.Matrix4x4 view, projection;
     }
 
     /// <summary>
-    /// fb::Caps, 948 bytes: what the PC supports and what is going on. Set <see cref="structSize"/> before
+    /// fb::Caps, 1044 bytes: what the PC supports and what is going on. Set <see cref="structSize"/> before
     /// <see cref="FrameBoostNative.FB_GetCaps"/>, or it refuses. The *Result and *Support fields are sl::Result: 0 = ok,
     /// -1 = not asked.
     /// </summary>
@@ -111,11 +138,11 @@ namespace FrameBoost
         public int structSize;
         public int isD3D12;
         public int isEditor;
-        public int hooksInstalled;          // the swap chain hooks were in place in time
-        public int swapchainKind;           // SwapchainKind
-        public int fgProviderActive;        // the provider that is really attached
+        public int hooksInstalled;
+        public int swapchainKind;
+        public int fgProviderActive;
         public uint vendorId;               // 0x10DE NVIDIA
-        public int slLoaded;                // loaded and its signature was fine
+        public int slLoaded;
         public int slInitResult;
         public int slDeviceResult;
         public int dlssSupport;
@@ -138,27 +165,34 @@ namespace FrameBoost
         public int fgPresenting;
         public int backbufferFormat;        // DXGI_FORMAT
         public uint backbufferWidth, backbufferHeight;
-        public int lastEvaluateOk;          // 1 = the last upscale worked
+        public int lastEvaluateOk;
         public uint evaluateFailures;
         public fixed byte ffxUpscalerVersion[64]; // these are UTF-8, use the properties below
         public fixed byte ffxFgVersion[64];
         public fixed byte adapterName[128];
         public fixed byte lastError[256];
-        public int dlssNrBridge;            // nvngx_dlssnr.dll and the bridge were found
+        public int dlssNrBridge;
         public int dlssNrLastResult;        // NGX result of the last call, 1 = ok
         public uint dlssNrEvaluations;
         public int dlssNrAmdState;          // 0 can't run, 1 getting ready, 2 skipped this frame, 3 running
         public fixed byte dlssNrAmdText[256];
+        public int dlssRrSupport;
+        public fixed uint dlssRrVersion[3];
+        public uint dlssRrEvaluations;
+        public int ffxDenoiserReady;
+        public uint ffxDenoiserRuns, ffxDenoiserFailures;
+        public fixed byte ffxDenoiserVersion[64];
 
         public string FfxUpscalerVersion { get { fixed (byte* p = ffxUpscalerVersion) return Str(p, 64); } }
         public string FfxFgVersion { get { fixed (byte* p = ffxFgVersion) return Str(p, 64); } }
-        /// <summary>Name of the graphics card.</summary>
+        public string FfxDenoiserVersion { get { fixed (byte* p = ffxDenoiserVersion) return Str(p, 64); } }
         public string AdapterName { get { fixed (byte* p = adapterName) return Str(p, 128); } }
         public string LastError { get { fixed (byte* p = lastError) return Str(p, 256); } }
         /// <summary>The versions are "" when unknown.</summary>
         public string SlVersion { get { fixed (uint* v = slVersion) return Ver(v); } }
         public string DlssVersion { get { fixed (uint* v = dlssVersion) return Ver(v); } }
         public string DlssgVersion { get { fixed (uint* v = dlssgVersion) return Ver(v); } }
+        public string DlssRrVersion { get { fixed (uint* v = dlssRrVersion) return Ver(v); } }
         public string DlssNrVersion { get { fixed (uint* v = dlssNrVersion) return Ver(v); } }
 
         /// <summary>What DLSS 5 on AMD is doing, in one line. "" on other cards.</summary>
@@ -174,7 +208,6 @@ namespace FrameBoost
         static string Ver(uint* v) => v[0] == 0 && v[1] == 0 && v[2] == 0 ? "" : $"{v[0]}.{v[1]}.{v[2]}";
     }
 
-    /// <summary>The functions of the plugin. Windows x64 only.</summary>
     public static class FrameBoostNative
     {
         // The DLL needs "Load on startup" because it has to be there before Unity creates the swap chain.
@@ -191,14 +224,16 @@ namespace FrameBoost
         public const int EventFrameGeneration = 0x46420004;
         /// <summary>No camera wants frame generation in this frame. No data.</summary>
         public const int EventFrameGenerationOff = 0x46420005;
-        /// <summary>DLSS 5 on an AMD card. Comes right after EventUpscale with the same data and changes the output in place.</summary>
-        public const int EventDlss5Amd = 0x46420006;
-        public const int ApiVersion = 4;
+        /// <summary>DLSS 5. Comes after EventUpscale with the same data and changes NativeFrame.dlss5 in place.</summary>
+        public const int EventDlss5 = 0x46420006;
+        /// <summary>FSR Ray Regeneration, data = NativeDenoise*.</summary>
+        public const int EventDenoise = 0x46420007;
+        /// <summary>NativeFrame.uiAlpha is drawn, data = NativeFrame*. Comes right before Present.</summary>
+        public const int EventUiAlpha = 0x46420008;
+        public const int ApiVersion = 9;
 
-        /// <summary>Must return <see cref="ApiVersion"/>.</summary>
         [DllImport(Dll)] public static extern int FB_GetApiVersion();
         [DllImport(Dll)] public static extern IntPtr FB_GetRenderEventFunc();
-        /// <summary>Returns 0 when structSize is wrong.</summary>
         [DllImport(Dll)] public static extern int FB_GetCaps(ref NativeCaps caps);
         [DllImport(Dll)] public static extern void FB_SetSettings(ref NativeSettings settings);
         /// <summary>Returns 1 for a size from DLSS or FSR, 2 for our own fixed ratio, 0 for bad arguments (then the size is not set).</summary>

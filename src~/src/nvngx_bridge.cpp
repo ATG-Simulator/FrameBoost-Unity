@@ -56,7 +56,7 @@ PFN_GMFN g_realGetModuleFileNameW = nullptr;
 wchar_t g_selfPath[MAX_PATH] = {};
 PFN_Create g_create = nullptr;
 PFN_Eval g_eval = nullptr;
-PFN_Release g_release = nullptr; // may be missing, then the old handles are just dropped
+PFN_Release g_release = nullptr;
 // What was made for the previous size. The GPU may still use it, so it is released 8 calls later.
 struct Retired
 {
@@ -69,7 +69,7 @@ Retired g_retired[4] = {};
 int g_retiredCount = 0;
 unsigned long long g_runs = 0;
 NgxParameter* g_params = nullptr;
-void* g_handles[kFbNrMaxPasses] = {}; // one per pass, each has its own history
+void* g_handles[kFbNrMaxPasses] = {};
 int g_passesLast = 0;                  // passes of the last frame, any new one starts with Reset
 ID3D12Resource* g_out = nullptr;
 unsigned g_w = 0, g_h = 0;
@@ -250,7 +250,7 @@ void ReleaseRetired(bool all)
     }
     g_retiredCount = keep;
 }
-} // namespace
+}
 
 // The result of the last NGX call (1 = it worked), or 0 when it didn't get that far.
 extern "C" __declspec(dllexport) int __cdecl FB_DLSSNR_Run(const FbNrInput* in)
@@ -297,7 +297,7 @@ extern "C" __declspec(dllexport) int __cdecl FB_DLSSNR_Run(const FbNrInput* in)
     g_params->Set("DLSSNR.Width", width);
     g_params->Set("DLSSNR.Height", height);
     g_params->Set("DLSSNR.ScalingRatio", 1.0f);
-        // Types and defaults as in OptiScaler.ini [DlssNr]. Negative = leave the model's default.
+    // Types and defaults as in OptiScaler.ini [DlssNr]. Negative = leave the model's default.
     g_params->Set("DLSSNR.Intensity", in->intensity);
     if (in->style >= 0)
         g_params->Set("DLSSNR.Style", in->style);
@@ -307,8 +307,8 @@ extern "C" __declspec(dllexport) int __cdecl FB_DLSSNR_Run(const FbNrInput* in)
         g_params->Set("DLSSNR.LocalToneStrength", in->localTone);
     if (in->skinStructure >= 0.0f)
         g_params->Set("DLSSNR.SkinStructureStrength", in->skinStructure);
-        // These two names are from RenoDX (openNR, neural_rendering_direct.hpp). The notes of OptiScaler's DLSS-NR fork say that 310.8
-        // may ignore GlobalToneStrength. Not checked here.
+    // These two names are from RenoDX (openNR, neural_rendering_direct.hpp). According to the notes of OptiScaler's DLSS-NR fork,
+    // 310.8 may ignore GlobalToneStrength.
     if (in->globalTone >= 0.0f)
         g_params->Set("DLSSNR.GlobalToneStrength", in->globalTone);
     if (in->autoMask >= 0)
@@ -319,7 +319,6 @@ extern "C" __declspec(dllexport) int __cdecl FB_DLSSNR_Run(const FbNrInput* in)
     g_params->Set("DLSSNR.ColorSubrectHeight", height);
     g_params->Set("DLSSNR.OutputSubrectWidth", width);
     g_params->Set("DLSSNR.OutputSubrectHeight", height);
-        // These two have the render size, not the output size.
     if (in->depth)
     {
         g_params->Set("DLSSNR.Depth", in->depth);
@@ -332,18 +331,20 @@ extern "C" __declspec(dllexport) int __cdecl FB_DLSSNR_Run(const FbNrInput* in)
         g_params->Set("DLSSNR.MVec", in->motion);
         g_params->Set("DLSSNR.MVecSubrectWidth", in->renderWidth);
         g_params->Set("DLSSNR.MVecSubrectHeight", in->renderHeight);
-                // shortcut: the pixel scale FSR gets. Not checked if DLSSNR wants the same, try Frame::mvScale if motion looks wrong
+        // In pixels of the render size, as for FSR. NVIDIA doesn't document what DLSSNR wants. If motion looks wrong, try the UV
+        // scale instead (Frame::mvScaleX and mvScaleY).
         g_params->Set("DLSSNR.MVecScaleX", in->mvScaleX);
         g_params->Set("DLSSNR.MVecScaleY", in->mvScaleY);
     }
-        // The model runs on its own result again, like in RenoDX and OptiScaler's fork. Each pass is copied back into color for the next.
+    // More passes run the model on its own result again, like RenoDX and OptiScaler's fork do. That is why every pass is copied back
+    // into color.
     const int passes = in->passes < 1 ? 1 : in->passes > kFbNrMaxPasses ? kFbNrMaxPasses : in->passes;
     for (int p = 0; p < passes; ++p)
     {
         g_params->Set("DLSSNR.Reset", (in->reset || p >= g_passesLast || !g_handles[p]) ? 1 : 0);
         if (!g_handles[p])
         {
-            g_params->Set("DLSSNR.Hint.Render.Preset", in->preset); // only read here
+            g_params->Set("DLSSNR.Hint.Render.Preset", in->preset);
             int created = g_create(cl, kFeature, g_params, &g_handles[p]);
             char msg[96];
             sprintf_s(msg, "DLSS 5 bridge: CreateFeature(18) pass %d 0x%08X", p + 1, created);

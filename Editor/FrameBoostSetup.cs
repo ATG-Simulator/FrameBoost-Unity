@@ -1,32 +1,29 @@
-// Tools > FrameBoost > Setup: checks the project, fixes what it can, and holds the build options.
-//
-// A fix that changes project settings or reimports something calls GUIUtility.ExitGUI(), because the rest of that OnGUI
-// call would work with old data.
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace FrameBoost.Editor
 {
     public sealed class FrameBoostSetup : EditorWindow
     {
-        /// <summary>AMD's FSR files and the DLSS 5 bridge.</summary>
         public static readonly string[] RuntimeFiles =
         {
             "amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll", "nvngx.dll",
         };
-        /// <summary>NVIDIA's files. You may delete them (see README.md), FSR works without them.</summary>
         public static readonly string[] NvidiaFiles =
         {
             "sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll",
             "nvngx_dlss.dll", "nvngx_dlssg.dll",
         };
+        public static readonly string[] NvidiaRayFiles = { "sl.dlss_d.dll", "nvngx_dlssd.dll" };
+        public const string AmdRayFile = "amd_fidelityfx_denoiser_dx12.dll";
 
-        /// <summary>The one file that is not in the package. Only DLSS 5 needs it.</summary>
+        const string BirpAddress = "https://github.com/ATG-Simulator/FrameBoost-Unity/tree/BiRP";
+
         public const string Dlss5File = "nvngx_dlssnr.dll";
-        /// <summary>Where that file is in this project, or null.</summary>
         public static string Dlss5FilePath() => PluginImporter.GetImporters(BuildTarget.StandaloneWindows64).Select(i => i.assetPath)
             .FirstOrDefault(p => System.IO.Path.GetFileName(p).Equals(Dlss5File, System.StringComparison.OrdinalIgnoreCase));
         public static bool HasDlss5File() => Dlss5FilePath() != null;
@@ -34,7 +31,6 @@ namespace FrameBoost.Editor
         Vector2 _scroll;
         bool _hasDlss5File;
 
-        // Not looked up on every repaint.
         void OnEnable() => _hasDlss5File = HasDlss5File();
         void OnFocus() => _hasDlss5File = HasDlss5File();
         void OnProjectChange()
@@ -95,7 +91,6 @@ namespace FrameBoost.Editor
             PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, apis.ToArray());
         }
 
-        /// <summary>Null when it isn't in the project. With several copies, the one that goes into Windows x64 builds.</summary>
         public static PluginImporter FindPluginImporter()
         {
             PluginImporter first = null;
@@ -118,48 +113,19 @@ namespace FrameBoost.Editor
         {
             _scroll = EditorGUILayout.BeginScrollView(_scroll);
             EditorGUILayout.LabelField("FrameBoost", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField("DLSS · DLSS Frame Generation · Reflex · FSR · FSR Frame Generation for the Built-in Render Pipeline",
+            EditorGUILayout.LabelField("DLSS · DLSS Frame Generation · Reflex · FSR · FSR Frame Generation for the Universal Render Pipeline (URP)",
                 EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space();
 
             EditorGUILayout.LabelField("Project checks", EditorStyles.boldLabel);
-            Check(EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64,
-                "Build target is Windows x86_64", "Switch the build target to Windows, architecture x86_64 (the plugin is 64-bit only).", null, null);
-            Check(GraphicsSettings.currentRenderPipeline == null, "Built-in Render Pipeline",
-                "This project uses URP or HDRP. FrameBoost only works with the Built-in Render Pipeline.", null, null);
-            Check(IsD3D12First(), "Direct3D12 is the first Graphics API for Windows",
-                "DLSS, FSR and frame generation require Direct3D 12.", "Make Direct3D12 first", () =>
-                {
-                    MakeD3D12First();
-                    GUIUtility.ExitGUI(); // Unity may ask for a restart
-                });
-            PluginImporter importer = FindPluginImporter();
-            Check(importer != null, "Native plugin present", "GfxPluginFrameBoost.dll is missing - reimport the package.", null, null);
-            if (importer != null)
-                Check(importer.isPreloaded, "Native plugin loads on startup",
-                    "'Load on startup' must be on so the plugin can take over the swap chain.", "Enable", () =>
-                    {
-                        importer.isPreloaded = true;
-                        importer.SaveAndReimport();
-                        GUIUtility.ExitGUI();
-                    });
-            if (importer != null)
-            {
-                string dir = System.IO.Path.GetDirectoryName(importer.assetPath);
-                string[] NotThere(string[] files) => files.Where(f => !System.IO.File.Exists(System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, f)))).ToArray();
-                string[] missing = NotThere(RuntimeFiles), nvidia = NotThere(NvidiaFiles);
-                Check(missing.Length == 0, "FSR files present", "Missing: " + string.Join(", ", missing) + ". Reinstall the package.", null, null);
-                Check(nvidia.Length == 0, "NVIDIA files present", "FSR works without them. DLSS, DLSS Frame Generation, Reflex and DLSS 5 need them. README.md explains " +
-                    "how to put them back. Missing: " + string.Join(", ", nvidia), null, null, warningOnly: true);
-            }
-            Check(PlayerSettings.colorSpace == ColorSpace.Linear, "Linear color space (recommended)",
-                "Gamma color space works, but Linear is recommended for HDR input to the upscalers.", null, null, warningOnly: true);
+            foreach (Row row in ProjectRows())
+                Draw(row);
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("DLSS 5 (optional)", EditorStyles.boldLabel);
-            Check(_hasDlss5File, Dlss5File + " present",
+            Draw(new Row(_hasDlss5File, Dlss5File + " present",
                 "Only DLSS 5 needs this file; everything else works without it. FrameBoost does not include it: paste your own directly into the Assets folder.",
-                null, null, warningOnly: true);
+                warningOnly: true));
             FrameBoostBuildSettings s = FrameBoostBuildSettings.Instance;
             EditorGUI.BeginChangeCheck();
             s.dlss5ForAmd = EditorGUILayout.Toggle(new GUIContent("DLSS 5 for AMD RX 9000", "Experimental, not tested on such a card yet. Used only in " +
@@ -167,31 +133,22 @@ namespace FrameBoost.Editor
             if (EditorGUI.EndChangeCheck())
                 s.Save();
 
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Scene", EditorStyles.boldLabel);
-            Camera main = Camera.main;
-            // With Post Processing v2 the volume effect switches FrameBoost on, so look for the effect and not for the component.
-            if (main != null && HasPostProcessLayer(main))
+            if (UsesUrp)
             {
-                Check(StackHasFrameBoostEffect(), "Post Processing stack has the FrameBoost effect",
-                    "FrameBoost runs on this camera while a volume with the FrameBoost effect reaches it. Use Tools > FrameBoost > Add FrameBoost " +
-                    "to Post Processing Profiles in Scene, or Add effect > FrameBoost > FrameBoost in a profile.", null, null);
-                if (main.GetComponent<FrameBoostCamera>() != null)
-                    Check(false, "No hand-placed FrameBoost Camera",
-                        "A FrameBoost Camera placed by hand runs even without the effect; remove it to let the Post Processing stack decide.",
-                        "Remove", () => Undo.DestroyObjectImmediate(main.GetComponent<FrameBoostCamera>()), warningOnly: true);
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("Ray tracing (optional)", EditorStyles.boldLabel);
+                bool rays = FrameBoostRayTracingSetup.IsOn;
+                if (EditorGUILayout.Toggle(new GUIContent("Ray tracing in builds", "Adds the renderer feature FrameBoost Ray Tracing to the renderers of this project. " +
+                        "Builds then keep the shader variants for ray traced shadows, bounce light, ambient occlusion and reflections, and get the files for DLSS Ray " +
+                        "Reconstruction and FSR Ray Regeneration. They take longer and get about 60 MB bigger."), rays) != rays)
+                    FrameBoostRayTracingSetup.Switch(!rays);
+                EditorGUILayout.LabelField("The effects themselves are switched on in the in-game menu or with FrameBoostRuntime.Settings.", EditorStyles.wordWrappedMiniLabel);
+
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("Scene", EditorStyles.boldLabel);
+                foreach (Row row in SceneRows())
+                    Draw(row);
             }
-            else
-            {
-                Check(main != null && main.GetComponent<FrameBoostCamera>() != null, "Main camera has FrameBoost Camera",
-                    "Add the FrameBoostCamera component to the camera that renders the 3D scene (as its last image effect).",
-                    main != null ? "Add" : null, main != null ? (System.Action)(() => AddToCamera(main)) : null);
-            }
-            Check(Object.FindAnyObjectByType<FrameBoostMenu>() != null, "In-game menu in the scene",
-                "Optional: adds the IMGUI settings menu (toggle with Shift+F10).", "Add", AddMenuToScene, warningOnly: true);
-            if (main != null && HasPostProcessTaa(main))
-                EditorGUILayout.HelpBox("PostProcessLayer anti-aliasing is set to TAA. Use No Anti-aliasing (or FXAA/SMAA) with FrameBoost: " +
-                                        "the upscalers perform temporal anti-aliasing themselves and TAA jitter would conflict.", MessageType.Warning);
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Build defaults (FrameBoost.boot.cfg)", EditorStyles.boldLabel);
@@ -215,56 +172,130 @@ namespace FrameBoost.Editor
             EditorGUILayout.EndScrollView();
         }
 
-        // One row: tick, "!" or cross, and a fix button when it failed.
-        static void Check(bool ok, string label, string help, string fixLabel, System.Action fix, bool warningOnly = false)
+        internal readonly struct Row
         {
+            public readonly bool ok, warningOnly;
+            public readonly string label, help, fixLabel;
+            public readonly System.Action fix;
+
+            public Row(bool ok, string label, string help, string fixLabel = null, System.Action fix = null, bool warningOnly = false)
+            {
+                this.ok = ok;
+                this.label = label;
+                this.help = help;
+                this.fixLabel = fixLabel;
+                this.fix = fix;
+                this.warningOnly = warningOnly;
+            }
+        }
+
+        static bool UsesUrp => GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset;
+
+        internal static IEnumerable<Row> ProjectRows()
+        {
+            yield return new Row(UsesUrp, "Universal Render Pipeline", GraphicsSettings.currentRenderPipeline != null
+                ? "This project uses another render pipeline. FrameBoost only works with URP."
+                : "This project uses the Built-in Render Pipeline, and this version of FrameBoost is for URP. Remove it and use the BiRP branch: " + BirpAddress,
+                "Open BiRP branch", GraphicsSettings.currentRenderPipeline == null ? () => Application.OpenURL(BirpAddress) : (System.Action)null);
+            yield return new Row(EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64, "Build target is Windows x86_64",
+                "Switch the build target to Windows, architecture x86_64 (the plugin is 64-bit only).");
+            yield return new Row(IsD3D12First(), "Direct3D12 is the first Graphics API for Windows",
+                "DLSS, FSR and frame generation require Direct3D 12.", "Make Direct3D12 first", MakeD3D12First);
+
+            PluginImporter importer = FindPluginImporter();
+            yield return new Row(importer != null, "Native plugin present", "GfxPluginFrameBoost.dll is missing - reimport the package.");
+            if (importer != null)
+            {
+                yield return new Row(importer.isPreloaded, "Native plugin loads on startup",
+                    "'Load on startup' must be on so the plugin can take over the swap chain.", "Enable", () =>
+                    {
+                        importer.isPreloaded = true;
+                        importer.SaveAndReimport();
+                        // Unity 6000.7 would take the old list of preloaded plugins from here in the next build. It creates the folder again.
+                        FileUtil.DeleteFileOrDirectory("Library/PlayerDataCache");
+                    });
+                string dir = System.IO.Path.GetDirectoryName(importer.assetPath);
+                string[] NotThere(string[] files) => files.Where(f => !System.IO.File.Exists(System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, f)))).ToArray();
+                string[] missing = NotThere(RuntimeFiles.Append(AmdRayFile).ToArray()), nvidia = NotThere(NvidiaFiles.Concat(NvidiaRayFiles).ToArray());
+                yield return new Row(missing.Length == 0, "FSR files present", "Missing: " + string.Join(", ", missing) + ". Reinstall the package.");
+                yield return new Row(nvidia.Length == 0, "NVIDIA files present", "FSR works without them. DLSS, DLSS Frame Generation, Ray Reconstruction, Reflex and DLSS 5 need them. " +
+                    "README.md explains how to put them back. Missing: " + string.Join(", ", nvidia), warningOnly: true);
+            }
+            yield return new Row(PlayerSettings.colorSpace == ColorSpace.Linear, "Linear color space (recommended)",
+                "Gamma color space works, but Linear is recommended for HDR input to the upscalers.", warningOnly: true);
+            if (!UsesUrp)
+                yield break;
+
+            UniversalRenderPipelineAsset[] scaled = Enumerable.Range(0, QualitySettings.count).Select(QualitySettings.GetRenderPipelineAssetAt)
+                .Append(GraphicsSettings.defaultRenderPipeline).OfType<UniversalRenderPipelineAsset>().Where(a => a.renderScale > 1f).Distinct().ToArray();
+            yield return new Row(scaled.Length == 0, "Render Scale is not above 1",
+                "FrameBoost stays off with a Render Scale above 1. URP assets: " + string.Join(", ", scaled.Select(a => a.name)), "Set it to 1", () =>
+                {
+                    Undo.RecordObjects(scaled, "Set Render Scale to 1");
+                    foreach (UniversalRenderPipelineAsset a in scaled)
+                    {
+                        a.renderScale = 1f;
+                        EditorUtility.SetDirty(a);
+                    }
+                });
+            string[] modules = new[] { "com.unity.modules.nvidia", "com.unity.modules.amd" }.Where(UnityEditor.PackageManager.PackageInfo.IsPackageRegistered).ToArray();
+            yield return new Row(modules.Length == 0, "Unity's own NVIDIA and AMD modules are not installed",
+                "They bring DLSS and FSR files with the same names as FrameBoost's. If your game doesn't use them, remove them in the Package Manager: " +
+                string.Join(", ", modules), warningOnly: true);
+        }
+
+        internal static IEnumerable<Row> SceneRows()
+        {
+            Camera main = Camera.main;
+            yield return new Row(main != null && main.GetComponent<FrameBoostCamera>() != null, "Main camera has FrameBoost Camera",
+                "Add the FrameBoostCamera component to the camera that renders the 3D scene." + (main == null ? " No camera in the open scene has the tag MainCamera." : ""),
+                "Add", main != null ? () => AddToCamera(main) : (System.Action)null);
+            if (main != null)
+            {
+                main.TryGetComponent(out UniversalAdditionalCameraData data); // GetUniversalAdditionalCameraData would add it
+                yield return new Row(data != null && data.renderPostProcessing, "Post Processing is on (main camera)",
+                    "Without it URP skips every upscaler. Only Frame Generation works then.", "Switch on", () =>
+                    {
+                        data = main.GetUniversalAdditionalCameraData();
+                        Undo.RecordObject(data, "Switch on Post Processing");
+                        data.renderPostProcessing = true;
+                        EditorUtility.SetDirty(data);
+                    });
+                yield return new Row(!main.allowDynamicResolution, "Allow Dynamic Resolution is off (main camera)",
+                    "FrameBoost stays off with it, because it sets the resolution itself.", "Switch off", () =>
+                    {
+                        Undo.RecordObject(main, "Switch off Allow Dynamic Resolution");
+                        main.allowDynamicResolution = false;
+                        EditorUtility.SetDirty(main);
+                    });
+                bool overlay = data != null && data.renderType == CameraRenderType.Overlay;
+                yield return new Row(!overlay && (data == null || data.cameraStack == null || data.cameraStack.Count == 0), "No overlay cameras (main camera)", overlay
+                    ? "The main camera is an Overlay camera. FrameBoost needs a Base camera."
+                    : "FrameBoost stays off when the camera has other cameras in its Stack. URP doesn't upscale camera stacks, not with Unity's own upscalers either. " +
+                      "Draw the content of the overlay cameras with the main camera, or as UI.");
+            }
+            yield return new Row(Object.FindAnyObjectByType<FrameBoostMenu>() != null, "In-game menu in the scene",
+                "Optional: adds the IMGUI settings menu (toggle with Shift+F10).", "Add", AddMenuToScene, warningOnly: true);
+        }
+
+        static void Draw(Row row)
+        {
+            bool fix = false;
             EditorGUILayout.BeginHorizontal();
             Color prev = GUI.contentColor;
-            GUI.contentColor = ok ? new Color(0.35f, 0.85f, 0.45f) : warningOnly ? new Color(1f, 0.75f, 0.2f) : new Color(1f, 0.35f, 0.35f);
-            GUILayout.Label(ok ? "\u2714" : warningOnly ? "!" : "\u2716", EditorStyles.boldLabel, GUILayout.Width(18));
+            GUI.contentColor = row.ok ? new Color(0.35f, 0.85f, 0.45f) : row.warningOnly ? new Color(1f, 0.75f, 0.2f) : new Color(1f, 0.35f, 0.35f);
+            GUILayout.Label(row.ok ? "\u2714" : row.warningOnly ? "!" : "\u2716", EditorStyles.boldLabel, GUILayout.Width(18));
             GUI.contentColor = prev;
-            EditorGUILayout.LabelField(label);
-            if (!ok && fix != null && GUILayout.Button(fixLabel, GUILayout.Width(150)))
-                fix();
+            EditorGUILayout.LabelField(row.label);
+            if (!row.ok && row.fix != null)
+                fix = GUILayout.Button(row.fixLabel, GUILayout.Width(150));
             EditorGUILayout.EndHorizontal();
-            if (!ok)
-                EditorGUILayout.LabelField(help, EditorStyles.wordWrappedMiniLabel);
-        }
-
-        // By name, because Post Processing v2 may not be installed.
-        static bool HasPostProcessLayer(Camera cam) =>
-            cam.GetComponents<MonoBehaviour>().Any(b => b != null && b.GetType().FullName == "UnityEngine.Rendering.PostProcessing.PostProcessLayer");
-
-        static bool StackHasFrameBoostEffect()
-        {
-#if UNITY_6000_4_OR_NEWER // FindObjectsSortMode is deprecated since 6000.4
-            foreach (MonoBehaviour v in Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include))
-#else
-            foreach (MonoBehaviour v in Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-#endif
-            {
-                if (v == null || v.GetType().FullName != "UnityEngine.Rendering.PostProcessing.PostProcessVolume")
-                    continue;
-                object profile = v.GetType().GetField("sharedProfile")?.GetValue(v);
-                if (profile == null || !(profile.GetType().GetField("settings")?.GetValue(profile) is System.Collections.IEnumerable settings))
-                    continue;
-                foreach (object s in settings)
-                    if (s != null && s.GetType().FullName == "FrameBoost.PostProcessing.FrameBoostEffect")
-                        return true;
-            }
-            return false;
-        }
-
-        static bool HasPostProcessTaa(Camera cam)
-        {
-            foreach (MonoBehaviour b in cam.GetComponents<MonoBehaviour>())
-            {
-                if (b == null || b.GetType().FullName != "UnityEngine.Rendering.PostProcessing.PostProcessLayer")
-                    continue;
-                var field = b.GetType().GetField("antialiasingMode");
-                return field != null && field.GetValue(b)?.ToString() == "TemporalAntialiasing";
-            }
-            return false;
+            if (!row.ok)
+                EditorGUILayout.LabelField(row.help, EditorStyles.wordWrappedMiniLabel);
+            if (!fix)
+                return;
+            row.fix();
+            GUIUtility.ExitGUI(); // the rows have changed
         }
     }
 }

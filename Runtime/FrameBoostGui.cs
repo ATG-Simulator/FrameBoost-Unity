@@ -1,11 +1,7 @@
-// Skin and widgets for the in-game menu and the Post Processing panel. Everything is drawn from code, there are no image files.
-//
 // IMGUI calls OnGUI several times per frame (layout, input, repaint) and wants the same controls each time. So a widget always
 // makes the same GUILayout calls, draws only on Repaint, and returns the new value without applying it.
 using System.Collections.Generic;
 using UnityEngine;
-
-[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("FrameBoost.PostProcessing")]
 
 namespace FrameBoost
 {
@@ -37,10 +33,8 @@ namespace FrameBoost
         readonly List<Object> _owned = new List<Object>();
         readonly Dictionary<int, float> _anim = new Dictionary<int, float>();
 
-        /// <summary>Size at 1080p to screen pixels.</summary>
         public int Px(float v) => Mathf.Max(1, Mathf.RoundToInt(v * Scale));
 
-        /// <summary>Only works inside OnGUI. Does nothing when the skin already has this scale.</summary>
         public void Build(float scale)
         {
             if (Skin != null && Mathf.Approximately(scale, Scale))
@@ -156,7 +150,6 @@ namespace FrameBoost
         }
 
 
-        /// <summary>A rounded rectangle that can be stretched with <see cref="Border"/>.</summary>
         public Texture2D Rounded(Color fill, float radius, Color border = default, float borderWidth = 0f)
         {
             int r = Px(radius);
@@ -190,7 +183,7 @@ namespace FrameBoost
                 }
             }
             tex.SetPixels32(px);
-            tex.Apply(false, true); // the CPU copy is not needed any more
+            tex.Apply(false, true);
             _rounded[key] = tex;
             _owned.Add(tex);
             return tex;
@@ -202,7 +195,6 @@ namespace FrameBoost
             return ((uint)v.r << 24) | ((uint)v.g << 16) | ((uint)v.b << 8) | v.a;
         }
 
-        /// <summary>Draws a filled rounded rectangle, on Repaint only.</summary>
         public void Fill(Rect rect, Color color, float radius)
         {
             if (Event.current.type != EventType.Repaint || color.a <= 0f || rect.width <= 0f || rect.height <= 0f)
@@ -239,7 +231,6 @@ namespace FrameBoost
             GUILayout.Label(title.ToUpperInvariant(), SectionTitle);
         }
 
-        /// <summary>Label on the left, switch on the right. Returns the new value.</summary>
         public bool Switch(string label, bool value, bool enabled = true, string hint = null, Color? accent = null)
         {
             bool prevEnabled = GUI.enabled;
@@ -267,7 +258,6 @@ namespace FrameBoost
             return value;
         }
 
-        /// <summary>A row of buttons with one selected. A null mask means all are enabled.</summary>
         public int Segmented(int selected, string[] options, bool[] enabledMask = null, Color? accent = null, float height = 30f)
         {
             Rect r = GUILayoutUtility.GetRect(0, Px(height), GUILayout.ExpandWidth(true), GUILayout.Height(Px(height)));
@@ -364,7 +354,6 @@ namespace FrameBoost
             BadgeText.normal.textColor = prev;
         }
 
-        /// <summary>An empty value is shown as a dash.</summary>
         public void InfoRow(string key, string value, Color? valueColor = null)
         {
             GUILayout.BeginHorizontal();
@@ -376,7 +365,6 @@ namespace FrameBoost
             GUILayout.EndHorizontal();
         }
 
-        /// <summary>Wrapped text, may contain tags like &lt;b&gt;.</summary>
         public void NoteText(string text, Color? color = null)
         {
             Color prev = Note.normal.textColor;
@@ -398,10 +386,6 @@ namespace FrameBoost
             return GUI.Button(r, GUIContent.none, GUIStyle.none);
         }
 
-        /// <summary>
-        /// Checkbox, name, short summary and an arrow. The checkbox and the rest of the row are clicked separately.
-        /// canToggle = false locks only the checkbox.
-        /// </summary>
         public void EffectRow(string name, string summary, bool on, bool canToggle, bool expanded, Color accent,
             out bool toggled, out bool expandToggled)
         {
@@ -429,7 +413,6 @@ namespace FrameBoost
             expandToggled = GUI.Button(rest, GUIContent.none, GUIStyle.none);
         }
 
-        /// <summary>0xRRGGBB</summary>
         public static Color Hex(int rgb, float alpha = 1f) =>
             new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, alpha);
     }

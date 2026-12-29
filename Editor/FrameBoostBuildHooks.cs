@@ -1,5 +1,3 @@
-// Runs with every Windows x64 build: warns about wrong project settings before it, and writes FrameBoost.boot.cfg afterwards.
-//
 // The plugin reads FrameBoost.boot.cfg when the game starts (LoadStartupConfig in fb_util.cpp). A player's own choice in
 // %LOCALAPPDATA%\FrameBoost\<exe>.cfg wins over it.
 using System.IO;
@@ -17,11 +15,13 @@ namespace FrameBoost.Editor
         public const string PluginFileName = "GfxPluginFrameBoost.dll";
         public int callbackOrder => 0;
 
-        /// <summary>Only warns, never stops the build.</summary>
         public void OnPreprocessBuild(BuildReport report)
         {
             if (report.summary.platform != BuildTarget.StandaloneWindows64)
                 return;
+            foreach (PluginImporter p in PluginImporter.GetImporters(BuildTarget.StandaloneWindows64))
+                if (FrameBoostSetup.NvidiaRayFiles.Append(FrameBoostSetup.AmdRayFile).Contains(Path.GetFileName(p.assetPath)))
+                    p.SetIncludeInBuildDelegate(_ => FrameBoostRayTracingSetup.IsOn);
             if (!FrameBoostSetup.IsD3D12First())
                 Debug.LogWarning("[FrameBoost] Direct3D12 is not the first Graphics API for Windows. DLSS, FSR and frame generation " +
                                  "only work on Direct3D 12 (Tools > FrameBoost > Setup can fix this).");
@@ -47,6 +47,13 @@ namespace FrameBoost.Editor
                                  "(Standalone Windows x86_64); FrameBoost.boot.cfg was not written.");
                 return;
             }
+
+            // Unity can reuse the list of preloaded plugins from an older build. It is in this file, except in compressed builds.
+            string managers = Path.Combine(Path.GetDirectoryName(outputPath) ?? "", exeName + "_Data", "globalgamemanagers");
+            if (File.Exists(managers) && !Encoding.ASCII.GetString(File.ReadAllBytes(managers)).Contains(Path.GetFileNameWithoutExtension(PluginFileName)) &&
+                FrameBoostSetup.FindPluginImporter() is { isPreloaded: true })
+                Debug.LogWarning($"[FrameBoost] Unity used an old build result in which {PluginFileName} does not load on startup. DLSS and Frame Generation " +
+                                 "will not work in this build. Build again with Clean Build (the arrow next to the Build button).");
 
             FrameBoostBuildSettings s = FrameBoostBuildSettings.Instance;
             var cfg = new StringBuilder();
@@ -78,16 +85,17 @@ namespace FrameBoost.Editor
             AddDlss5ForAmd(pluginDir, s.dlss5ForAmd);
 
             string[] NotBuilt(string[] files) => files.Where(f => !File.Exists(Path.Combine(pluginDir, f))).ToArray();
-            string[] missing = NotBuilt(FrameBoostSetup.RuntimeFiles), nvidia = NotBuilt(FrameBoostSetup.NvidiaFiles);
+            string[] missing = NotBuilt(FrameBoostSetup.RuntimeFiles), nvidia = NotBuilt(FrameBoostSetup.NvidiaFiles), rays = NotBuilt(FrameBoostSetup.NvidiaRayFiles);
             if (missing.Length > 0)
                 Debug.LogWarning("[FrameBoost] Files missing from the build: " + string.Join(", ", missing) + ". Reinstall the package.");
             if (nvidia.Length == FrameBoostSetup.NvidiaFiles.Length)
                 Debug.Log("[FrameBoost] This build has FSR only: NVIDIA's files were removed from the package (see README.md).");
             else if (nvidia.Length > 0)
                 Debug.LogWarning("[FrameBoost] NVIDIA files missing from the build: " + string.Join(", ", nvidia) + ". README.md explains how to put them back.");
+            else if (rays.Length > 0 && FrameBoostRayTracingSetup.IsOn)
+                Debug.LogWarning("[FrameBoost] No DLSS Ray Reconstruction in this build, files missing: " + string.Join(", ", rays) + ". README.md explains how to put them back.");
         }
 
-        // Never stops the build. Without these files DLSS 5 just stays NVIDIA only.
         static void AddDlss5ForAmd(string pluginDir, bool wanted)
         {
             string why;
@@ -99,7 +107,7 @@ namespace FrameBoost.Editor
                     return;
                 why = FrameBoostDlss5Amd.AddToBuild(dlss5File, pluginDir);
             }
-            catch (System.Exception e) // file in use, disk full, converter blocked by a virus scanner
+            catch (System.Exception e)
             {
                 why = e.Message;
             }

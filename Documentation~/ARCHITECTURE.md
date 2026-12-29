@@ -10,29 +10,29 @@ How FrameBoost is built and what happens in a frame. Orientation, jitter and mot
 | File | What it does |
 |---|---|
 | `FrameBoost.cs` | `FrameBoostRuntime`: settings, what is available, and the hooks into Unity's PlayerLoop |
-| `FrameBoostCamera.cs` | the work on the camera: smaller viewport, jitter, texture copies, render events |
+| `FrameBoostCamera.cs` | the work on the camera: chooses our upscaler in URP, texture copies, render events |
+| `FrameBoostUpscaler.cs` | makes FrameBoost known to URP as an upscaler: render size, jitter, mip bias |
 | `FrameBoostNative.cs` | the functions and structs of the native plugin |
 | `FrameBoostMenu.cs`, `FrameBoostGui.cs` | the in-game menu (Shift+F10) and its IMGUI look |
+| `RayTracing/FrameBoostRayTracing.cs` | ray tracing and path tracing: the passes, the denoiser, the way into URP's shaders (section 10) |
+| `RayTracing/FrameBoostRayScene.cs` | the scene as the rays see it: meshes, characters, materials, lights |
+| `RayTracing/FrameBoostRayMaterial.cs` | the twin of a material, and pictures of shaders that are not URP's own |
+| `RayTracing/FrameBoostRayTerrain.cs` | terrain, painted trees and grass for the rays |
+| `RayTracing/FrameBoostRayEffects.cs` | particles, trails and lines for the rays |
+| `RayTracing/FrameBoostRayTracingFeature.cs` | a renderer feature that only keeps shader variants in builds |
 | `FrameBoostPresets.cs` | named settings, stored in PlayerPrefs under `FrameBoost.Presets` |
-| `Resources/FrameBoost/FrameBoostBlit.shader` | copies Unity's textures into the ones the plugin reads (7 passes) |
+| `Resources/FrameBoost/FrameBoostBlit.shader` | copies between URP's textures and the plugin's, prepares the picture for DLSS 5, sharpens after DLSS |
+| `Resources/FrameBoost/RayTracing` | the ray shaders, the denoiser, and the shader that puts the path traced picture together |
 
 **C#, `Editor`** (assembly `FrameBoost.Editor`)
 
 | File | What it does |
 |---|---|
-| `FrameBoostSetup.cs` | the Setup window |
-| `FrameBoostBuildHooks.cs` | checks before a build, writes `FrameBoost.boot.cfg` after it |
+| `FrameBoostSetup.cs` | the Setup window. It explains the `BiRP` branch when the project uses the Built-in Render Pipeline |
+| `FrameBoostBuildHooks.cs` | checks before a build, writes `FrameBoost.boot.cfg` after it, and warns when Unity's start list in the build lacks the plugin |
 | `FrameBoostBuildSettings.cs` | `ProjectSettings/FrameBoostBuildSettings.json` |
+| `FrameBoostRayTracingBuild.cs` | keeps the shader variants for ray tracing (section 10) and switches the renderer feature on and off |
 | `FrameBoostDlss5Amd.cs` | puts DLSS 5 for AMD cards into the build (section 9) |
-
-**C#, `PostProcessing`** (only compiled when `com.unity.postprocessing` is installed)
-
-| File | What it does |
-|---|---|
-| `FrameBoostEffect.cs` | the volume effect. It is only the on/off switch and draws nothing |
-| `FrameBoostVolumes.cs` | adds or enables `FrameBoostCamera` on a camera while a volume with the effect reaches it, and disables it again |
-| `FrameBoostPostProcessPanel.cs` | the panel (Shift+F11). It edits runtime copies of the profiles. Its FrameBoost row changes the same settings as the menu |
-| `FrameBoostEffectEditor.cs` | the effect's inspector and the menu items |
 
 **Native, `src~/src`** (`GfxPluginFrameBoost.dll`, C++17, built with `src~/build.bat`)
 
@@ -40,8 +40,8 @@ How FrameBoost is built and what happens in a frame. Orientation, jitter and mot
 |---|---|
 | `fb_plugin.cpp` | Unity's entry points, the exported C functions, render events and command lists |
 | `fb_dxgi.cpp` | hooks into the DXGI factory, creates the swap chain and wraps it |
-| `fb_sl.cpp` | NVIDIA Streamline 2.14.1: DLSS, DLAA, DLSS Frame Generation, Reflex. Also Streamline's own DLSS 5 slot, which the test card does not support |
-| `fb_ffx.cpp` | AMD's FFX API (SDK 2.3.0): FSR and FSR Frame Generation |
+| `fb_sl.cpp` | NVIDIA Streamline 2.14.1: DLSS, DLAA, DLSS Ray Reconstruction, DLSS Frame Generation, Reflex. Also Streamline's own DLSS 5 slot, which an RTX 4090 does not support |
+| `fb_ffx.cpp` | AMD's FFX API (SDK 2.3.0): FSR, FSR Frame Generation, FSR Ray Regeneration |
 | `fb_nr.cpp` | DLSS 5: loads `nvngx.dll` or, on AMD cards, `FrameBoostNrAmd.dll` |
 | `fb_util.cpp` | log, paths, config files, signature check |
 | `fb.h` | shared declarations and the structs that C# mirrors |
@@ -56,7 +56,7 @@ How FrameBoost is built and what happens in a frame. Orientation, jitter and mot
 - `FrameBoostNrAmd.dll` (`src~/amd/fb_nr_amd.cpp` and `src~/third_party/dlssnr-amd`, built with `src~/amd/build.sh`) runs the network in
   Vulkan on an AMD card (section 9).
 
-The files from AMD and NVIDIA are in `Runtime/Plugins/x86_64`. NVIDIA's eight files may be deleted, FSR works without them. Only
+The files from AMD and NVIDIA are in `Runtime/Plugins/x86_64`. NVIDIA's ten files may be deleted, FSR works without them. Only
 `nvngx_dlssnr.dll` is not included. Unity puts all native plugins of a Windows x64 build into `<Game>_Data/Plugins/x86_64`, so in the game
 they are all next to our plugin, wherever they were in the project.
 
@@ -78,7 +78,7 @@ they are all next to our plugin, wherever they were in the project.
 
    A swap chain that Streamline did not create is still passed through `slUpgradeInterface`, because Streamline has to see every Present. Unity
    gets the result inside a `SwapChainWrapper` (section 5).
-4. `FrameBoostRuntime.Initialize` runs before the first scene. It loads the settings, checks `FB_GetApiVersion()` (4), and adds four entries
+4. `FrameBoostRuntime.Initialize` runs before the first scene. It loads the settings, checks `FB_GetApiVersion()` (9), and adds three entries
    to the PlayerLoop (section 3).
 
 The swap chain is created once, so the kind of Frame Generation can't change while the game runs. The menu saves the new choice for the next
@@ -90,22 +90,25 @@ start.
 |---|---|
 | start of `Initialization` | `FB_BeginFrame`: Streamline frame token, Reflex sleep, simulation start marker. C# also fetches new log lines and the current state |
 | start of `PostLateUpdate` | simulation end marker, then the `BeginRender` event |
-| before `FinishFrameRendering` | the Post Processing stack switches `FrameBoostCamera` on or off. Then `FrameBoostCamera` prepares its camera: textures, mip bias, smaller `camera.rect`, jitter |
-| `Camera.onPreCull` | the unjittered projection is set again (see below) |
+| `RenderPipelineManager.beginCameraRendering` | `FrameBoostCamera` checks whether URP can upscale this camera, chooses our upscaler with `UniversalRenderPipeline.SetUpscaler`, asks for the render size and switches MSAA off |
+| URP prepares the camera | it asks `FrameBoostUpscaler` for the render size, the jitter and the mip bias |
 | the camera renders | Unity's own work, at the lower resolution |
-| `OnRenderImage` | depth, motion vectors and colour are copied, `Upscale` event, result to the back buffer. With Frame Generation also the hudless copy and the `FrameGeneration` event |
+| URP's upscaler step, before Motion Blur, Bloom and tone mapping | `FrameBoostCamera.Record`: depth, motion vectors and colour are copied, `Upscale` event, with DLSS 5 its picture and the `Dlss5` event, then the result goes back to URP |
+| URP's `AfterRendering`, before the UI | only with Frame Generation: the back buffer is copied (hudless) and the `FrameGeneration` event is sent. For DLSS Frame Generation the UI is also drawn a second time onto an empty texture |
+| `RenderPipelineManager.endCameraRendering` | URP's own upscaler and MSAA are put back, so other cameras are not affected |
+| before `PresentAfterDraw`, only with DLSS Frame Generation | the opacity of the UI is calculated (`CONVENTIONS.md`, section 6) and the `UiAlpha` event is sent |
 | before `PresentAfterDraw` | `FrameGenerationOff` if it was on and no camera used it in this frame, then `EndRender` |
 | Present | `SwapChainWrapper`: DLSS Frame Generation options, present markers, and every 30th time a look at DLSS Frame Generation's state |
 
 Why some of this is done the way it is:
 
-- The camera is prepared before any `OnPreCull`, so a `PostProcessLayer` uses the render size for its effects, whatever the order of the
-  components. Cameras that are rendered by hand do the same in their own `OnPreCull`.
-- Post Processing v2 without TAA overwrites `nonJitteredProjectionMatrix` with the jittered matrix. The jitter would then be in Unity's motion
-  vectors and the picture would shake. `FrameBoostCamera.RepinNonJittered` puts the right one back.
-- A command list from a plugin runs before the commands that Unity has recorded but not submitted yet. Unity doesn't document this, we measured
-  it on D3D12. That is why `GL.Flush()` comes before the `Upscale` event, and again between the hudless copy and the `FrameGeneration` event.
-  Without the second one the hudless texture is still in `RENDER_TARGET` when Frame Generation expects `COMMON`.
+- `SetUpscaler` is global in URP. That is why it is set for our camera only and put back. If someone chooses FrameBoost in the URP asset, cameras without
+  `FrameBoostCamera` render at full size without jitter.
+- URP skips its upscaler step without a message in some cases, for example with Post Processing off or with a camera stack. It would still render at the
+  lower size then. `FrameBoostCamera.CanRun` checks for these cases first and stays off.
+- A command list from a plugin can run before the commands that Unity has recorded but not submitted yet. The events are therefore configured with
+  `kUnityD3D12EventConfigFlag_FlushCommandBuffers` and `SyncWorkerThreads` (`fb_plugin.cpp`). Without the two flags the upscaler reads the picture of the
+  frame before, or an empty one.
 - Before a Present, the wrapper calls `GetCurrentBackBufferIndex` if Unity did not. DLSS Frame Generation needs it every frame, and Unity
   6000.0.81f1 calls it about once per swap chain.
 - The present markers use the oldest frame that `EndRender` has queued (`TakePresentFrame`), not the newest one. With Graphics Jobs the render
@@ -120,18 +123,20 @@ They are sent with `IssuePluginEventAndData`.
 |---|---|---|---|
 | `0x46420001` | BeginRender | frame index | render start marker |
 | `0x46420002` | EndRender | frame index | render end marker, queues the frame for Present |
-| `0x46420003` | Upscale | `Frame*` | DLSS or FSR. Then DLSS 5 on the output if it is on: after DLSS first through Streamline's slot, and if that does not run, through `nvngx.dll`. After FSR always through `nvngx.dll` |
+| `0x46420003` | Upscale | `Frame*` | DLSS or FSR |
 | `0x46420004` | FrameGeneration | `Frame*` | gives depth, motion vectors and the hudless picture to DLSS or FSR Frame Generation |
 | `0x46420005` | FrameGenerationOff | none | switches it off |
-| `0x46420006` | Dlss5Amd | `Frame*` | DLSS 5 on AMD cards, right after Upscale (section 9) |
+| `0x46420006` | Dlss5 | `Frame*` | DLSS 5, after Upscale. C# prepares its picture in between (`CONVENTIONS.md`, section 6). After DLSS first through Streamline's slot, and if that does not run, through `nvngx.dll`. After FSR always through `nvngx.dll`. AMD cards: section 9 |
+| `0x46420007` | Denoise | `Denoise*` | FSR Ray Regeneration (section 10) |
+| `0x46420008` | UiAlpha | `Frame*` | gives the opacity of the UI to DLSS Frame Generation |
 
-The events with GPU work record a command list of our own (8 lists in turn) and submit it with `IUnityGraphicsD3D12v7::ExecuteCommandList`.
+The events with GPU work record a command list of our own (16 lists in turn) and submit it with `IUnityGraphicsD3D12v7::ExecuteCommandList`.
 Every texture is declared as `COMMON` before and after, and Unity adds the barriers around it, like in its NativeRenderingPlugin sample. Before
 a list is used again, the plugin waits for Unity's frame fence, for at most 2 seconds. After that it skips the work.
 
 AMD's FFX API does not wait for the GPU when a context is destroyed. When the size or HDR changes, `fb_ffx.cpp` therefore keeps the old context
-until Unity's fence says that the last frame with it is done (`ReplacedContexts`). Without this the game crashed on an AMD card. NVIDIA's driver
-did not mind.
+until Unity's fence says that the last frame with it is done (`ReplacedContexts`). Without this the game can crash on an AMD card, even if it runs
+fine on NVIDIA.
 
 With the D3D12 debug layer on, Unity 6000.7.1f1 reports "command allocator is being reset before previous executions have completed" (id 552) as
 soon as a plugin uses `ExecuteCommandList`. The calls come from UnityPlayer.dll and the allocators are Unity's own. We saw no effect of it.
@@ -149,10 +154,11 @@ The structs are in `src~/src/fb.h` and `Runtime/FrameBoostNative.cs`. Change bot
 | C++ / C# | Size | Direction | Content |
 |---|---|---|---|
 | `Settings` / `NativeSettings` | 92 bytes | to the plugin, `FB_SetSettings` | upscaler, quality, sharpness, Frame Generation, Reflex, frame limit, HDR input, auto exposure, DLSS 5 |
-| `Frame` / `NativeFrame` | 408 bytes | to the plugin, with the events | textures (`ID3D12Resource*`), sizes, jitter, motion vector scale, camera, 4 matrices, flags |
-| `Caps` / `NativeCaps` | 948 bytes | from the plugin, `FB_GetCaps` | what is loaded and supported, versions, result codes, swap chain, last error, DLSS 5 state |
+| `Frame` / `NativeFrame` | 592 bytes | to the plugin, with the events | textures (`ID3D12Resource*`, also the exposure), sizes, jitter, motion vector scale, camera, 6 matrices, flags, the surfaces for DLSS Ray Reconstruction, the opacity of the UI |
+| `Denoise` / `NativeDenoise` | 296 bytes | to the plugin, with the event | the rays and surfaces for FSR Ray Regeneration |
+| `Caps` / `NativeCaps` | 1044 bytes | from the plugin, `FB_GetCaps` | what is loaded and supported, versions, result codes, swap chain, last error, DLSS 5 state |
 
-`static_assert` in `fb.h` checks the sizes of `Settings` and `Caps`, the Edit Mode tests check all three on the C# side, and `FB_GetCaps` refuses
+`static_assert` in `fb.h` checks the sizes, the Edit Mode tests check them on the C# side, and `FB_GetCaps` refuses
 a wrong `structSize`.
 
 `Frame.flags`:
@@ -176,10 +182,10 @@ Balanced, Performance, Ultra Performance).
 
 - `Present` and `Present1`: see section 3. Nothing extra for `DXGI_PRESENT_TEST`. On an FSR swap chain it also holds the Frame Generation lock.
 - `ResizeBuffers`, `ResizeBuffers1`, `ResizeTarget` and `SetFullscreenState` switch DLSS Frame Generation off first, as NVIDIA's guide requires
-  (ProgrammingGuideDLSS_G.md, 12.0). The next Present switches it on again.
+  (ProgrammingGuideDLSS_G.md, 12.0). The next Present runs without it, the one after that switches it on again.
 - `GetFrameLatencyWaitableObject` and the two frame latency functions: if the swap chain is Streamline's and Unity did not ask for the waitable
   object, it belongs to Streamline (12.1 in the same guide). The wrapper then answers `nullptr` and `DXGI_ERROR_INVALID_CALL`, like a normal swap
-  chain without that flag. We checked that with a small test under Wine.
+  chain without that flag.
 - the last `Release` destroys FSR's contexts before the swap chain goes away.
 
 ## 6. Files
@@ -201,7 +207,7 @@ go to `%LOCALAPPDATA%\FrameBoost`.
 
 - All of them are loaded with the full path of the plugin folder.
 - `sl.interposer.dll` has to pass NVIDIA's own check from `sl_security.h`. Streamline checks its other DLLs itself.
-- AMD's DLLs need a valid signature from "Advanced Micro Devices". If one of them is there but fails, FSR is off.
+- AMD's DLLs need a valid signature from "Advanced Micro Devices". If one of them is there but fails, FSR is off. The denoiser file may be missing, only builds with ray tracing have it.
 - `nvngx.dll` is loaded at the first DLSS 5 frame, and only if `nvngx_dlssnr.dll` is there.
 - `nvngx_dlssnr.dll` is loaded **without a signature check**. It only starts when the DLL that calls it has `nvngx.dll` in its path. Our bridge has
   that name, and it replaces `GetModuleFileNameW` in the import table of `nvngx_dlssnr.dll`, nowhere else. It also loads `_nvngx.dll` from the
@@ -249,3 +255,64 @@ use the queue itself.
 `dlssNrAmdState`: 0 = off (on AMD cards `dlssNrAmdText` has the reason), 1 = not started or preparing, 2 = this frame was skipped, 3 = running.
 
 Intensity, style, structure, tone and passes work. The preset and global tone do nothing on AMD.
+
+## 10. Ray tracing
+
+Everything runs in C# and in shaders with Unity's own ray tracing functions. The native plugin is only needed for the two AI denoisers. With all effects off,
+`FrameBoostCamera` has no `FrameBoostRayTracing` object, so there is no pass and no texture.
+
+### The scene
+
+URP's shaders have no code for rays. `FrameBoostRayScene` therefore puts every Mesh Renderer and Skinned Mesh Renderer into a
+`RayTracingAccelerationStructure` of its own, with twins of the materials that use `FrameBoostRayHit.shader`. The twins get the values of the originals in every
+frame, at most 64 materials per frame. A job finds the objects that moved, in every frame. In scenes with more than 500 objects, the rest (mesh, materials, on or
+off, level of detail) is checked in turns, every object at least once in 10 frames. The hit shader only returns the surface. All light is calculated in `FrameBoostRays.raytrace`, with URP's formulas.
+
+- Materials with other shaders: `Twin` draws the material once onto a square with the shader's Meta pass, which Unity's lightmapper uses for the same thing. Unlit shaders draw their
+  normal pass. Unity removes all Meta passes from a build before any stripper is asked. It only keeps them for realtime lightmaps or URP's Surface Cache, that is why the
+  README has a step for it.
+- Terrain: the heights become a mesh with up to 1025 x 1025 points and the layers are mixed in the hit shader. Trees are instances of their prefab.
+- Particles, trails and lines: Unity bakes them into meshes in every frame. They throw a shadow when their renderer and their material do.
+- Instance masks: 1 is what the camera sees, 2 throws a shadow, 4 is only seen by the rays after the first one, 8 throws a shadow with both sides (**Cast Shadows: Two Sided**). The shadow rays for 8
+  are a second trace, which only happens when there is such an object.
+- Lights: what the camera sees gets the light of up to 256 lamps. After the first bounce a ray picks 16 of them at random and multiplies them, so the average stays right.
+
+### The passes
+
+Only for the camera with `FrameBoostCamera`:
+
+| Pass | When | What |
+|---|---|---|
+| Rays | after URP's depth prepass, before the G-buffer | updates the scene, finds the surface of every pixel with a ray (`Guides`), traces the effects, removes the noise |
+| Rays Publish | before the lights | gives shadows and ambient occlusion to URP |
+| Rays Restore | before the transparent objects | puts the path traced picture in, and switches URP's inputs off again |
+
+### The way into URP
+
+The four effects use inputs that URP's shaders already have for its own screen space effects:
+
+| Effect | URP's texture | Keyword |
+|---|---|---|
+| Shadows | `_ScreenSpaceShadowmapTexture` | `_MAIN_LIGHT_SHADOWS_SCREEN` |
+| Ambient occlusion | `_ScreenSpaceOcclusionTexture` | `_SCREEN_SPACE_OCCLUSION` |
+| Bounce light | `irradianceTexture` of `UniversalResourceData` | `_SCREEN_SPACE_IRRADIANCE`, set by URP |
+| Reflections | `ssrTexture` of `UniversalResourceData` | `_SCREEN_SPACE_REFLECTION`, set by URP |
+
+The last two properties are internal in URP 17.7.0, so their setters are called by reflection. If another version of URP does not have them, there is an error in the
+Console, and the other effects still work.
+
+Path tracing does not use them. It writes the light of the opaque objects into the camera's picture itself.
+
+### Shader variants
+
+A build of URP leaves these variants out when none of URP's own features needs them. `FrameBoostRayTracingStripper` keeps a variant when URP would keep
+the same one without our keywords. It is only active when a renderer has the feature **FrameBoost Ray Tracing**, which Setup adds.
+
+### Removing the noise
+
+Shadows, diffuse light and reflections are cleaned separately and without the colour of the surface, so textures stay sharp.
+
+- Our denoiser (`FrameBoostDenoise.compute`) adds up old frames where they show the same surface, and then blurs in several steps that stop at edges.
+- With DLSS, `FrameBoostBlit.shader` hands the surfaces to Streamline's `sl.dlss_d`, which does the work of DLSS and of the denoiser in one step.
+- FSR Ray Regeneration gets the `Denoise` event. Our textures have their first row at the bottom of the picture, so the projection matrix is turned around for
+  AMD. If the call fails, the frame keeps the raw rays, and from the next one on our denoiser takes over. It is not tested on a card that can run it.

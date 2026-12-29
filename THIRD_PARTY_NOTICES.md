@@ -7,6 +7,7 @@ FrameBoost's own licence (see `LICENSE-EXCEPTIONS.md`) does not cover the files 
 - `Runtime/Plugins/x86_64/amd_fidelityfx_loader_dx12.dll`
 - `Runtime/Plugins/x86_64/amd_fidelityfx_upscaler_dx12.dll`
 - `Runtime/Plugins/x86_64/amd_fidelityfx_framegeneration_dx12.dll`
+- `Runtime/Plugins/x86_64/amd_fidelityfx_denoiser_dx12.dll`
 - header files in `src~/third_party/ffx`
 
 Copyright (C) Advanced Micro Devices, Inc. The DLL files are AMD's originals and were not changed. Source:
@@ -18,7 +19,7 @@ name in its MIT section. Full text: `ThirdParty/AMD/FidelityFX-SDK-LICENSE.md`. 
 
 ## 2. NVIDIA Streamline 2.14.1
 
-- `sl.interposer.dll`, `sl.common.dll`, `sl.dlss.dll`, `sl.dlss_g.dll`, `sl.reflex.dll`, `sl.pcl.dll` in `Runtime/Plugins/x86_64`
+- `sl.interposer.dll`, `sl.common.dll`, `sl.dlss.dll`, `sl.dlss_g.dll`, `sl.dlss_d.dll`, `sl.reflex.dll`, `sl.pcl.dll` in `Runtime/Plugins/x86_64`
 - header files in `src~/third_party/streamline`; parts of them are compiled into `GfxPluginFrameBoost.dll`
 
 The DLL files are NVIDIA's originals and were not changed. Source: `streamline-sdk-v2.14.1.zip`, folder `bin/x64`, from
@@ -46,9 +47,9 @@ The DLL files are NVIDIA's originals and were not changed. Source: `streamline-s
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 
-## 3. NVIDIA DLSS, DLSS Frame Generation and Reflex
+## 3. NVIDIA DLSS, DLSS Frame Generation, DLSS Ray Reconstruction and Reflex
 
-- `nvngx_dlss.dll` and `nvngx_dlssg.dll` in `Runtime/Plugins/x86_64`
+- `nvngx_dlss.dll`, `nvngx_dlssg.dll` and `nvngx_dlssd.dll` in `Runtime/Plugins/x86_64`
 
 Copyright (C) NVIDIA Corporation. The files are NVIDIA's originals from the same zip and were not changed. **They are not
 open source.** They are licensed under the NVIDIA RTX SDKs License (`ThirdParty/NVIDIA/nvngx_dlss.license.txt`). NVIDIA's Reflex licence

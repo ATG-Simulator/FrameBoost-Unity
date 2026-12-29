@@ -1,4 +1,3 @@
-// Named copies of the settings, for the menu's preset bar, the hotkeys and game code. Stored in PlayerPrefs.
 // The frame generation provider is not part of a preset because it needs a restart.
 using System;
 using System.Collections.Generic;
@@ -16,7 +15,7 @@ namespace FrameBoost
         class Entry
         {
             public string name;
-            public string json; // FrameBoostSettings
+            public string json;
         }
 
         [Serializable]
@@ -40,7 +39,6 @@ namespace FrameBoost
             get { EnsureLoaded(); return string.IsNullOrEmpty(s_store.active) ? null : s_store.active; }
         }
 
-        /// <summary>The settings were changed after the active preset was loaded or saved.</summary>
         public static bool IsModified
         {
             get
@@ -50,7 +48,6 @@ namespace FrameBoost
             }
         }
 
-        /// <summary>Saves the current settings under this name, replacing a preset with the same name.</summary>
         public static void Save(string name)
         {
             name = name?.Trim();
@@ -68,7 +65,6 @@ namespace FrameBoost
             Persist();
         }
 
-        /// <summary>Returns false when there is no preset with this name.</summary>
         public static bool Load(string name)
         {
             Entry e = Find(name);
@@ -96,7 +92,6 @@ namespace FrameBoost
             return Load(s_names[i]);
         }
 
-        /// <summary>Deletes a preset. The current settings stay as they are.</summary>
         public static bool Delete(string name)
         {
             Entry e = Find(name);

@@ -1,167 +1,195 @@
-// Copies between Unity's textures and the plugin's.
-//
 // On Direct3D, Unity's render textures are upside down compared to the back buffer (Unity manual, "Platform-specific rendering
 // differences"). Frame generation works on the back buffer, so everything the plugin gets is stored top-down as well.
+// SV_Position counts the rows of the texture itself, so Flipped() is right in both directions.
 //
-// The camera draws into the bottom-left _FB_RenderSize pixels of its target. uv * _FB_RenderSize * texelSize finds that part,
-// whatever the size of the source texture is.
-//
-//   0-2  camera target -> _color, _depth, _motion
-//   3    _output -> screen, or camera target -> _hudless without upscaling (Gamma projects)
-//   4    camera target -> _hudless without upscaling (Linear projects)
-//   5    _output -> _hudless (Linear projects)
-//   6    _output -> _hudless (Gamma projects)
+//   0  depth, motion and camera colour -> _depth, _motion, _color (no _color when only Frame Generation runs)
+//   1  _color -> _output, scaled
+//   2  _output -> _dlss5, only with DLSS 5
+//   3  _output or _dlss5 -> camera colour, sharpened after DLSS
+//   4  what the rays know about the surfaces -> _guides, only for DLSS Ray Reconstruction
+//   5  the UI, the finished picture and the picture without UI -> _uiAlpha, only for DLSS Frame Generation
 //
 // Loaded by name with Resources.Load, so don't move this file.
 Shader "Hidden/FrameBoost/Blit"
 {
-    Properties
+    HLSLINCLUDE
+    #pragma target 4.5
+    #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+    #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+    #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/GlobalSamplers.hlsl"
+
+    TEXTURE2D(_FB_Color);
+    TEXTURE2D_FLOAT(_FB_Depth);
+    TEXTURE2D(_FB_Motion);
+    TEXTURE2D(_FB_Dlss5);
+    float4 _FB_Size; // xy: size of the target in pixels, z: the exposure for DLSS 5 when highlights are squeezed for it, otherwise 0, w: 1 = sRGB for DLSS 5
+    float4 _FB_Sharpen; // x: strength, 0 = off, y: exposure
+
+    float4 Vert(uint id : SV_VertexID) : SV_POSITION
     {
-        _MainTex ("Source", 2D) = "white" {}
+        return GetFullScreenTriangleVertexPosition(id);
     }
 
-    CGINCLUDE
-    #include "UnityCG.cginc"
-
-    sampler2D _MainTex;
-    float4 _MainTex_TexelSize;
-    UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
-    float4 _CameraDepthTexture_TexelSize;
-    sampler2D_half _CameraMotionVectorsTexture;
-    float4 _CameraMotionVectorsTexture_TexelSize;
-    float4 _FB_RenderSize; // xy: render size in pixels, z: 1 = highlights are squeezed for DLSS 5
-
-    float2 ViewportUVTopDown(float2 uv, float4 texelSize)
+    int2 Flipped(float4 position)
     {
-        return float2(uv.x, 1.0 - uv.y) * _FB_RenderSize.xy * texelSize.xy;
+        return int2(position.x, _FB_Size.y - position.y);
     }
 
-    float2 FlipV(float2 uv)
+    // DLSS 5 wants sRGB values like in a finished picture. With linear ones it makes dark areas brighter and grass bluish. It also can't
+    // take values above 1. So everything up to 0.8 stays as it is, and brighter values are pressed into 0.8 to 1. We scale by the
+    // largest channel, so the hue stays. weight: 0 up to 0.8, near 1 for lamps. Returns the factor.
+    float Squeeze(float3 c, out float weight)
     {
-        return float2(uv.x, 1.0 - uv.y);
+        float m = max(c.r, max(c.g, c.b)), t = max(m - 0.8, 0.0);
+        weight = t / (t + 0.2);
+        return t > 0.0 ? (0.8 + 0.2 * weight) / m : 1.0;
     }
 
-    // DLSS 5 can't take values above 1. Up to 0.8 nothing changes, brighter values are pressed into 0.8 to 1. It scales by the
-    // largest channel, so the hue stays. Stretch undoes it (exactly up to a brightness of about 40).
-    float3 Squeeze(float3 c)
+    // Near 1 a tiny change means a lot of light, and DLSS 5 dims thin lamps. So the upscaler's picture gradually takes over there.
+    float3 LoadResult(int2 p)
     {
-        float m = max(c.r, max(c.g, c.b)), t = m - 0.8;
-        return _FB_RenderSize.z > 0.5 && t > 0.0 ? c * ((0.8 + 0.2 * t / (t + 0.2)) / m) : c;
+        float3 c = LOAD_TEXTURE2D(_FB_Dlss5, p).rgb;
+        if (_FB_Size.w > 0.0)
+            c = SRGBToLinear(max(c, 0.0));
+        if (_FB_Size.z <= 0.0)
+            return c;
+        float3 upscaled = LOAD_TEXTURE2D(_FB_Color, p).rgb * _FB_Size.z;
+        float weight, factor = Squeeze(upscaled, weight);
+        return lerp(c / factor, upscaled, weight) / _FB_Size.z;
     }
 
-    float3 Stretch(float3 c)
+    // Depth is raw, not linearised. Motion is unchanged: FrameBoostCamera passes the scale (-1, 1) along that turns it around.
+    void FragInputs(float4 position : SV_POSITION, out float depth : SV_Target0, out float2 motion : SV_Target1, out float4 color : SV_Target2)
     {
-        float m = max(c.r, max(c.g, c.b)), t = (min(m, 0.999) - 0.8) / 0.2;
-        return _FB_RenderSize.z > 0.5 && t > 0.0 ? c * ((0.8 + 0.2 * t / (1.0 - t)) / m) : c;
+        int2 p = Flipped(position);
+        color = float4(LOAD_TEXTURE2D(_FB_Color, p).rgb, 1.0);
+        depth = LOAD_TEXTURE2D(_FB_Depth, p).r;
+        motion = LOAD_TEXTURE2D(_FB_Motion, p).rg;
     }
 
-    // In Linear projects the back buffer holds sRGB values, and hudless has to match it.
-    float3 EncodeSrgb(float3 c)
+    float4 FragScale(float4 position : SV_POSITION) : SV_Target
     {
-        c = saturate(c);
-        return float3(LinearToGammaSpaceExact(c.r), LinearToGammaSpaceExact(c.g), LinearToGammaSpaceExact(c.b));
+        return SAMPLE_TEXTURE2D_LOD(_FB_Color, sampler_LinearClamp, position.xy / _FB_Size.xy, 0);
     }
 
-    float4 FragColor(v2f_img i) : SV_Target
+    float4 FragDlss5(float4 position : SV_POSITION) : SV_Target
     {
-        return float4(Squeeze(tex2D(_MainTex, ViewportUVTopDown(i.uv, _MainTex_TexelSize)).rgb), 1.0);
+        float3 c = LOAD_TEXTURE2D(_FB_Color, int2(position.xy)).rgb;
+        float weight;
+        if (_FB_Size.z > 0.0)
+        {
+            c *= _FB_Size.z;
+            c *= Squeeze(c, weight);
+        }
+        return float4(_FB_Size.w > 0.0 ? LinearToSRGB(max(c, 0.0)) : c, 1.0);
     }
 
-    // Raw depth, not linearised.
-    float4 FragDepth(v2f_img i) : SV_Target
+    // AMD's sharpening (RCAS) from the file that URP uses too. Like FSR 3.1, it works on the colour times the exposure.
+    #define A_GPU 1
+    #define A_HLSL 1
+    #define FSR_RCAS_F 1
+    #include "Packages/com.unity.render-pipelines.core/Runtime/PostProcessing/Shaders/ffx/ffx_a.hlsl"
+    #define APrxMedRcpF1 rcp // AMD's fast version makes the picture 0.3 % darker
+    #include "Packages/com.unity.render-pipelines.core/Runtime/PostProcessing/Shaders/ffx/ffx_fsr1.hlsl"
+
+    AF4 FsrRcasLoadF(ASU2 p)
     {
-        return SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, ViewportUVTopDown(i.uv, _CameraDepthTexture_TexelSize)).xxxx;
+        return float4(LoadResult(p) * _FB_Sharpen.y, 1.0);
     }
 
-    // Unchanged. FrameBoostCamera passes the scale (-1, 1) along that turns the direction around.
-    float4 FragMotion(v2f_img i) : SV_Target
+    void FsrRcasInputF(inout AF1 r, inout AF1 g, inout AF1 b) {}
+
+    float4 FragResult(float4 position : SV_POSITION) : SV_Target
     {
-        return float4(tex2D(_CameraMotionVectorsTexture, ViewportUVTopDown(i.uv, _CameraMotionVectorsTexture_TexelSize)).rg, 0.0, 0.0);
+        int2 p = Flipped(position);
+        float4 c = float4(LoadResult(p), 1.0);
+        if (_FB_Sharpen.x > 0.0)
+        {
+            FsrRcasF(c.r, c.g, c.b, p, asuint(float4(_FB_Sharpen.x, 0.0, 0.0, 0.0)));
+            c.rgb /= _FB_Sharpen.y;
+        }
+        return c;
     }
 
-    float4 FragFlip(v2f_img i) : SV_Target
+    TEXTURE2D(_FB_Albedo);
+    TEXTURE2D(_FB_SpecularAlbedo);
+    TEXTURE2D(_FB_Normal);
+    TEXTURE2D(_FB_Specular);
+
+    void FragGuides(float4 position : SV_POSITION, out float4 albedo : SV_Target0, out float4 specularAlbedo : SV_Target1, out float4 normal : SV_Target2, out float hit : SV_Target3)
     {
-        float4 c = tex2D(_MainTex, FlipV(i.uv));
-        return float4(Stretch(c.rgb), c.a);
+        int2 p = Flipped(position);
+        float4 colorMetallic = LOAD_TEXTURE2D(_FB_Albedo, p);
+        albedo = float4(colorMetallic.rgb * (0.96 * (1.0 - colorMetallic.a)), 1.0);
+        specularAlbedo = float4(LOAD_TEXTURE2D(_FB_SpecularAlbedo, p).rgb, 1.0);
+        normal = LOAD_TEXTURE2D(_FB_Normal, p);
+        hit = LOAD_TEXTURE2D(_FB_Specular, p).a;
     }
 
-    float4 FragFlipEncodeSrgb(v2f_img i) : SV_Target
-    {
-        float4 c = tex2D(_MainTex, FlipV(i.uv));
-        return float4(EncodeSrgb(c.rgb), 1.0);
-    }
+    TEXTURE2D(_FB_Ui);
 
-    float4 FragCopy(v2f_img i) : SV_Target
+    // Everything else that was drawn after the 3D picture (IMGUI, UI shaders that write no alpha) has no known opacity. It counts as solid.
+    float4 FragUiAlpha(float4 position : SV_POSITION) : SV_Target
     {
-        float4 c = tex2D(_MainTex, i.uv);
-        return float4(Stretch(c.rgb), c.a);
+        int2 p = int2(position.xy);
+        float alpha = LOAD_TEXTURE2D(_FB_Ui, Flipped(position)).a;
+        if (alpha == 0.0 && any(abs(LOAD_TEXTURE2D(_FB_Color, p).rgb - LOAD_TEXTURE2D(_FB_Dlss5, p).rgb) > 1.5 / 255.0))
+            alpha = 1.0;
+        return alpha;
     }
-
-    float4 FragEncodeSrgb(v2f_img i) : SV_Target
-    {
-        float4 c = tex2D(_MainTex, i.uv);
-        return float4(EncodeSrgb(Stretch(c.rgb)), 1.0);
-    }
-    ENDCG
+    ENDHLSL
 
     SubShader
     {
+        Tags { "RenderPipeline" = "UniversalPipeline" }
         Cull Off ZWrite Off ZTest Always
 
-        Pass // 0: Color
+        Pass // 0: Inputs
         {
-            CGPROGRAM
-            #pragma vertex vert_img
-            #pragma fragment FragColor
-            ENDCG
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment FragInputs
+            ENDHLSL
         }
 
-        Pass // 1: Depth
+        Pass // 1: Scale
         {
-            CGPROGRAM
-            #pragma vertex vert_img
-            #pragma fragment FragDepth
-            ENDCG
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment FragScale
+            ENDHLSL
         }
 
-        Pass // 2: Motion vectors
+        Pass // 2: Dlss5
         {
-            CGPROGRAM
-            #pragma vertex vert_img
-            #pragma fragment FragMotion
-            ENDCG
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment FragDlss5
+            ENDHLSL
         }
 
-        Pass // 3: Flip
+        Pass // 3: Result
         {
-            CGPROGRAM
-            #pragma vertex vert_img
-            #pragma fragment FragFlip
-            ENDCG
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment FragResult
+            ENDHLSL
         }
 
-        Pass // 4: Flip + sRGB
+        Pass // 4: Guides
         {
-            CGPROGRAM
-            #pragma vertex vert_img
-            #pragma fragment FragFlipEncodeSrgb
-            ENDCG
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment FragGuides
+            ENDHLSL
         }
 
-        Pass // 5: sRGB
+        Pass // 5: UiAlpha
         {
-            CGPROGRAM
-            #pragma vertex vert_img
-            #pragma fragment FragEncodeSrgb
-            ENDCG
-        }
-
-        Pass // 6: Copy
-        {
-            CGPROGRAM
-            #pragma vertex vert_img
-            #pragma fragment FragCopy
-            ENDCG
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment FragUiAlpha
+            ENDHLSL
         }
     }
     Fallback Off

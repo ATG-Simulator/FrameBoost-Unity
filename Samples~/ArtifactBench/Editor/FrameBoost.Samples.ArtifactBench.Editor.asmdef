@@ -4,7 +4,10 @@
     "references": [
         "FrameBoost.Runtime",
         "FrameBoost.Editor",
-        "FrameBoost.Samples.ArtifactBench"
+        "FrameBoost.Samples.ArtifactBench",
+        "Unity.RenderPipelines.Universal.Editor",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
     ],
     "includePlatforms": [
         "Editor"

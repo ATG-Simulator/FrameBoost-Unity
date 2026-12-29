@@ -1,10 +1,5 @@
 // FSR upscaling and FSR frame generation through AMD's FFX API (FSR SDK 2.3.0). The .md files named here are in the SDK under
 // Kits/FidelityFX/docs/.
-//
-//   g_swapCtx   the frame generation swap chain, lives as long as Unity's swap chain
-//   g_fg        frame generation
-//   g_upscale   the upscaler
-//
 // g_fg and g_upscale are made again when the size, the flags or a format changes. The old one is destroyed later, once the GPU
 // is done with it (ReplacedContexts). If a configuration can't be created, it is not tried again every frame (g_*FailedKey).
 //
@@ -18,6 +13,7 @@
 #include "framegeneration/include/ffx_framegeneration.h"
 #include "framegeneration/include/dx12/ffx_api_framegeneration_dx12.h"
 #include "upscalers/include/ffx_upscale.h"
+#include "denoisers/include/ffx_denoiser.h"
 
 #include <atomic>
 #include <cstring>
@@ -29,7 +25,6 @@ namespace fb
 {
 namespace
 {
-// From amd_fidelityfx_loader_dx12.dll.
 PfnFfxCreateContext p_create = nullptr;
 PfnFfxDestroyContext p_destroy = nullptr;
 PfnFfxConfigure p_configure = nullptr;
@@ -45,6 +40,14 @@ struct UpscaleKey
     bool operator==(const UpscaleKey& o) const { return w == o.w && h == o.h && flags == o.flags; }
 } g_upscaleKey, g_upscaleFailedKey;
 
+ffxContext g_denoiser = nullptr;
+struct DenoiserKey
+{
+    uint32_t w = 0, h = 0, signals = 0;
+    bool operator==(const DenoiserKey& o) const { return w == o.w && h == o.h && signals == o.signals; }
+} g_denoiserKey;
+bool g_denoiserDll = false;
+
 ffxContext g_swapCtx = nullptr;
 IDXGISwapChain4* g_ffxSwapChain = nullptr; // not ours, configure needs exactly this pointer
 DXGI_FORMAT g_backBufferFormat = DXGI_FORMAT_UNKNOWN;
@@ -57,7 +60,7 @@ struct FgKey
         return w == o.w && h == o.h && flags == o.flags && hudlessFormat == o.hudlessFormat && backBufferFormat == o.backBufferFormat;
     }
 } g_fgKey, g_fgFailedKey;
-std::mutex g_fgLock;                              // see the top of the file
+std::mutex g_fgLock;
 std::atomic<uint64_t> g_lockUses{0}, g_lockContended{0};
 
 void AcquireFgLock()
@@ -143,9 +146,8 @@ struct ReplacedContexts
             p_destroy(&entry.first, nullptr);
         list.clear();
     }
-} g_oldUpscale, g_oldFg; // g_oldFg needs g_fgLock
+} g_oldUpscale, g_oldDenoiser, g_oldFg; // g_oldFg needs g_fgLock
 
-// Only moves the context to g_oldFg, it is destroyed later.
 void StopFrameGeneration()
 {
     if (g_fg)
@@ -169,7 +171,7 @@ DllState LoadSigned(const wchar_t* name, HMODULE* out)
     const std::wstring path = PluginDirectory() + L"\\" + name;
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
-        Log(kLogInfo, "FSR runtime not present (%ls)", path.c_str());
+        Log(kLogInfo, "%ls is not in this build", name);
         return DllState::kAbsent;
     }
     if (!VerifySignature(path, L"Advanced Micro Devices"))
@@ -188,12 +190,11 @@ void FfxMessage(uint32_t type, const wchar_t* message)
     Log(type == FFX_API_MESSAGE_TYPE_ERROR ? kLogError : kLogWarn, "FSR: %s", utf8);
 }
 
-// The FSR swap chain calls this during Present (frame-interpolation-swap-chain.md, "Recording and dispatching").
 ffxReturnCode_t DispatchFrameGenerationCallback(ffxDispatchDescFrameGeneration* params, void* userCtx)
 {
     return p_dispatch(reinterpret_cast<ffxContext*>(userCtx), &params->header);
 }
-} // namespace
+}
 
 bool FFX_Load()
 {
@@ -205,6 +206,11 @@ bool FFX_Load()
     const DllState fg = LoadSigned(L"amd_fidelityfx_framegeneration_dx12.dll", &framegen);
     if (fg == DllState::kRejected || (u == DllState::kAbsent && fg == DllState::kAbsent))
         return false;
+    HMODULE denoiser = nullptr;
+    const DllState d = LoadSigned(L"amd_fidelityfx_denoiser_dx12.dll", &denoiser);
+    if (d == DllState::kRejected)
+        return false;
+    g_denoiserDll = d == DllState::kLoaded;
     if (LoadSigned(L"amd_fidelityfx_loader_dx12.dll", &loader) != DllState::kLoaded)
         return false;
     const bool haveUpscaler = u == DllState::kLoaded, haveFramegen = fg == DllState::kLoaded;
@@ -225,7 +231,6 @@ bool FFX_Active()
     return g_loaded;
 }
 
-// Works without a context, but needs the device. FB_GetRenderSize has a fallback when this fails.
 bool FFX_OptimalRenderSize(int quality, uint32_t outW, uint32_t outH, uint32_t* rw, uint32_t* rh)
 {
     if (!g_loaded || !G().device)
@@ -252,7 +257,6 @@ HRESULT FFX_CreateSwapChainForHwnd(IDXGIFactory* factory, ID3D12CommandQueue* qu
     if (g_swapCtx)
         FFX_OnSwapChainReleased();
 
-    // FFX takes non-const pointers.
     DXGI_SWAP_CHAIN_DESC1 d = *desc;
     DXGI_SWAP_CHAIN_FULLSCREEN_DESC fs{};
     if (fullscreen)
@@ -279,7 +283,7 @@ HRESULT FFX_CreateSwapChainForHwnd(IDXGIFactory* factory, ID3D12CommandQueue* qu
         return E_FAIL;
     }
     g_ffxSwapChain = *out;
-    g_backBufferFormat = desc->Format; // FFX_PrepareFrameGeneration notices later changes
+    g_backBufferFormat = desc->Format;
     G().caps.ffxFgReady = 1;
     ProviderVersion(&g_swapCtx, G().caps.ffxFgVersion, sizeof(G().caps.ffxFgVersion));
     return S_OK;
@@ -331,7 +335,6 @@ void FFX_FrameGenerationOff()
     G().caps.fgPresenting = 0;
 }
 
-// The caller has put the inputs and the output into the right states (DoUpscale).
 bool FFX_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s)
 {
     if (!g_loaded || !G().device)
@@ -349,14 +352,14 @@ bool FFX_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings&
     g_oldUpscale.DestroyFinished();
     const UpscaleKey key{f.outputWidth, f.outputHeight, flags};
     if (!g_upscale && key == g_upscaleFailedKey)
-        return false; // this one failed before
+        return false;
     if (!g_upscale || !(g_upscaleKey == key))
     {
         g_oldUpscale.Add(g_upscale);
         ffxCreateContextDescUpscale c{};
         c.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
         c.flags = flags;
-        c.maxRenderSize = {f.outputWidth, f.outputHeight}; // enough for every mode
+        c.maxRenderSize = {f.outputWidth, f.outputHeight};
         c.maxUpscaleSize = {f.outputWidth, f.outputHeight};
         c.fpMessage = &FfxMessage;
         ffxCreateContextDescUpscaleVersion v{};
@@ -385,8 +388,7 @@ bool FFX_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings&
     d.color = ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(f.color), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
     d.depth = ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(f.depth), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
     d.motionVectors = ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(f.motion), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
-    // We have none of these.
-    d.exposure = ffxApiGetResourceDX12(nullptr);
+    d.exposure = ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(f.exposure), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
     d.reactive = ffxApiGetResourceDX12(nullptr);
     d.transparencyAndComposition = ffxApiGetResourceDX12(nullptr);
     d.output = ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(f.output), FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -414,6 +416,114 @@ bool FFX_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings&
     return true;
 }
 
+// Asks AMD's file whether this card can do FSR Ray Regeneration (denoising.md, 2.3). It needs a Radeon RX 9000.
+void FFX_ProbeDenoiser()
+{
+    if (!g_loaded || !g_denoiserDll || !G().device)
+        return;
+    uint64_t count = 0;
+    ffxQueryDescGetVersions q{};
+    q.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
+    q.createDescType = FFX_API_EFFECT_ID_DENOISER;
+    q.device = G().device;
+    q.outputCount = &count;
+    ffxReturnCode_t r = p_query(nullptr, &q.header);
+    std::vector<uint64_t> ids(static_cast<size_t>(count));
+    std::vector<const char*> names(static_cast<size_t>(count));
+    if (r == FFX_API_RETURN_OK && count > 0)
+    {
+        q.versionIds = ids.data();
+        q.versionNames = names.data();
+        r = p_query(nullptr, &q.header);
+    }
+    const bool ready = r == FFX_API_RETURN_OK && count > 0;
+    std::lock_guard<std::mutex> guard(G().lock);
+    G().caps.ffxDenoiserReady = ready ? 1 : 0;
+    if (ready && names[0])
+        strncpy(G().caps.ffxDenoiserVersion, names[0], sizeof(G().caps.ffxDenoiserVersion) - 1);
+    Log(kLogInfo, "FSR Ray Regeneration %s (ffx %u, %llu versions) %s", ready ? "available" : "not available on this card", r,
+        static_cast<unsigned long long>(count), G().caps.ffxDenoiserVersion);
+}
+
+// Not tested on a Radeon RX 9000 yet. DoDenoise has already put the textures into the right states.
+bool FFX_Denoise(ID3D12GraphicsCommandList* cl, const Denoise& f)
+{
+    if (!g_loaded || !G().device || !G().caps.ffxDenoiserReady)
+        return false;
+    g_oldDenoiser.DestroyFinished();
+    const DenoiserKey key{f.width, f.height, f.signals};
+    if (!g_denoiser || !(g_denoiserKey == key))
+    {
+        g_oldDenoiser.Add(g_denoiser);
+        ffxCreateContextDescDenoiser c{};
+        c.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_DENOISER;
+        c.version = FFX_DENOISER_VERSION;
+        c.maxRenderSize = {f.width, f.height};
+        c.signalFlags = f.signals;
+        ffxCreateBackendDX12Desc backend = BackendDesc();
+        c.header.pNext = &backend.header;
+        const ffxReturnCode_t r = p_create(&g_denoiser, &c.header, nullptr);
+        if (r != FFX_API_RETURN_OK)
+        {
+            g_denoiser = nullptr;
+            ReportError("FSR Ray Regeneration context creation failed (ffx %u)", r);
+            return false;
+        }
+        g_denoiserKey = key;
+        Log(kLogInfo, "FSR Ray Regeneration context: %ux%u signals 0x%X", f.width, f.height, f.signals);
+    }
+    const auto input = [](void* t) { return ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(t), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ); };
+    const auto output = [](void* t) { return ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(t), FFX_API_RESOURCE_STATE_UNORDERED_ACCESS); };
+    ffxDispatchDescDenoiser d{};
+    d.header.type = FFX_API_DISPATCH_DESC_TYPE_DENOISER;
+    d.commandList = cl;
+    d.linearDepth = input(f.linearDepth);
+    d.motionVectors = input(f.motion);
+    d.normals = input(f.normals);
+    d.specularAlbedo = input(f.specularAlbedo);
+    d.diffuseAlbedo = input(f.diffuseAlbedo);
+    d.motionVectorScale = {1.f, 1.f, 1.f};
+    d.jitterOffsets = {f.jitter[0], f.jitter[1]};
+    d.cameraPositionDelta = {f.cameraDelta[0], f.cameraDelta[1], f.cameraDelta[2]};
+    static_assert(sizeof(d.view) == sizeof(f.view), "FfxApiMatrix4x4 is 16 floats");
+    memcpy(&d.view, f.view, sizeof(d.view));
+    memcpy(&d.projection, f.projection, sizeof(d.projection));
+    d.linearDepthBounds = {0.f, f.farClip};
+    d.renderSize = {f.width, f.height};
+    d.frameIndex = f.frameIndex;
+    d.flags = f.reset ? FFX_DENOISER_DISPATCH_RESET : 0;
+
+    ffxDispatchDescHeader* last = &d.header;
+    ffxDispatchDescDenoiserDominantLight sun{};
+    ffxDispatchDescDenoiserAmbientOcclusion occlusion{};
+    ffxDispatchDescDenoiserIndirectDiffuse diffuse{};
+    ffxDispatchDescDenoiserIndirectSpecular specular{};
+    const auto link = [&](auto& desc, uint32_t flag, uint64_t type, int i)
+    {
+        if (!(f.signals & flag))
+            return;
+        desc.header.type = type;
+        desc.signal.input = input(f.input[i]);
+        desc.signal.output = output(f.output[i]);
+        last->pNext = &desc.header;
+        last = &desc.header;
+    };
+    sun.direction = {f.sunDirection[0], f.sunDirection[1], f.sunDirection[2]};
+    sun.emission = {f.sunColor[0], f.sunColor[1], f.sunColor[2]};
+    sun.angularRadius = f.sunRadius;
+    link(sun, FFX_DENOISER_SIGNAL_DOMINANT_LIGHT_VISIBILITY, FFX_API_DISPATCH_DESC_TYPE_DENOISER_DOMINANT_LIGHT, 0);
+    link(occlusion, FFX_DENOISER_SIGNAL_AMBIENT_OCCLUSION, FFX_API_DISPATCH_DESC_TYPE_DENOISER_AMBIENT_OCCLUSION, 1);
+    link(diffuse, FFX_DENOISER_SIGNAL_INDIRECT_DIFFUSE, FFX_API_DISPATCH_DESC_TYPE_DENOISER_INDIRECT_DIFFUSE, 1);
+    link(specular, FFX_DENOISER_SIGNAL_INDIRECT_SPECULAR, FFX_API_DISPATCH_DESC_TYPE_DENOISER_INDIRECT_SPECULAR, 2);
+    const ffxReturnCode_t r = p_dispatch(&g_denoiser, &d.header);
+    if (r != FFX_API_RETURN_OK)
+    {
+        ReportError("FSR Ray Regeneration dispatch failed (ffx %u)", r);
+        return false;
+    }
+    return true;
+}
+
 // AMD wants configure once per frame with the next frameID, then prepare, also while no frames are generated
 // (frame-interpolation-api.md).
 void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s)
@@ -427,7 +537,6 @@ void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, c
     uint32_t hudlessFormat = FFX_API_SURFACE_FORMAT_UNKNOWN;
     if (f.hudless)
         hudlessFormat = ffxApiGetSurfaceFormatDX12(static_cast<ID3D12Resource*>(f.hudless)->GetDesc().Format);
-    // The format may have changed since the swap chain was created.
     if (G().caps.backbufferFormat != 0)
         g_backBufferFormat = static_cast<DXGI_FORMAT>(G().caps.backbufferFormat);
     uint32_t flags = 0;
@@ -439,7 +548,7 @@ void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, c
     g_oldFg.DestroyFinished();
     const FgKey key{f.outputWidth, f.outputHeight, flags, hudlessFormat, static_cast<uint32_t>(g_backBufferFormat)};
     if (!g_fg && key == g_fgFailedKey)
-        return; // this one failed before
+        return;
     if (!g_fg || !(g_fgKey == key))
     {
         StopFrameGeneration();
@@ -473,7 +582,6 @@ void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, c
             static_cast<int>(g_backBufferFormat), hudlessFormat);
     }
 
-    // From the frame itself, the current settings may already belong to a later frame.
     const bool enabled = (f.flags & kFrameGenerateFrames) && (f.flags & kFrameGameplay) && f.depth && f.motion;
     ffxConfigureDescFrameGeneration c{};
     c.header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;
@@ -532,6 +640,9 @@ void FFX_Shutdown()
     g_oldUpscale.Add(g_upscale);
     g_upscaleKey = {};
     g_oldUpscale.DestroyAll();
+    g_oldDenoiser.Add(g_denoiser);
+    g_denoiserKey = {};
+    g_oldDenoiser.DestroyAll();
     FFX_OnSwapChainReleased();
 }
-} // namespace fb
+}

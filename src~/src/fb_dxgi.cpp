@@ -32,8 +32,8 @@ struct DepthGuard
 class SwapChainWrapper final : public IDXGISwapChain4
 {
 public:
-        // noWaitable: with DLSS-G the waitable object belongs to Streamline's pacer unless the app asked for one
-        // (ProgrammingGuideDLSS_G.md 12.1). We then answer like a swap chain that was created without that flag.
+    // noWaitable: with DLSS-G the waitable object belongs to Streamline's pacer unless the app asked for one
+    // (ProgrammingGuideDLSS_G.md 12.1). We then answer like a swap chain that was created without that flag.
     SwapChainWrapper(IDXGISwapChain4* inner, bool noWaitable) : m_inner(inner), m_noWaitable(noWaitable) {}
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
@@ -56,7 +56,7 @@ public:
         if (r == 0)
         {
             Log(kLogInfo, "Swap chain released by the application");
-                        // Destroy the FSR contexts before the last reference (frame-interpolation-swap-chain.md, "Shutdown").
+            // Destroy the FSR contexts before the last reference (frame-interpolation-swap-chain.md, "Shutdown").
             if (G().caps.swapchainKind == kSwapFFX || G().caps.swapchainKind == kSwapStreamlineOverFFX)
                 FFX_OnSwapChainReleased();
             m_inner->Release();
@@ -72,7 +72,7 @@ public:
     HRESULT STDMETHODCALLTYPE GetParent(REFIID r, void** p) override { return m_inner->GetParent(r, p); }
     HRESULT STDMETHODCALLTYPE GetDevice(REFIID r, void** d) override { return m_inner->GetDevice(r, d); }
 
-        // DXGI_PRESENT_TEST shows nothing, so it doesn't count as a frame.
+    // DXGI_PRESENT_TEST shows nothing, so it doesn't count as a frame.
     HRESULT STDMETHODCALLTYPE Present(UINT sync, UINT flags) override
     {
         const bool real = (flags & DXGI_PRESENT_TEST) == 0;
@@ -95,7 +95,6 @@ public:
         return hr;
     }
     HRESULT STDMETHODCALLTYPE GetBuffer(UINT i, REFIID r, void** s) override { return m_inner->GetBuffer(i, r, s); }
-        // DLSS-G has to be off while the swap chain changes (ProgrammingGuideDLSS_G.md 12.0). SL_OnPresent switches it on again.
     HRESULT STDMETHODCALLTYPE SetFullscreenState(BOOL f, IDXGIOutput* t) override
     {
         SL_BeforeSwapChainChange();
@@ -151,7 +150,6 @@ public:
     HRESULT STDMETHODCALLTYPE SetRotation(DXGI_MODE_ROTATION r) override { return m_inner->SetRotation(r); }
     HRESULT STDMETHODCALLTYPE GetRotation(DXGI_MODE_ROTATION* r) override { return m_inner->GetRotation(r); }
 
-        // See noWaitable above.
     HRESULT STDMETHODCALLTYPE SetSourceSize(UINT w, UINT h) override { return m_inner->SetSourceSize(w, h); }
     HRESULT STDMETHODCALLTYPE GetSourceSize(UINT* w, UINT* h) override { return m_inner->GetSourceSize(w, h); }
     HRESULT STDMETHODCALLTYPE SetMaximumFrameLatency(UINT l) override { return m_noWaitable ? DXGI_ERROR_INVALID_CALL : m_inner->SetMaximumFrameLatency(l); }
@@ -178,7 +176,6 @@ public:
 
     HRESULT STDMETHODCALLTYPE SetHDRMetaData(DXGI_HDR_METADATA_TYPE t, UINT s, void* m) override { return m_inner->SetHDRMetaData(t, s, m); }
 
-        // FrameBoostCamera needs the back buffer format to decide about the hudless copy.
     void RecordDesc()
     {
         DXGI_SWAP_CHAIN_DESC1 d{};
@@ -196,8 +193,8 @@ public:
         return kind == kSwapFFX || kind == kSwapStreamlineOverFFX;
     }
 
-        // DLSS-G wants this called every frame on its swap chain, or it reports eFailGetCurrentBackBufferIndexNotCalled
-        // (sl_dlss_g.h). If Unity didn't call it since the last Present, we do.
+    // DLSS-G wants this called every frame on its swap chain, or it reports eFailGetCurrentBackBufferIndexNotCalled
+    // (sl_dlss_g.h). If Unity didn't call it since the last Present, we do.
     void BeforeRealPresent()
     {
         const int32_t kind = G().caps.swapchainKind;
@@ -209,7 +206,6 @@ public:
         m_appAskedIndex = false;
     }
 
-        // For the verbose log: how many frames the swap chain showed for 120 frames of the game.
     void PresentStats()
     {
         if (!Startup().verboseLog || ++m_statApp < 120)
@@ -230,7 +226,7 @@ private:
     ~SwapChainWrapper() = default;
     UINT m_statApp = 0, m_statBase = 0, m_statAppIndex = 0, m_statOwnIndex = 0;
     bool m_statHaveBase = false;
-    bool m_appAskedIndex = false;   // since the last Present
+    bool m_appAskedIndex = false;
     IDXGISwapChain4* m_inner;
     const bool m_noWaitable;
     std::atomic<ULONG> m_refs{1};
@@ -251,14 +247,13 @@ void OnDeviceKnown(ID3D12CommandQueue* queue)
     SL_OnDevice(device);
 }
 
-// Tries DLSS-G, then FSR, then a normal swap chain, so Unity always gets one. Needs a DepthGuard around it.
+// Needs a DepthGuard around it.
 HRESULT CreateManagedSwapChain(IDXGIFactory2* factory, ID3D12CommandQueue* queue, HWND hwnd, const DXGI_SWAP_CHAIN_DESC1* desc,
                                const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fs, IDXGIOutput* output, IDXGISwapChain4** out, SwapchainKind* kind,
                                FGProvider* fgProvider)
 {
     OnDeviceKnown(queue);
 
-        // Only one of the two can own the swap chain, and that can't change until the game restarts.
     const int32_t provider = Startup().fgProvider;
     const bool wantDLSSG = SL_Active() && (provider == kFGProviderAuto || provider == kFGProviderDLSSG) && SL_DLSSGAvailable();
     const bool wantFFX = !wantDLSSG && FFX_Active() && (provider == kFGProviderAuto || provider == kFGProviderFSR);
@@ -269,7 +264,7 @@ HRESULT CreateManagedSwapChain(IDXGIFactory2* factory, ID3D12CommandQueue* queue
 
     if (wantDLSSG)
     {
-                // slUpgradeInterface swaps the pointer for Streamline's proxy, so take a reference of our own first.
+        // slUpgradeInterface swaps the pointer for Streamline's proxy, so take a reference of our own first.
         IDXGIFactory* proxy = factory;
         proxy->AddRef();
         if (SUCCEEDED(SL_UpgradeFactory(&proxy)))
@@ -307,14 +302,14 @@ HRESULT CreateManagedSwapChain(IDXGIFactory2* factory, ID3D12CommandQueue* queue
 
     if (!sc1)
     {
-                // Not through `factory`, that would end up in our hook again.
+        // Not through `factory`, that would end up in our hook again.
         hr = o_CreateSwapChainForHwnd(factory, queue, hwnd, desc, fs, output, &sc1);
         if (FAILED(hr))
             return hr;
         *kind = kSwapNative;
     }
 
-        // Streamline must see every Present, also when the swap chain isn't its own.
+    // Streamline must see every Present, also when the swap chain isn't its own.
     if (*kind != kSwapStreamline && SL_Active())
     {
         IDXGISwapChain* up = sc1;
@@ -371,7 +366,6 @@ HRESULT STDMETHODCALLTYPE Hook_CreateSwapChainForHwnd(IDXGIFactory2* self, IUnkn
     }
     static const char* kKinds[] = {"none", "native", "Streamline", "FSR frame generation", "Streamline over FSR frame generation"};
     Log(kLogInfo, "Swap chain ready: %s", kKinds[kind]);
-        // ProgrammingGuideDLSS_G.md 12.1, see SwapChainWrapper.
     const bool slOwnsSwapChain = kind == kSwapStreamline || kind == kSwapStreamlineOverFFX;
     if (SL_Active() && !slOwnsSwapChain)
         ReportError("Streamline is loaded but the swap chain was created without it (%s): DLSS and DLSS Frame Generation are disabled.",
@@ -385,7 +379,6 @@ HRESULT STDMETHODCALLTYPE Hook_CreateSwapChainForHwnd(IDXGIFactory2* self, IUnkn
 
 HRESULT STDMETHODCALLTYPE Hook_CreateSwapChain(IDXGIFactory* self, IUnknown* device, DXGI_SWAP_CHAIN_DESC* desc, IDXGISwapChain** out)
 {
-        // Old entry point. Translate it, so there is only one path to maintain.
     IDXGIFactory2* f2 = nullptr;
     ID3D12CommandQueue* queue = nullptr;
     if (t_depth > 0 || !device || !desc || !out || FAILED(device->QueryInterface(IID_PPV_ARGS(&queue))))
@@ -417,7 +410,7 @@ HRESULT STDMETHODCALLTYPE Hook_CreateSwapChain(IDXGIFactory* self, IUnknown* dev
     *out = sc1;
     return hr;
 }
-} // namespace
+}
 
 // Has to run before Unity creates its swap chain. The v-table is shared by the whole process, the factory made here is only used
 // to find it.
@@ -470,4 +463,4 @@ void OnPresent(bool before)
 {
     SL_OnPresent(before);
 }
-} // namespace fb
+}

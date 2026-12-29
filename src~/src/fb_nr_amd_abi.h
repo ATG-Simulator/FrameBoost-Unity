@@ -20,10 +20,10 @@ struct FbNrAmdOpen
     uint32_t structSize;
     uint32_t abi;
     const wchar_t* folder;      // the folder that contains dlssnr-amd
-    const wchar_t* logFile;     // overwritten by every FbNrAmd_Open
+    const wchar_t* logFile;
     ID3D12Device* device;
-    ID3D12CommandQueue* queue;  // the one Unity renders on
-    LUID luid;                  // of the device
+    ID3D12CommandQueue* queue;
+    LUID luid;
 };
 
 // The textures are in D3D12_RESOURCE_STATE_COMMON before and after the call.
@@ -35,7 +35,7 @@ struct FbNrAmdFrame
     ID3D12Resource* motion;     // R16G16_FLOAT, the top left renderWidth x renderHeight is used
     uint32_t outputWidth, outputHeight, renderWidth, renderHeight;
     float mvScaleX, mvScaleY;   // raw motion * scale = way to the previous position, whole screen = 1
-    int32_t reset;              // the history is no longer valid
+    int32_t reset;
     int32_t passes;             // 1 to 10
     float intensity;            // from here on: negative = the model's default
     int32_t style;
@@ -43,8 +43,7 @@ struct FbNrAmdFrame
     int32_t autoMask;
 };
 
-// returns at once, the work is done in the background
-typedef int(__cdecl* PFN_FbNrAmd_Open)(const FbNrAmdOpen*);      // FbNrAmdState; does no slow work itself
+typedef int(__cdecl* PFN_FbNrAmd_Open)(const FbNrAmdOpen*);      // FbNrAmdState, returns at once
 typedef int(__cdecl* PFN_FbNrAmd_Run)(const FbNrAmdFrame*);      // render thread, may submit to `queue`
 typedef int(__cdecl* PFN_FbNrAmd_Status)(char* text, int size);  // one line of UTF-8 for the menu
 typedef void(__cdecl* PFN_FbNrAmd_Close)(void);                  // before the device goes away

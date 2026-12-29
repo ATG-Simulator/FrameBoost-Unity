@@ -1,7 +1,6 @@
 fileFormatVersion: 2
-guid: 13df54d1338bcb34197f96d008cb948e
-folderAsset: yes
-DefaultImporter:
+guid: be05b09fd7f4e184fa7ae45669dd4c80
+RayTracingShaderImporter:
   externalObjects: {}
   userData: 
   assetBundleName: 

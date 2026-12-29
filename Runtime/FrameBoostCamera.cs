@@ -1,16 +1,18 @@
-// Connects one camera to FrameBoost. Per frame:
-//   Prepare        smaller viewport, jittered projection (before any component's OnPreCull)
-//   OnRenderImage  copy colour, depth and motion, run the upscaler, show the result, feed frame generation
-// The camera gets its own values back after every render.
+// Turns FrameBoost on for one camera. Per frame:
+//   OnBeginCamera  chooses our upscaler (FrameBoostUpscaler.cs) in URP and sets the render size
+//   Record         called by URP: copy colour, depth and motion, run the upscaler, hand the result back
+//   RecordFrameGeneration  after URP's last pass and before the UI: copy the finished picture, start Frame Generation
+//   OnEndCamera    puts URP's upscaler and MSAA back
 //
-// The signs of the jitter, the motion vectors and the vertical flips belong together. They are explained in
-// Documentation~/CONVENTIONS.md; read it before changing one of them.
+// The signs of the jitter, the motion vectors and the vertical flips belong together. Read Documentation~/CONVENTIONS.md before
+// you change one of them.
 using System;
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 
 #pragma warning disable UAL0010, UAL0013 // Unity 6.7: these static values are kept between Play sessions on purpose
@@ -18,10 +20,8 @@ using UnityEngine.SceneManagement;
 namespace FrameBoost
 {
     /// <summary>
-    /// Put this on the camera that draws the 3D scene to the full screen, after the other image effects. With Post Processing v2
-    /// the FrameBoost volume effect adds it for you. Only one can be active, and it leaves the camera alone when it can't run.
-    ///
-    /// The approach (small viewport plus jitter in the Built-in Render Pipeline) comes from ndepoel's FSR3Unity.
+    /// Put this on the camera that draws the 3D scene to the full screen. Only one can be active, and it leaves the camera alone when
+    /// it can't run.
     /// </summary>
     [RequireComponent(typeof(Camera))]
     [DisallowMultipleComponent]
@@ -29,48 +29,47 @@ namespace FrameBoost
     public sealed class FrameBoostCamera : MonoBehaviour
     {
         // Pass numbers in FrameBoostBlit.shader.
-        enum Pass { Color = 0, Depth = 1, Motion = 2, Flip = 3, FlipEncodeSrgb = 4, EncodeSrgb = 5, Copy = 6 }
+        enum Pass { Inputs = 0, Scale = 1, Dlss5 = 2, Result = 3, Guides = 4, UiAlpha = 5 }
 
-        static readonly int s_renderSizeId = Shader.PropertyToID("_FB_RenderSize");
+        static readonly int s_colorId = Shader.PropertyToID("_FB_Color"), s_depthId = Shader.PropertyToID("_FB_Depth");
+        static readonly int s_motionId = Shader.PropertyToID("_FB_Motion"), s_sizeId = Shader.PropertyToID("_FB_Size");
+        static readonly int s_sharpenId = Shader.PropertyToID("_FB_Sharpen"), s_dlss5Id = Shader.PropertyToID("_FB_Dlss5");
+        static readonly int s_uiId = Shader.PropertyToID("_FB_Ui");
         // The render thread reads a slot later, so it has to get there before 16 more are written.
         const int RingSize = 16;
         static IntPtr s_ring;      // allocated once, never freed
         static int s_ringSlot;
-        // The bias each texture had before we touched it.
-        static readonly Dictionary<Texture, float> s_originalMipBias = new Dictionary<Texture, float>();
-        static float s_appliedMipBias; // NaN = apply again
         static FrameBoostCamera s_owner; // the plugin can only serve one camera
-        static readonly List<FrameBoostCamera> s_instances = new List<FrameBoostCamera>();
+
+        internal static FrameBoostCamera Rendering { get; private set; }
 
         Camera _cam;
         Material _mat;
-        CommandBuffer _cmd;
-        // What RestoreCamera and Deactivate put back. _nonJitteredPinned: we have set nonJitteredProjectionMatrix, and Unity stops
-        // updating it by itself after that.
-        Rect _originalRect;
-        bool _rectModified, _projectionModified, _aspectModified, _nonJitteredPinned, _cameraStateApplied;
-        bool _wasPhysical, _aspectWasAuto;
-        float _savedAspect;
-        DepthTextureMode _savedDepthMode;
+        MaterialPropertyBlock _props;
+        bool _active;
+        bool _upscaling, _frameGen;
+        FrameGenerationPass _frameGenPass;
+        FrameBoostRayTracing _rays;
+        IntPtr _frame;
+        string _warned;
+        string _previousUpscaler;
         bool _savedMsaa;
-
-        bool _active, _wasActive, _upscaling, _frameGen, _hdr;
-        bool _squeeze;                  // HDR brightness is squeezed below 1 for DLSS 5
-        bool _warnedRect, _warnedOwner;
-        Vector2Int _display, _render;   // output size, render size
-        bool _prepared;
-        Vector2 _jitter;                // in render pixels, y up
-        int _jitterIndex;
+        Vector2Int _display, _render;
         Upscaler _lastUpscaler;
         UpscaleQuality _lastQuality;
-        bool _reset = true;             // the history is no longer valid
-        Matrix4x4 _prevViewProj;        // without jitter
-        Matrix4x4 _nonJitteredProj;     // without jitter
-        bool _havePrev;
+        bool _hdr;
+        bool _reset = true;
+        Matrix4x4 _prevViewProj;
 
-        // What the plugin gets, with their ID3D12Resource pointers.
-        RenderTexture _color, _depth, _motion, _output, _hudless;
-        IntPtr _pColor, _pDepth, _pMotion, _pOutput, _pHudless;
+        RenderTexture _color, _depth, _motion, _exposure, _output, _dlss5, _hudless;
+        IntPtr _pColor, _pDepth, _pMotion, _pExposure, _pOutput, _pDlss5, _pHudless, _pUiAlpha;
+        RenderTexture _ui, _final, _uiAlpha;
+        (Vector2Int, Vector2Int, bool) _targetsFor;
+        RenderTargetIdentifier[] _inputs;
+        // Diffuse colour, specular colour, normal and roughness, length of the reflected ray.
+        readonly RenderTexture[] _guides = new RenderTexture[4];
+        readonly IntPtr[] _pGuides = new IntPtr[4];
+        RenderTargetIdentifier[] _guideTargets;
 
         public Vector2Int RenderSize => _render;
         public Vector2Int DisplaySize => _display;
@@ -79,8 +78,6 @@ namespace FrameBoost
         void OnEnable()
         {
             _cam = GetComponent<Camera>();
-            _originalRect = _cam.rect;
-            CheckPostProcessLayer();
             Shader shader = Resources.Load<Shader>("FrameBoost/FrameBoostBlit");
             if (shader == null || !shader.isSupported)
             {
@@ -89,86 +86,53 @@ namespace FrameBoost
                 return;
             }
             _mat = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
-            _cmd = new CommandBuffer { name = "FrameBoost" };
+            _props = new MaterialPropertyBlock();
+            _frameGenPass = new FrameGenerationPass(this);
             if (s_ring == IntPtr.Zero)
                 s_ring = Marshal.AllocHGlobal(Marshal.SizeOf<NativeFrame>() * RingSize);
             _reset = true;
             SceneManager.sceneLoaded += OnSceneLoaded;
-            Camera.onPreCull += RepinNonJittered;
-            s_instances.Add(this);
+            RenderPipelineManager.beginCameraRendering += OnBeginCamera;
+            RenderPipelineManager.endCameraRendering += OnEndCamera;
         }
 
         void OnDisable()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
-            Camera.onPreCull -= RepinNonJittered;
-            s_instances.Remove(this);
-            // Before the textures go away.
+            RenderPipelineManager.beginCameraRendering -= OnBeginCamera;
+            RenderPipelineManager.endCameraRendering -= OnEndCamera;
             if (s_owner == this)
                 FrameBoostRuntime.FrameGenerationOffNow();
             Deactivate();
-            if (_nonJitteredPinned && _cam != null)
-                _cam.nonJitteredProjectionMatrix = _cam.projectionMatrix;
+            ReleaseRays();
             ReleaseTargets();
+            ReleaseHudless();
             if (_mat != null) Destroy(_mat);
-            _cmd?.Release();
-            _cmd = null;
         }
 
         void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            if (s_owner == this)
-            {
-                float bias = s_appliedMipBias;
-                s_appliedMipBias = float.NaN; // the new scene's textures don't have the bias yet
-                SetMipBias(bias);
-            }
             _reset = true;
+            _rays?.ResetHistory();
         }
 
-        void LateUpdate()
-        {
-            if (!_rectModified)
-                _originalRect = _cam.rect;
-        }
+        internal FrameBoostRayTracing Rays => _rays;
 
-        // Runs before any OnPreCull because Post Processing v2 reads camera.pixelWidth there and must see the render size.
-        internal static void PrepareAll()
+        void OnBeginCamera(ScriptableRenderContext context, Camera cam)
         {
-            for (int i = 0; i < s_instances.Count; i++)
-            {
-                FrameBoostCamera c = s_instances[i];
-                if (c != null && c._cam != null && c._cam.isActiveAndEnabled)
-                    c.Prepare();
-            }
-        }
-
-        // For Camera.Render() calls from scripts.
-        void OnPreCull()
-        {
-            if (!_prepared)
-                Prepare();
-        }
-
-        void Prepare()
-        {
-            PrepareCore();
-            _prepared = true;
-        }
-
-        void PrepareCore()
-        {
+            if (cam != _cam)
+                return;
             FrameBoostSettings s = FrameBoostRuntime.Settings;
+            UpdateRays(s);
             Upscaler upscaler = FrameBoostRuntime.EffectiveUpscaler;
+            var pipeline = RenderPipelineManager.currentPipeline as UniversalRenderPipeline;
             _frameGen = FrameBoostRuntime.EffectiveFrameGeneration;
-            _upscaling = upscaler != Upscaler.Off;
-            bool wanted = FrameBoostRuntime.NativeReady && FrameBoostRuntime.RenderEventFunc != IntPtr.Zero && _cam.targetTexture == null &&
-                          (_upscaling || _frameGen) && IsFullScreenRect() && ClaimOwnership();
-            // Only the owner sends settings, or a second camera could overwrite its HDR choice. With Post Processing v2 the picture
-            // is already tonemapped when it gets here, so it counts as LDR.
+            bool wanted = (upscaler != Upscaler.Off || _frameGen) && pipeline != null && cam.targetTexture == null && CanRun(ref upscaler) &&
+                          ClaimOwnership();
+            // Only the owner sends settings, or a second camera could overwrite its HDR choice.
             if (s_owner == this || s_owner == null)
             {
-                _hdr = s.hdrInputOverride >= 0 ? s.hdrInputOverride == 1 : _cam.allowHDR && !HasPostProcessLayer();
+                _hdr = s.hdrInputOverride >= 0 ? s.hdrInputOverride == 1 : cam.allowHDR && pipeline != null && UniversalRenderPipeline.asset.supportsHDR;
                 FrameBoostRuntime.PushNative(_hdr);
             }
             if (!wanted)
@@ -177,235 +141,386 @@ namespace FrameBoost
                 return;
             }
 
-            _active = true;
-            if (!_wasActive)
-                _reset = true;
-            _wasActive = true;
-            if (!_cameraStateApplied)
+            _upscaling = upscaler != Upscaler.Off;
+            if (_upscaling)
             {
-                _savedDepthMode = _cam.depthTextureMode;
-                _savedMsaa = _cam.allowMSAA;
-                _cameraStateApplied = true;
+                _previousUpscaler = IdOf(pipeline.activeUpscalerName);
+                if (!pipeline.SetUpscaler(FrameBoostUpscaler.Id))
+                {
+                    pipeline.SetUpscaler(_previousUpscaler);
+                    WarnOnce("URP doesn't know the FrameBoost upscaler");
+                    Deactivate();
+                    return;
+                }
+                _savedMsaa = cam.allowMSAA;
+                cam.allowMSAA = false; // the upscalers smooth the edges themselves
+                Rendering = this;
             }
-            _cam.depthTextureMode |= DepthTextureMode.Depth | DepthTextureMode.MotionVectors;
-            _cam.allowMSAA = false; // the upscalers smooth the edges themselves, and MSAA flips the render targets
-            _display = new Vector2Int(Mathf.Max(1, _cam.pixelWidth), Mathf.Max(1, _cam.pixelHeight));
-            _render = _upscaling ? FrameBoostRuntime.GetRenderSize(upscaler, s.quality, _display) : _display;
-            if (upscaler != _lastUpscaler || s.quality != _lastQuality || FrameBoostRuntime.ConsumeReset())
+            _display = new Vector2Int(cam.pixelWidth, cam.pixelHeight);
+            _render = FrameBoostRuntime.GetRenderSize(upscaler, s.quality, _display);
+            _frame = IntPtr.Zero;
+            EnsureHudless();
+            if (_frameGen)
+                cam.GetUniversalAdditionalCameraData().scriptableRenderer.EnqueuePass(_frameGenPass);
+            if (!_active || upscaler != _lastUpscaler || s.quality != _lastQuality || FrameBoostRuntime.ConsumeReset())
                 _reset = true;
             _lastUpscaler = upscaler;
             _lastQuality = s.quality;
-            EnsureTargets();
-            // The formula from AMD's upscaler guide: log2(render / display) - 1.
-            SetMipBias(_upscaling && s.applyMipBias ? Mathf.Log((float)_render.x / _display.x, 2f) - 1f : 0f);
-
-            if (!_upscaling)
-            {
-                _jitter = Vector2.zero;
-                if (_nonJitteredPinned)
-                    _cam.nonJitteredProjectionMatrix = _cam.projectionMatrix; // Unity needs it for the motion vectors
-                return;
-            }
-
-            // Rounding the render size would change the aspect slightly.
-            _savedAspect = _cam.aspect;
-            _aspectWasAuto = Mathf.Abs(_savedAspect - (float)_display.x / _display.y) < 1e-4f;
-            _cam.aspect = _savedAspect;
-            _aspectModified = true;
-            _cam.rect = new Rect(0f, 0f, (float)_render.x / _display.x, (float)_render.y / _display.y);
-            _rectModified = true;
-
-            // Halton(2,3) with 8 * scale^2 steps, as the DLSS and FSR guides say. Starts at 1 because index 0 is the corner.
-            float scale = (float)_display.x / _render.x;
-            int phases = Mathf.Max(8, Mathf.CeilToInt(8f * scale * scale));
-            _jitterIndex = (_jitterIndex + 1) % phases;
-            _jitter = new Vector2(Halton(_jitterIndex + 1, 2) - 0.5f, Halton(_jitterIndex + 1, 3) - 0.5f);
-            // Resetting a physical camera would lose its gate fit and lens shift.
-            _wasPhysical = _cam.usePhysicalProperties;
-            if (!_wasPhysical)
-                _cam.ResetProjectionMatrix();
-            Matrix4x4 proj = _cam.projectionMatrix;
-            _cam.nonJitteredProjectionMatrix = proj; // no jitter in Unity's motion vectors
-            _nonJitteredProj = proj;
-            _nonJitteredPinned = true;
-            // One render pixel is 2 / size in clip space.
-            _cam.projectionMatrix = Matrix4x4.Translate(new Vector3(2f * _jitter.x / _render.x, 2f * _jitter.y / _render.y, 0f)) * proj;
-            _projectionModified = true;
-            _cam.useJitteredProjectionMatrixForTransparentRendering = true;
+            if (_rays != null)
+                _rays.Reconstruct = upscaler == Upscaler.DLSS && s.rayReconstruction && FrameBoostRuntime.RayReconstructionAvailable;
+            _active = true;
         }
 
-        // Without TAA, Post Processing v2 copies the jittered matrix into nonJitteredProjectionMatrix in its OnPreCull. The jitter
-        // then ends up in the motion vectors and the picture shakes. Camera.onPreCull runs later, so we set it right again here.
-        void RepinNonJittered(Camera c)
+        void UpdateRays(FrameBoostSettings s)
         {
-            if (c == _cam && _projectionModified)
-                _cam.nonJitteredProjectionMatrix = _nonJitteredProj;
+            RayEffects effects = _cam.orthographic || RenderPipelineManager.currentPipeline is not UniversalRenderPipeline ? RayEffects.None : FrameBoostRayTracing.Wanted(s);
+            if (FrameBoostRayTracing.Supported && !FrameBoostRayTracingFeature.InBuild && !s.pathTracing && (s.rayShadows || s.rayAmbientOcclusion || s.rayGlobalIllumination || s.rayReflections))
+                WarnOnce("the renderer had no active FrameBoost Ray Tracing feature when the game was built", "Ray tracing");
+            if (effects == RayEffects.None)
+            {
+                ReleaseRays();
+                return;
+            }
+            _rays ??= FrameBoostRayTracing.Create(_cam);
+            if (_rays == null)
+                return;
+            _rays.Reconstruct = false;
+            _rays.Regenerate = s.rayRegeneration && FrameBoostRuntime.RayRegenerationAvailable || FrameBoostRayTracing.RegenerateAnyway;
+            _rays.Enqueue(_cam.GetUniversalAdditionalCameraData().scriptableRenderer, effects);
+        }
+
+        void ReleaseRays()
+        {
+            _rays?.Dispose();
+            _rays = null;
+        }
+
+        void OnEndCamera(ScriptableRenderContext context, Camera cam)
+        {
+            if (cam != _cam || Rendering != this)
+                return;
+            Rendering = null;
+            cam.allowMSAA = _savedMsaa;
+            (RenderPipelineManager.currentPipeline as UniversalRenderPipeline)?.SetUpscaler(_previousUpscaler);
+        }
+
+        // URP only tells the name of the active upscaler. "" turns it off.
+        static string IdOf(string name)
+        {
+            foreach (var entry in UpscalerRegistry.s_RegisteredUpscalers)
+                if (entry.Value.DisplayName == name)
+                    return entry.Key;
+            return "";
+        }
+
+        // In these cases URP would render at the small size and then skip the upscaler without a word (UpscalerPostProcessPass.cs and
+        // UniversalCameraData.IsTemporalAAEnabled).
+        bool CanRun(ref Upscaler upscaler)
+        {
+            Rect r = _cam.rect;
+            string reason = null;
+            UniversalAdditionalCameraData data = _cam.GetUniversalAdditionalCameraData();
+            if (data.renderType == CameraRenderType.Overlay)
+                reason = "this is an overlay camera";
+            else if (data.cameraStack != null && data.cameraStack.Count > 0)
+                reason = "this camera has overlay cameras in its stack";
+            else if (_cam.allowDynamicResolution)
+                reason = "Allow Dynamic Resolution is on";
+            else if (UniversalRenderPipeline.asset.renderScale > 1f)
+                reason = "the Render Scale in the URP asset is above 1";
+            else if (r.x > 1e-4f || r.y > 1e-4f || r.width < 1f - 1e-4f || r.height < 1f - 1e-4f)
+                reason = "the viewport is not the full screen";
+            if (reason != null)
+            {
+                WarnOnce(reason);
+                return false;
+            }
+            if (upscaler != Upscaler.Off && !data.renderPostProcessing)
+            {
+                upscaler = Upscaler.Off;
+                WarnOnce("Post Processing is off on this camera", "Upscaling");
+                return _frameGen;
+            }
+            _warned = null;
+            return true;
         }
 
         bool ClaimOwnership()
         {
             if (s_owner != null && s_owner != this && s_owner.isActiveAndEnabled && s_owner._active)
             {
-                if (!_warnedOwner)
-                {
-                    _warnedOwner = true;
-                    Debug.LogWarning($"[FrameBoost] {name}: '{s_owner.name}' already uses FrameBoost; only one FrameBoost Camera can be active.");
-                }
+                WarnOnce($"'{s_owner.name}' already uses it, and only one camera can");
                 return false;
             }
             s_owner = this;
             return true;
         }
 
+        void WarnOnce(string reason, string what = "FrameBoost")
+        {
+            if (_warned == reason)
+                return;
+            _warned = reason;
+            Debug.LogWarning($"[FrameBoost] {what} is off for '{name}': {reason}.", this);
+        }
+
         void Deactivate()
         {
-            RestoreCamera();
-            if (_cam != null)
-                _render = _display = new Vector2Int(Mathf.Max(1, _cam.pixelWidth), Mathf.Max(1, _cam.pixelHeight));
-            if (_cameraStateApplied && _cam != null)
-            {
-                _cam.depthTextureMode = _savedDepthMode;
-                _cam.allowMSAA = _savedMsaa;
-                _cameraStateApplied = false;
-            }
-            if (s_owner == this)
-            {
-                SetMipBias(0f);
-                s_owner = null;
-            }
+            _render = _display = new Vector2Int(_cam.pixelWidth, _cam.pixelHeight);
             _active = false;
-            _wasActive = false;
+            if (s_owner == this)
+                s_owner = null;
         }
 
-        // Split screen is not supported: the output covers the whole back buffer.
-        bool IsFullScreenRect()
+        class PassData
         {
-            Rect r = _originalRect;
-            bool full = Mathf.Abs(r.x) < 1e-4f && Mathf.Abs(r.y) < 1e-4f && Mathf.Abs(r.width - 1f) < 1e-4f && Mathf.Abs(r.height - 1f) < 1e-4f;
-            if (!full && !_warnedRect)
+            public FrameBoostCamera owner;
+            public TextureHandle color, depth, motion, result;
+            public IntPtr frame;
+            public float exposure, sharpness;
+            public bool dlss5, squeeze, guides;
+        }
+
+        internal void Record(RenderGraph graph, UpscalingIO io)
+        {
+            // URP makes no motion vectors when its temporal part is off for a reason that CanRun doesn't know.
+            if (!io.motionVectorColor.IsValid())
             {
-                _warnedRect = true;
-                Debug.LogWarning($"[FrameBoost] {name}: camera viewport rect {r} is not full screen; upscaling and frame generation are disabled for this camera.");
-            }
-            return full;
-        }
-
-        void OnPostRender()
-        {
-            // In case OnRenderImage didn't run.
-            RestoreCamera();
-        }
-
-        // Must be the last image effect on the camera.
-        void OnRenderImage(RenderTexture src, RenderTexture dest)
-        {
-            RestoreCamera();
-            if (!_active || _color == null || src == null)
-            {
-                Graphics.Blit(src, dest);
+                WarnOnce("URP has no motion vectors for it");
+                _reset = true;
                 return;
             }
-
-            // DLSS 5 gives wrong colours for values above 1 (CONVENTIONS.md, section 6).
-            bool squeeze = _upscaling && _hdr && FrameBoostRuntime.Settings.dlss5 && FrameBoostRuntime.Dlss5Available;
-            if (squeeze != _squeeze)
-                _reset = true; // the history has the other brightness range
-            _squeeze = squeeze;
-
-            IntPtr frame = WriteFrame();
-            _cmd.Clear();
-            _cmd.SetGlobalVector(s_renderSizeId, new Vector4(_render.x, _render.y, squeeze ? 1f : 0f, 0f));
-            _cmd.Blit(src, _depth, _mat, (int)Pass.Depth);
-            _cmd.Blit(src, _motion, _mat, (int)Pass.Motion);
-            if (_upscaling)
+            EnsureTargets(io.preUpscaleResolution, io.postUpscaleResolution);
+            // The same number as in URP's UberPostProcessPass. DLSS and FSR want what the tone mapper uses.
+            float exposure = Mathf.Pow(2f, VolumeManager.instance.stack.GetComponent<ColorAdjustments>().postExposure.value);
+            bool dlss5 = FrameBoostRuntime.Settings.dlss5 && FrameBoostRuntime.Dlss5Available;
+            if (dlss5 != (_dlss5 != null))
             {
-                _cmd.Blit(src, _color, _mat, (int)Pass.Color);
-                _cmd.Blit(_color, _output); // plain scaling, in case the upscaler fails
+                Release(ref _dlss5);
+                if (dlss5)
+                    _dlss5 = Create(_display, GraphicsFormat.R16G16B16A16_SFloat, true, "FrameBoost DLSS 5");
+                _pDlss5 = dlss5 ? _dlss5.GetNativeTexturePtr() : IntPtr.Zero;
+                _reset = true;
             }
-            Graphics.ExecuteCommandBuffer(_cmd);
-            // On D3D12 the plugin's commands run before anything Unity has recorded but not submitted yet. Without this flush the
-            // upscaler reads the previous frame, and the plain copy above overwrites its result.
-            GL.Flush();
-            if (_upscaling)
-            {
-                _cmd.Clear();
-                _cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventUpscale, frame);
-                if (FrameBoostRuntime.Settings.dlss5 && FrameBoostRuntime.Dlss5OnAmd)
-                    _cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventDlss5Amd, frame);
-                Graphics.ExecuteCommandBuffer(_cmd);
-            }
+            if (io.resetHistory)
+                _reset = true;
+            bool guides = _rays != null && _rays.Reconstruct && _rays.Size == _render;
+            EnsureGuides(guides);
 
-            if (_upscaling)
-                Graphics.Blit(_output, dest, _mat, (int)Pass.Flip);
-            else
-                Graphics.Blit(src, dest);
-
-            // Also sent while generation is off, so the plugin can turn it off properly.
-            if (FrameBoostRuntime.FrameGenAvailable)
-            {
-                _cmd.Clear();
-                if (_frameGen && _hudless != null)
-                {
-                    bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
-                    if (_upscaling)
-                    {
-                        // Streamline wants hudless in the back buffer's colour space. In Linear projects that means sRGB encoded, and
-                        // _hudless has no sRGB view that would do it for us.
-                        if (linear) _cmd.Blit(_output, _hudless, _mat, (int)Pass.EncodeSrgb);
-                        else _cmd.Blit(_output, _hudless, _mat, (int)Pass.Copy);
-                    }
-                    else
-                    {
-                        _cmd.Blit(src, _hudless, _mat, (int)(linear ? Pass.FlipEncodeSrgb : Pass.Flip));
-                    }
-                    // Flush again, or the copy runs after the plugin's commands and the texture is in the wrong state (RENDER_TARGET).
-                    Graphics.ExecuteCommandBuffer(_cmd);
-                    GL.Flush();
-                    _cmd.Clear();
-                }
-                _cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventFrameGeneration, frame);
-                Graphics.ExecuteCommandBuffer(_cmd);
-                FrameBoostRuntime.NoteFrameGenerationEvent(_frameGen);
-            }
-            _reset = false;
+            TextureDesc desc = io.cameraColor.GetDescriptor(graph);
+            desc.name = "FrameBoost Result";
+            desc.width = _display.x;
+            desc.height = _display.y;
+            desc.clearBuffer = false;
+            // URP's 32-bit HDR format rounds down on every write, blue by up to 3 %.
+            if (desc.format == GraphicsFormat.B10G11R11_UFloatPack32)
+                desc.format = GraphicsFormat.R16G16B16A16_SFloat;
+            using IUnsafeRenderGraphBuilder builder = graph.AddUnsafePass("FrameBoost", out PassData data);
+            data.owner = this;
+            data.color = io.cameraColor;
+            data.depth = io.cameraDepth;
+            data.motion = io.motionVectorColor;
+            data.result = graph.CreateTexture(desc);
+            data.frame = _frame = WriteFrame(io.subpixelJitter);
+            data.exposure = exposure;
+            // FSR sharpens itself. DLSS has no sharpening any more, so it gets the same one from us.
+            data.sharpness = _lastUpscaler == Upscaler.DLSS ? FrameBoostRuntime.Settings.fsrSharpness : 0f;
+            data.dlss5 = dlss5;
+            data.squeeze = dlss5 && _hdr;
+            data.guides = guides;
+            builder.UseTexture(data.color);
+            builder.UseTexture(data.depth);
+            builder.UseTexture(data.motion);
+            builder.UseTexture(data.result, AccessFlags.WriteAll);
+            builder.SetRenderFunc(static (PassData d, UnsafeGraphContext c) => d.owner.Execute(d, CommandBufferHelpers.GetNativeCommandBuffer(c.cmd)));
+            io.cameraColor = data.result;
         }
 
-        // Fills the next ring slot and returns its address.
-        unsafe IntPtr WriteFrame()
+        void Execute(PassData d, CommandBuffer cmd)
+        {
+            CopyInputs(d, cmd);
+            if (d.guides)
+            {
+                _rays.SetGuides(_props);
+                cmd.SetRenderTarget(_guideTargets, _guideTargets[0]);
+                Draw(cmd, _color, _render, Pass.Guides);
+            }
+            cmd.SetRenderTarget(_exposure);
+            cmd.ClearRenderTarget(false, true, new Color(d.exposure, 0f, 0f));
+            // Plain scaling, in case the upscaler fails.
+            cmd.SetRenderTarget(_output);
+            Draw(cmd, _color, _display, Pass.Scale);
+            cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventUpscale, d.frame);
+            // DLSS 5 gives wrong colours for values above 1 (CONVENTIONS.md, section 6), and it can't be told the exposure.
+            float squeeze = d.squeeze ? d.exposure : 0f;
+            if (d.dlss5)
+            {
+                cmd.SetRenderTarget(_dlss5);
+                Draw(cmd, _output, _display, Pass.Dlss5, squeeze, true);
+                cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventDlss5, d.frame);
+            }
+            // x: the strength as FSR 3.1 calculates it from the same slider, 0 = off. y: the exposure.
+            _props.SetVector(s_sharpenId, new Vector4(d.sharpness > 0f ? Mathf.Pow(2f, 2f * d.sharpness - 2f) : 0f, d.exposure));
+            _props.SetTexture(s_dlss5Id, d.dlss5 ? _dlss5 : _output);
+            cmd.SetRenderTarget(d.result);
+            Draw(cmd, _output, _display, Pass.Result, squeeze, d.dlss5);
+        }
+
+        void CopyInputs(PassData d, CommandBuffer cmd)
+        {
+            _props.SetTexture(s_depthId, d.depth);
+            _props.SetTexture(s_motionId, d.motion);
+            cmd.SetRenderTarget(_inputs, _inputs[0]);
+            Draw(cmd, d.color.IsValid() ? d.color : Texture2D.blackTexture, _render, Pass.Inputs);
+        }
+
+        sealed class FrameGenerationPass : ScriptableRenderPass
+        {
+            readonly FrameBoostCamera _owner;
+
+            public FrameGenerationPass(FrameBoostCamera owner)
+            {
+                _owner = owner;
+                renderPassEvent = RenderPassEvent.AfterRendering;
+                ConfigureInput(ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Motion);
+            }
+
+            public override void RecordRenderGraph(RenderGraph graph, ContextContainer frameData) =>
+                _owner.RecordFrameGeneration(graph, frameData.Get<UniversalResourceData>(), frameData.Get<UniversalCameraData>());
+        }
+
+        void RecordFrameGeneration(RenderGraph graph, UniversalResourceData urp, UniversalCameraData camera)
+        {
+            if (!urp.motionVectorColor.IsValid() || !urp.cameraDepthTexture.IsValid())
+                return;
+            if (_ui != null)
+                RecordUi(graph, camera);
+            using IUnsafeRenderGraphBuilder builder = graph.AddUnsafePass("FrameBoost Frame Generation", out PassData data);
+            data.owner = this;
+            data.color = data.depth = data.motion = TextureHandle.nullHandle;
+            if (_frame == IntPtr.Zero)
+            {
+                TextureDesc size = urp.motionVectorColor.GetDescriptor(graph);
+                EnsureTargets(new Vector2Int(size.width, size.height), _display);
+                _frame = WriteFrame(Vector2.zero);
+                data.depth = urp.cameraDepthTexture;
+                data.motion = urp.motionVectorColor;
+                builder.UseTexture(data.depth);
+                builder.UseTexture(data.motion);
+            }
+            data.frame = _frame;
+            builder.UseTexture(urp.backBufferColor);
+            builder.AllowPassCulling(false);
+            builder.SetRenderFunc(static (PassData d, UnsafeGraphContext c) =>
+                d.owner.ExecuteFrameGeneration(d, CommandBufferHelpers.GetNativeCommandBuffer(c.cmd)));
+            FrameBoostRuntime.NoteFrameGenerationEvent();
+        }
+
+        sealed class UiData
+        {
+            public FrameBoostCamera owner;
+            public RendererListHandle list;
+            public bool any;
+        }
+
+        // The same UI that URP draws onto the picture afterwards, but on nothing, to know how solid it is.
+        void RecordUi(RenderGraph graph, UniversalCameraData camera)
+        {
+            using IUnsafeRenderGraphBuilder builder = graph.AddUnsafePass("FrameBoost UI", out UiData data);
+            data.owner = this;
+            data.any = camera.rendersOverlayUI;
+            if (data.any)
+            {
+                data.list = graph.CreateUIOverlayRendererList(camera.camera, UISubset.UIToolkit_UGUI);
+                builder.UseRendererList(data.list);
+            }
+            builder.UseAllGlobalTextures(true); // UI can have shaders of its own
+            builder.AllowPassCulling(false);
+            builder.SetRenderFunc(static (UiData d, UnsafeGraphContext c) =>
+            {
+                c.cmd.SetRenderTarget(d.owner._ui);
+                c.cmd.ClearRenderTarget(true, true, Color.clear);
+                if (d.any)
+                    c.cmd.DrawRendererList(d.list);
+            });
+        }
+
+        internal static void FinishUi(CommandBuffer cmd)
+        {
+            FrameBoostCamera c = s_owner;
+            if (c == null || c._uiAlpha == null || c._frame == IntPtr.Zero)
+                return;
+            cmd.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+            cmd.Blit(BuiltinRenderTextureType.CameraTarget, c._final);
+            c._props.SetTexture(s_uiId, c._ui);
+            c._props.SetTexture(s_dlss5Id, c._hudless);
+            cmd.SetRenderTarget(c._uiAlpha);
+            c.Draw(cmd, c._final, c._display, Pass.UiAlpha);
+            cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventUiAlpha, c._frame);
+        }
+
+        void ExecuteFrameGeneration(PassData d, CommandBuffer cmd)
+        {
+            if (d.depth.IsValid())
+                CopyInputs(d, cmd);
+            if (_hudless != null)
+            {
+                // An exact copy of the back buffer: sRGB values and top-down. Unity copies what is bound, so bind it first.
+                cmd.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+                cmd.Blit(BuiltinRenderTextureType.CameraTarget, _hudless);
+            }
+            cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventFrameGeneration, d.frame);
+        }
+
+        void Draw(CommandBuffer cmd, Texture source, Vector2Int targetSize, Pass pass, float squeeze = 0f, bool dlss5 = false)
+        {
+            _props.SetTexture(s_colorId, source);
+            _props.SetVector(s_sizeId, new Vector4(targetSize.x, targetSize.y, squeeze, dlss5 && QualitySettings.activeColorSpace == ColorSpace.Linear ? 1f : 0f));
+            cmd.DrawProcedural(Matrix4x4.identity, _mat, (int)pass, MeshTopology.Triangles, 3, 1, _props);
+        }
+
+        unsafe IntPtr WriteFrame(Vector2 jitter)
         {
             IntPtr slot = s_ring + Marshal.SizeOf<NativeFrame>() * s_ringSlot;
             s_ringSlot = (s_ringSlot + 1) % RingSize;
             var f = (NativeFrame*)slot;
             *f = default;
 
-            // false: our textures are top-down like the back buffer, so no render texture flip.
-            Matrix4x4 proj = GL.GetGPUProjectionMatrix(_upscaling ? _cam.nonJitteredProjectionMatrix : _cam.projectionMatrix, false);
+            // URP keeps its jitter out of the camera, so this matrix has none. false: our textures are top-down like the back buffer,
+            // so no render texture flip.
+            Matrix4x4 proj = GL.GetGPUProjectionMatrix(_cam.projectionMatrix, false);
             Matrix4x4 viewProj = proj * _cam.worldToCameraMatrix;
-            bool reset = _reset || !_havePrev;
-            Matrix4x4 clipToPrevClip = (reset ? viewProj : _prevViewProj) * viewProj.inverse;
+            Matrix4x4 clipToPrevClip = (_reset ? viewProj : _prevViewProj) * viewProj.inverse;
             _prevViewProj = viewProj;
-            _havePrev = true;
 
             FrameFlags flags = FrameFlags.None;
-            if (reset) flags |= FrameFlags.Reset;
+            if (_reset) flags |= FrameFlags.Reset;
             if (FrameBoostRuntime.GameplayFrames) flags |= FrameFlags.Gameplay;
             if (SystemInfo.usesReversedZBuffer) flags |= FrameFlags.DepthInverted;
             if (_frameGen) flags |= FrameFlags.GenerateFrames; // copied now, the render thread must not read the settings
+            _reset = false;
             f->frameIndex = FrameBoostRuntime.FrameIndex;
             f->flags = (uint)flags;
             f->color = _pColor;
             f->depth = _pDepth;
             f->motion = _pMotion;
+            f->exposure = _pExposure;
             f->output = _pOutput;
-            f->hudless = _frameGen ? _pHudless : IntPtr.Zero;
+            f->dlss5 = _pDlss5;
+            f->hudless = _pHudless;
+            f->uiAlpha = _pUiAlpha;
+            f->albedo = _pGuides[0];
+            f->specularAlbedo = _pGuides[1];
+            f->normalRoughness = _pGuides[2];
+            f->specularHit = _pGuides[3];
             f->renderWidth = (uint)_render.x;
             f->renderHeight = (uint)_render.y;
             f->outputWidth = (uint)_display.x;
             f->outputHeight = (uint)_display.y;
             // FSR and DLSS count y downwards, Unity upwards.
-            f->jitterX = _jitter.x;
-            f->jitterY = -_jitter.y;
-            // Unity stores current minus previous with y up. The plugin wants previous minus current with y down.
+            f->jitterX = jitter.x;
+            f->jitterY = -jitter.y;
+            // URP stores current minus previous with y up. The plugin wants previous minus current with y down.
             f->mvScaleX = -1f;
             f->mvScaleY = 1f;
             f->frameTimeMs = Time.unscaledDeltaTime * 1000f;
@@ -419,6 +534,8 @@ namespace FrameBoost
             WriteTransposed(f->clipToView, proj.inverse);
             WriteTransposed(f->clipToPrevClip, clipToPrevClip);
             WriteTransposed(f->prevClipToClip, clipToPrevClip.inverse);
+            WriteTransposed(f->worldToView, _cam.worldToCameraMatrix);
+            WriteTransposed(f->viewToWorld, _cam.cameraToWorldMatrix);
             Transform t = _cam.transform;
             Write3(f->cameraPos, t.position);
             Write3(f->cameraUp, t.up);
@@ -441,56 +558,92 @@ namespace FrameBoost
             dst[2] = v.z;
         }
 
-        // Safe to call more than once.
-        void RestoreCamera()
+        void EnsureTargets(Vector2Int render, Vector2Int display)
         {
-            _prepared = false;
-            if (_cam == null)
+            _render = render;
+            _display = display;
+            if (_depth != null && _targetsFor == (render, display, _upscaling))
                 return;
-            if (_rectModified)
+            FrameBoostRuntime.FrameGenerationOffNow();
+            ReleaseTargets();
+            _targetsFor = (render, display, _upscaling);
+            _depth = Create(render, GraphicsFormat.R32_SFloat, false, "FrameBoost Depth");
+            _motion = Create(render, GraphicsFormat.R16G16_SFloat, false, "FrameBoost Motion");
+            _inputs = new RenderTargetIdentifier[] { _depth, _motion };
+            // GetNativeTexturePtr waits for the render thread, so ask only once.
+            _pDepth = _depth.GetNativeTexturePtr();
+            _pMotion = _motion.GetNativeTexturePtr();
+            if (_upscaling)
             {
-                _cam.rect = _originalRect;
-                _rectModified = false;
+                _color = Create(render, GraphicsFormat.R16G16B16A16_SFloat, false, "FrameBoost Color");
+                _exposure = Create(Vector2Int.one, GraphicsFormat.R32_SFloat, false, "FrameBoost Exposure");
+                _output = Create(display, GraphicsFormat.R16G16B16A16_SFloat, true, "FrameBoost Output");
+                _inputs = new RenderTargetIdentifier[] { _depth, _motion, _color };
+                _pColor = _color.GetNativeTexturePtr();
+                _pExposure = _exposure.GetNativeTexturePtr();
+                _pOutput = _output.GetNativeTexturePtr();
             }
-            if (_aspectModified)
+            _reset = true;
+        }
+
+        void EnsureGuides(bool needed)
+        {
+            if (needed == (_guides[0] != null))
+                return;
+            ReleaseGuides();
+            _reset = true;
+            if (!needed)
+                return;
+            _guides[0] = Create(_render, GraphicsFormat.R8G8B8A8_UNorm, false, "FrameBoost Guide Albedo");
+            _guides[1] = Create(_render, GraphicsFormat.R16G16B16A16_SFloat, false, "FrameBoost Guide Specular");
+            _guides[2] = Create(_render, GraphicsFormat.R16G16B16A16_SFloat, false, "FrameBoost Guide Normal");
+            _guides[3] = Create(_render, GraphicsFormat.R16_SFloat, false, "FrameBoost Guide Hit");
+            _guideTargets = new RenderTargetIdentifier[4];
+            for (int i = 0; i < 4; i++)
             {
-                // Setting aspect makes it fixed. Go back to automatic if it was.
-                if (_aspectWasAuto) _cam.ResetAspect();
-                else _cam.aspect = _savedAspect;
-                _aspectModified = false;
-            }
-            if (_projectionModified)
-            {
-                // Setting projectionMatrix turns usePhysicalProperties off.
-                if (_wasPhysical) _cam.usePhysicalProperties = true;
-                else _cam.ResetProjectionMatrix();
-                _projectionModified = false;
+                _pGuides[i] = _guides[i].GetNativeTexturePtr();
+                _guideTargets[i] = _guides[i];
             }
         }
 
-        void EnsureTargets()
+        void ReleaseGuides()
         {
-            // Depends on the setting, not on GameplayFrames, or every menu would reallocate.
-            bool needHudless = FrameBoostRuntime.FrameGenAvailable && FrameBoostRuntime.Settings.frameGeneration && HudlessSupported();
-            if (_color != null && _color.width == _render.x && _color.height == _render.y && _output.width == _display.x &&
-                _output.height == _display.y && (_hudless != null) == needHudless)
+            for (int i = 0; i < 4; i++)
+            {
+                Release(ref _guides[i]);
+                _pGuides[i] = IntPtr.Zero;
+            }
+        }
+
+        // Depends on the setting and not on GameplayFrames, or every menu would recreate the texture.
+        void EnsureHudless()
+        {
+            // Only for 8-bit back buffers. HDR screens use another format, and there Frame Generation runs without this texture.
+            int format = FrameBoostRuntime.Caps.backbufferFormat; // 28: R8G8B8A8, 87: B8G8R8A8
+            bool need = FrameBoostRuntime.FrameGenAvailable && FrameBoostRuntime.Settings.frameGeneration && (format == 28 || format == 87);
+            if (need == (_hudless != null) && (!need || (_hudless.width == _display.x && _hudless.height == _display.y)))
                 return;
-            // Frame generation may still use the old textures.
-            if (s_owner == this)
-                FrameBoostRuntime.FrameGenerationOffNow();
-            ReleaseTargets();
-            _color = Create(_render, GraphicsFormat.R16G16B16A16_SFloat, false, "FrameBoost Color");
-            _depth = Create(_render, GraphicsFormat.R32_SFloat, false, "FrameBoost Depth");
-            _motion = Create(_render, GraphicsFormat.R16G16_SFloat, false, "FrameBoost Motion");
-            _output = Create(_display, GraphicsFormat.R16G16B16A16_SFloat, true, "FrameBoost Output");
-            _hudless = needHudless ? Create(_display, GraphicsFormat.R8G8B8A8_UNorm, false, "FrameBoost Hudless") : null;
-            // GetNativeTexturePtr waits for the render thread, so ask only once.
-            _pColor = _color.GetNativeTexturePtr();
-            _pDepth = _depth.GetNativeTexturePtr();
-            _pMotion = _motion.GetNativeTexturePtr();
-            _pOutput = _output.GetNativeTexturePtr();
-            _pHudless = _hudless != null ? _hudless.GetNativeTexturePtr() : IntPtr.Zero;
-            _reset = true;
+            FrameBoostRuntime.FrameGenerationOffNow();
+            ReleaseHudless();
+            if (!need)
+                return;
+            _hudless = Create(_display, GraphicsFormat.R8G8B8A8_UNorm, false, "FrameBoost Hudless");
+            _pHudless = _hudless.GetNativeTexturePtr();
+            if (FrameBoostRuntime.Caps.fgProviderActive != (int)FrameGenProvider.DLSSG)
+                return;
+            _ui = new RenderTexture(_display.x, _display.y, GraphicsFormat.R8G8B8A8_SRGB, SystemInfo.GetGraphicsFormat(DefaultFormat.DepthStencil)) { name = "FrameBoost UI", hideFlags = HideFlags.HideAndDontSave };
+            _final = Create(_display, GraphicsFormat.R8G8B8A8_UNorm, false, "FrameBoost Final");
+            _uiAlpha = Create(_display, GraphicsFormat.R8_UNorm, false, "FrameBoost UI Alpha");
+            _pUiAlpha = _uiAlpha.GetNativeTexturePtr();
+        }
+
+        void ReleaseHudless()
+        {
+            Release(ref _hudless);
+            Release(ref _ui);
+            Release(ref _final);
+            Release(ref _uiAlpha);
+            _pHudless = _pUiAlpha = IntPtr.Zero;
         }
 
         static RenderTexture Create(Vector2Int size, GraphicsFormat format, bool uav, string name)
@@ -508,81 +661,23 @@ namespace FrameBoost
 
         void ReleaseTargets()
         {
-            foreach (RenderTexture rt in new[] { _color, _depth, _motion, _output, _hudless })
-            {
-                if (rt == null)
-                    continue;
-                rt.Release();
-                Destroy(rt);
-            }
-            _color = _depth = _motion = _output = _hudless = null;
-            _pColor = _pDepth = _pMotion = _pOutput = _pHudless = IntPtr.Zero;
+            Release(ref _color);
+            Release(ref _depth);
+            Release(ref _motion);
+            Release(ref _exposure);
+            Release(ref _output);
+            Release(ref _dlss5);
+            ReleaseGuides();
+            _pColor = _pExposure = _pOutput = _pDlss5 = IntPtr.Zero;
         }
 
-        // Only for 8-bit back buffers: DXGI R8G8B8A8 = 28, B8G8R8A8 = 87. FSR accepts RGBA8 hudless with a BGRA8 back buffer.
-        static bool HudlessSupported()
+        static void Release(ref RenderTexture rt)
         {
-            int format = FrameBoostRuntime.Caps.backbufferFormat;
-            return format == 28 || format == 87;
-        }
-
-        // By name, because Post Processing v2 may not be installed. The list is reused since this runs every frame.
-        static readonly List<MonoBehaviour> s_behaviours = new List<MonoBehaviour>();
-        bool HasPostProcessLayer()
-        {
-            GetComponents(s_behaviours);
-            foreach (MonoBehaviour b in s_behaviours)
-                if (b != null && b.enabled && b.GetType().FullName == "UnityEngine.Rendering.PostProcessing.PostProcessLayer")
-                    return true;
-            return false;
-        }
-
-        void CheckPostProcessLayer()
-        {
-            foreach (MonoBehaviour b in GetComponents<MonoBehaviour>())
-            {
-                if (b == null || b.GetType().FullName != "UnityEngine.Rendering.PostProcessing.PostProcessLayer")
-                    continue;
-                if (b.GetType().GetField("finalBlitToCameraTarget")?.GetValue(b) is bool direct && direct)
-                    Debug.LogWarning($"[FrameBoost] {name}: PostProcessLayer 'Directly to Camera Target' is on; it discards FrameBoost's output. Turn it off.", this);
-            }
-        }
-
-        // Radical inverse, 0 to 1.
-        static float Halton(int index, int radix)
-        {
-            float result = 0f, fraction = 1f / radix;
-            while (index > 0)
-            {
-                result += (index % radix) * fraction;
-                index /= radix;
-                fraction /= radix;
-            }
-            return result;
-        }
-
-        // Lower mip bias keeps textures sharp at the smaller render size. It covers every texture loaded right now;
-        // OnSceneLoaded repeats it for new scenes. 0 puts the original values back.
-        static void SetMipBias(float bias)
-        {
-            if (Mathf.Approximately(bias, s_appliedMipBias))
+            if (rt == null)
                 return;
-            s_appliedMipBias = bias;
-            foreach (Texture2D tex in Resources.FindObjectsOfTypeAll<Texture2D>())
-            {
-                if (tex == null || tex.mipmapCount <= 1)
-                    continue;
-                if (!s_originalMipBias.TryGetValue(tex, out float original))
-                {
-                    if (bias == 0f)
-                        continue;
-                    original = tex.mipMapBias;
-                    s_originalMipBias[tex] = original;
-                }
-                tex.mipMapBias = original + bias;
-            }
-            if (bias == 0f)
-                s_originalMipBias.Clear();
+            rt.Release();
+            Destroy(rt);
+            rt = null;
         }
     }
 }

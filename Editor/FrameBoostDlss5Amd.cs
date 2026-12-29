@@ -1,8 +1,5 @@
-// Adds DLSS 5 for AMD Radeon RX 9000 to a build.
-//
-// The engine is in DLSS5-AMD~, a folder Unity doesn't import. The network itself belongs to NVIDIA and isn't in the package, so
-// DLSSNR-AMD's converter takes it from your own nvngx_dlssnr.dll. The result is kept in Library/FrameBoost/dlss5-amd until that
-// file changes. Without nvngx_dlssnr.dll in the project, nothing of this goes into the build.
+// The network belongs to NVIDIA and isn't in the package, so DLSSNR-AMD's converter takes it from your own nvngx_dlssnr.dll. The
+// result is kept in Library/FrameBoost/dlss5-amd until that file changes.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -10,6 +7,8 @@ using System.Linq;
 using System.Text;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("FrameBoost.Editor.Tests")]
+
+#pragma warning disable UAL0010, UAL0013 // Unity 6.7: these static values are kept between Play sessions on purpose
 
 namespace FrameBoost.Editor
 {
@@ -20,12 +19,11 @@ namespace FrameBoost.Editor
         internal const string Converter = "dlssnr_extract_model.exe";
         // The first one is faster, but only version 310.9.16 has it. Same order as in src~/amd/fb_nr_amd.cpp.
         static readonly string[] Models = { "CC_SMALL_FP8.bin", "CC_SILVER_AARDWOLD.bin" };
-        internal static string CacheFolder = "Library/FrameBoost/dlss5-amd"; // in the project folder
+        internal static string CacheFolder = "Library/FrameBoost/dlss5-amd";
 
         public static string PackageFolder => Path.Combine(
             UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(FrameBoostDlss5Amd).Assembly)?.resolvedPath ?? "", "DLSS5-AMD~");
 
-        /// <summary>Removes what the last build into this folder left behind.</summary>
         public static void RemoveFromBuild(string pluginDir)
         {
             File.Delete(Path.Combine(pluginDir, EngineFile));
@@ -52,7 +50,6 @@ namespace FrameBoost.Editor
             return null;
         }
 
-        // Returns null when it worked, otherwise the reason.
         internal static string Convert(string dlss5File, string converter)
         {
             string stamp = Path.Combine(CacheFolder, "source.txt");

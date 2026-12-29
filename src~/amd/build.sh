@@ -5,7 +5,7 @@
 #   docker run --rm -v "%cd%\..:/src~" frameboost-amd
 # On Linux or WSL: install g++-mingw-w64-x86-64, set VULKAN_HEADERS to a Vulkan-Headers v1.4.363 checkout, run ./build.sh
 # Result: FrameBoostNrAmd.dll and dlssnr_extract_model.exe in src~/bin. To use them, copy both into DLSS5-AMD~.
-# ./build.sh test builds bin/amd_test/FrameBoostNrAmd.dll instead, which accepts other graphics cards. Never ship that one.
+# ./build.sh test builds bin/amd_test/FrameBoostNrAmd.dll instead, which accepts other graphics cards. Don't ship that one.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 engine=${NR_ENGINE:-$here/../third_party/dlssnr-amd}

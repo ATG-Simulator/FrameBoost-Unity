@@ -1,16 +1,14 @@
-// Moves the objects of the test scene. Every position depends only on ArtifactBenchClock.Time, so a frozen clock gives the same
-// picture every time and two runs can be compared.
+// Every position depends only on ArtifactBenchClock.Time, so a frozen clock gives the same picture every time.
 using UnityEngine;
 
 #pragma warning disable UAL0010, UAL0013 // Unity 6.7: static values are kept between Play sessions; ArtifactBench.Awake sets them all again
 
 namespace FrameBoost.Samples
 {
-    /// <summary>Uses Time.time when there is no <see cref="ArtifactBench"/> in the scene.</summary>
     public static class ArtifactBenchClock
     {
-        public static bool Driven;   // ArtifactBench sets the time
-        public static bool Frozen;   // stops the objects, not the camera
+        public static bool Driven;
+        public static bool Frozen;
         static float s_time;
 
         public static float Time { get => Driven ? s_time : UnityEngine.Time.time; set => s_time = value; }
@@ -27,6 +25,7 @@ namespace FrameBoost.Samples
             Pendulum,   // amplitude = degrees, speed = Hz
             ScrollUV,   // speed = UV per second. Has no motion vectors, on purpose
             Blink,      // amplitude = brightness, speed = Hz
+            Particles,
         }
 
         public Kind kind = Kind.Spin;
@@ -41,7 +40,9 @@ namespace FrameBoost.Samples
         MaterialPropertyBlock _mpb;
         Vector4 _st;
         Color _emission;
-        static readonly int s_mainTexST = Shader.PropertyToID("_MainTex_ST");
+        ParticleSystem _particles;
+        float _shown = -1f;
+        static readonly int s_baseMapST = Shader.PropertyToID("_BaseMap_ST");
         static readonly int s_emission = Shader.PropertyToID("_EmissionColor");
 
         void Awake()
@@ -49,6 +50,7 @@ namespace FrameBoost.Samples
             _pos = transform.localPosition;
             _rot = transform.localRotation;
             _renderer = GetComponent<Renderer>();
+            _particles = GetComponent<ParticleSystem>();
             if (_renderer != null && _renderer.sharedMaterial != null)
             {
                 Material m = _renderer.sharedMaterial;
@@ -81,10 +83,17 @@ namespace FrameBoost.Samples
                     transform.localRotation = _rot * Quaternion.AngleAxis(amplitude * Mathf.Sin(2f * Mathf.PI * speed * t), a);
                     break;
                 case Kind.ScrollUV:
-                    SetBlock(s_mainTexST, new Vector4(_st.x, _st.y, _st.z + axis.x * speed * t, _st.w + axis.y * speed * t));
+                    SetBlock(s_baseMapST, new Vector4(_st.x, _st.y, _st.z + axis.x * speed * t, _st.w + axis.y * speed * t));
                     break;
                 case Kind.Blink:
                     SetBlock(s_emission, (Mathf.Repeat(speed * t, 1f) < 0.5f ? amplitude : 0f) * _emission);
+                    break;
+                case Kind.Particles:
+                    if (_shown < 0f || t < _shown || t > _shown + 1f)
+                        _particles.Simulate(t + 6f, true, true);
+                    else if (t > _shown)
+                        _particles.Simulate(t - _shown, true, false, false);
+                    _shown = t;
                     break;
             }
         }

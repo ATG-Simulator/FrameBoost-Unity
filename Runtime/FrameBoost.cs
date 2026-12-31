@@ -8,7 +8,7 @@ using UnityEngine.PlayerLoop;
 using UnityEngine.Rendering;
 
 #pragma warning disable UAL0010, UAL0013 // static values stay when Play mode starts again
-#if !(UNITY_STANDALONE_WIN || UNITY_EDITOR)
+#if !(UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL)
 #pragma warning disable CS0067, CS0169, CS0414, CS0649 // some fields are only used on Windows
 #endif
 
@@ -132,6 +132,9 @@ namespace FrameBoost
             false;
 #endif
 
+        // A web page with WebGPU. Browsers without it use WebGL 2, and nothing of FrameBoost runs there.
+        internal static bool OnWeb => Application.platform == RuntimePlatform.WebGLPlayer && SystemInfo.graphicsDeviceType == GraphicsDeviceType.WebGPU;
+
         public static bool NativeReady => s_nativeLoaded && s_caps.isD3D12 != 0;
         public static bool IsEditor => s_caps.isEditor != 0;
         public static SwapchainKind Swapchain => (SwapchainKind)s_caps.swapchainKind;
@@ -153,7 +156,11 @@ namespace FrameBoost
         /// </summary>
         public static bool Dlss5OnAmd => NativeReady && s_caps.dlssNrAmdState != 0;
         public static bool RayTracingAvailable =>
+#if UNITY_WEBGL && !UNITY_EDITOR
+            FrameBoostSoftRays.Supported;
+#else
             OnWindows && SystemInfo.supportsRayTracingShaders && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12;
+#endif
         /// <summary>
         /// True if ray traced shadows, ambient occlusion, bounce light and reflections work.
         /// A built game needs the renderer feature "FrameBoost Ray Tracing" for them. Path tracing doesn't need it.
@@ -173,6 +180,8 @@ namespace FrameBoost
         {
             get
             {
+                if (OnWeb)
+                    return Settings.autoUpscaler || Settings.upscaler != Upscaler.Off ? Upscaler.STP : Upscaler.Off;
                 if (!NativeReady)
                     return Upscaler.Off;
                 Upscaler wanted = Settings.autoUpscaler ? (DlssAvailable ? Upscaler.DLSS : Upscaler.FSR) : Settings.upscaler;
@@ -187,7 +196,7 @@ namespace FrameBoost
         public static bool EffectiveFrameGeneration => FrameGenAvailable && GameplayFrames &&
             FrameBoostRules.Runs(Settings.frameGeneration, nameof(FrameBoostSettings.frameGeneration), Settings, DlssgAvailable);
 
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Initialize()
         {
@@ -260,7 +269,7 @@ namespace FrameBoost
         /// <summary>Goes back to the start settings of the FrameBoostCamera, or to our defaults if it has none.</summary>
         public static void ResetToDefaults()
         {
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
             Settings = s_start?.Clone() ?? new FrameBoostSettings();
 #else
             Settings = new FrameBoostSettings();
@@ -269,10 +278,10 @@ namespace FrameBoost
             Apply();
         }
 
-        /// <summary>Checks the settings, uses them and saves them. Does nothing on platforms other than Windows.</summary>
+        /// <summary>Checks the settings, uses them and saves them. Does nothing on platforms other than Windows and the web.</summary>
         public static void Apply()
         {
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
             CheckAndSend();
             string json = JsonUtility.ToJson(Settings);
             // Don't save while the player hasn't changed anything. So they get your new start settings when you update the game.
@@ -280,10 +289,12 @@ namespace FrameBoost
                 PlayerPrefs.DeleteKey(PrefsKey);
             else
                 PlayerPrefs.SetString(PrefsKey, json);
+            if (OnWeb)
+                PlayerPrefs.Save(); // the player can close the tab at any time
 #endif
         }
 
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
         static void CheckAndSend()
         {
             if (FrameBoostRules.MakeValid(Settings, DlssgAvailable))
@@ -293,14 +304,14 @@ namespace FrameBoost
         }
 #endif
 
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
         static bool s_lastHdr;
         static int s_gameTargetFrameRate = int.MinValue;
 
         // Reflex can limit the frame rate, but only on NVIDIA cards. For all others we use Unity's own limit. It only works with VSync off.
         static void ApplyFrameLimitFallback()
         {
-            bool useFallback = OnWindows && Settings.frameLimitFps > 0f && !ReflexAvailable;
+            bool useFallback = (OnWindows || OnWeb) && Settings.frameLimitFps > 0f && !ReflexAvailable;
             if (useFallback)
             {
                 if (s_gameTargetFrameRate == int.MinValue)
@@ -353,7 +364,7 @@ namespace FrameBoost
         /// <summary>Saves which Frame Generation the next start of the game uses.</summary>
         public static void SetStartupProvider(FrameGenProvider provider)
         {
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
             if (!s_nativeLoaded)
                 return;
             if (FrameBoostNative.FB_SaveStartupConfig((int)provider, s_startupStreamline, s_startupFfx, s_startupOta, s_startupVerbose) != 0)
@@ -361,9 +372,15 @@ namespace FrameBoost
 #endif
         }
 
+        // how much smaller the picture is with every UpscaleQuality, same numbers as FSR
+        static readonly float[] s_smaller = { 1f, 1.5f, 1.7f, 2f, 3f };
+        internal static float PixelShare(UpscaleQuality q) => 100f / (s_smaller[(int)q] * s_smaller[(int)q]);
+
         public static Vector2Int GetRenderSize(Upscaler upscaler, UpscaleQuality quality, Vector2Int display)
         {
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
+            if (upscaler == Upscaler.STP)
+                return Vector2Int.Max(Vector2Int.one, Vector2Int.RoundToInt((Vector2)display / s_smaller[(int)quality]));
             if (upscaler != Upscaler.Off && s_nativeLoaded)
             {
                 FrameBoostNative.FB_GetRenderSize((int)upscaler, (int)quality, (uint)display.x, (uint)display.y, out uint w, out uint h);
@@ -373,7 +390,7 @@ namespace FrameBoost
             return display;
         }
 
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
         static void RefreshCaps()
         {
             if (s_nativeLoaded)

@@ -144,7 +144,7 @@ More in `FrameBoostRuntime`:
 
 `FrameBoostMaterial` is for [light inside materials](RAY_TRACING.md#light-inside-materials). `Of(material)` reads the values, `ApplyTo(material)` writes them.
 
-All of this also compiles for other platforms. There `EffectiveUpscaler` is `Off`, everything that ends in `Available` is false, and `Apply` does nothing.
+All of this also compiles for other platforms. In a browser most of it works, see [FrameBoost on a web page](WEB.md). Everywhere else `EffectiveUpscaler` is `Off`, everything that ends in `Available` is false, and `Apply` does nothing.
 
 ## Masks
 

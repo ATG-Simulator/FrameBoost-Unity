@@ -1,4 +1,4 @@
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
 // Rays can't use the normal shaders, so every material gets a copy that they can read. The code calls it "twin".
 // For URP's Lit we just copy the values. For all other shaders we draw the material onto a flat square and save the pictures.
 // Lit shaders draw with their G-buffer pass, which has everything. If there is none we use the Meta pass, that one only has color and emission.

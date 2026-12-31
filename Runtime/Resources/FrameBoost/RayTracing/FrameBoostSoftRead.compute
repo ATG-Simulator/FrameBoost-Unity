@@ -1,0 +1,14 @@
+// Copies a mesh that is only on the graphics card. A browser doesn't let us read the mesh itself, but it lets us read the copy.
+#pragma kernel Copy
+
+ByteAddressBuffer _From;
+RWByteAddressBuffer _To;
+uint _Count;
+
+[numthreads(64, 1, 1)]
+void Copy(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.y * 65536 + id.x;
+    if (i < _Count)
+        _To.Store(i * 4, _From.Load(i * 4));
+}

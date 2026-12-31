@@ -365,4 +365,17 @@ Shader "Hidden/FrameBoost/RayHit"
             ENDHLSL
         }
     }
+    SubShader // For browsers. Nobody draws with it, but Unity needs one that works, or the material loses its textures.
+    {
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma only_renderers webgpu
+            #pragma vertex Nothing
+            #pragma fragment Nothing2
+            float4 Nothing() : SV_Position { return 0; }
+            float4 Nothing2() : SV_Target { return 0; }
+            ENDHLSL
+        }
+    }
 }

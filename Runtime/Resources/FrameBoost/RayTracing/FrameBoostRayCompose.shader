@@ -13,7 +13,7 @@ Shader "Hidden/FrameBoost/RayCompose"
         {
             Name "Compose"
             HLSLPROGRAM
-            #pragma only_renderers d3d11
+            #pragma only_renderers d3d11 webgpu
             #pragma target 5.0
             #pragma vertex Vert
             #pragma fragment Frag

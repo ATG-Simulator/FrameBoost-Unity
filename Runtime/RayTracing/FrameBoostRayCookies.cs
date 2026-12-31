@@ -1,4 +1,4 @@
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
 // Light cookies for the rays. We can't use URP's own list, it only has the lights that the camera sees.
 // The matrices are the same as in URP's LightCookieManager.cs.
 using System;

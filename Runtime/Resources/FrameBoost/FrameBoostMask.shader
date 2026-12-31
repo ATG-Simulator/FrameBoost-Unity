@@ -3,7 +3,7 @@ Shader "Hidden/FrameBoost/Mask"
 {
     HLSLINCLUDE
     #pragma target 4.5
-    #pragma only_renderers d3d11
+    #pragma only_renderers d3d11 webgpu
     #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
     float4 _FB_MaskRays;

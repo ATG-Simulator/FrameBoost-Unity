@@ -1,4 +1,4 @@
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
 // The buttons and sliders of the menu.
 // Unity calls OnGUI several times per frame and wants the same controls every time, so every control always does its GUILayout call.
 using System.Collections.Generic;
@@ -208,6 +208,10 @@ namespace FrameBoost
                 _fillStyles[r] = style;
             }
             Color prev = GUI.color;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (QualitySettings.activeColorSpace == ColorSpace.Linear)
+                color = color.linear; // Unity only does this itself on other platforms
+#endif
             float alpha = prev.a * color.a * (GUI.enabled ? 1f : 0.4f);
             GUI.color = new Color(prev.r * color.r, prev.g * color.g, prev.b * color.b, alpha);
             style.Draw(rect, false, false, false, false);
@@ -364,7 +368,7 @@ namespace FrameBoost
             GUILayout.Label(key, SmallDim, GUILayout.Width(Px(150)));
             Color prev = SmallWrap.normal.textColor;
             SmallWrap.normal.textColor = valueColor ?? Text;
-            GUILayout.Label(string.IsNullOrEmpty(value) ? "—" : value, SmallWrap);
+            GUILayout.Label(string.IsNullOrEmpty(value) ? "-" : value, SmallWrap);
             SmallWrap.normal.textColor = prev;
             GUILayout.EndHorizontal();
         }
@@ -412,7 +416,7 @@ namespace FrameBoost
             var label = new Rect(box.xMax + Px(10), r.y, arrow.x - box.xMax - Px(14), r.height);
             GUI.Label(label, name, on ? Label : LabelDim);
             GUI.Label(label, summary, SmallDimRight);
-            GUI.Label(arrow, expanded ? "▼" : "►", SegText);
+            GUI.Label(arrow, Application.platform == RuntimePlatform.WebGLPlayer ? expanded ? "-" : "+" : expanded ? "▼" : "►", SegText);
             var rest = new Rect(box.xMax + Px(4), r.y, r.xMax - box.xMax - Px(4), r.height);
             expandToggled = GUI.Button(rest, GUIContent.none, GUIStyle.none);
         }

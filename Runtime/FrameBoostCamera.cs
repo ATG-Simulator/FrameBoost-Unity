@@ -33,9 +33,9 @@ namespace FrameBoost
         public bool useStartSettings;
         public FrameBoostSettings startSettings = new FrameBoostSettings();
 
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
         // the order of the passes in FrameBoostBlit.shader
-        enum Pass { Inputs = 0, Scale = 1, Dlss5 = 2, Result = 3, Guides = 4, UiAlpha = 5 }
+        enum Pass { Inputs = 0, Scale = 1, Dlss5 = 2, Result = 3, Guides = 4, UiAlpha = 5, Sharpen = 6 }
 
         static readonly int s_colorId = Shader.PropertyToID("_FB_Color"), s_depthId = Shader.PropertyToID("_FB_Depth");
         static readonly int s_motionId = Shader.PropertyToID("_FB_Motion"), s_sizeId = Shader.PropertyToID("_FB_Size");
@@ -86,6 +86,11 @@ namespace FrameBoost
         void OnEnable()
         {
             _cam = GetComponent<Camera>();
+            if (Application.platform == RuntimePlatform.WebGLPlayer && !FrameBoostRuntime.OnWeb)
+            {
+                enabled = false; // the menu tells the player that this browser has no WebGPU
+                return;
+            }
             Shader shader = Resources.Load<Shader>("FrameBoost/FrameBoostBlit");
             if (shader == null || !shader.isSupported)
             {
@@ -278,6 +283,8 @@ namespace FrameBoost
                 reason = "Allow Dynamic Resolution is on";
             else if (UniversalRenderPipeline.asset.renderScale > 1f)
                 reason = "the Render Scale in the URP asset is above 1";
+            else if (upscaler == Upscaler.STP && !UniversalRenderPipeline.asset.isStpUsed)
+                reason = "STP is not in the list of upscalers in the URP asset, so Unity left it out of this build";
             else if (r.x > 1e-4f || r.y > 1e-4f || r.width < 1f - 1e-4f || r.height < 1f - 1e-4f)
                 reason = "the viewport is not the full screen";
             if (reason != null)
@@ -331,6 +338,46 @@ namespace FrameBoost
             public bool dlss5, squeeze, guides, mask;
         }
 
+        // for the web, see FrameBoostUpscaler.cs
+        internal void BeforeStp(UpscalingIO io)
+        {
+            io.resetHistory |= _reset;
+            _reset = false;
+        }
+
+        internal void Sharpen(RenderGraph graph, UpscalingIO io)
+        {
+            if (FrameBoostRuntime.Settings.fsrSharpness <= 0f)
+                return;
+            TextureDesc desc = io.cameraColor.GetDescriptor(graph);
+            desc.name = "FrameBoost Result";
+            desc.enableRandomWrite = false;
+            using IUnsafeRenderGraphBuilder builder = graph.AddUnsafePass("FrameBoost Sharpen", out PassData data);
+            data.owner = this;
+            data.color = io.cameraColor;
+            data.result = graph.CreateTexture(desc);
+            data.sharpness = FrameBoostRuntime.Settings.fsrSharpness;
+            data.exposure = Exposure;
+            builder.UseTexture(data.color);
+            builder.UseTexture(data.result, AccessFlags.WriteAll);
+            builder.SetRenderFunc(static (PassData d, UnsafeGraphContext c) =>
+            {
+                CommandBuffer cmd = CommandBufferHelpers.GetNativeCommandBuffer(c.cmd);
+                d.owner.SetSharpness(d);
+                d.owner._props.SetTexture(s_dlss5Id, d.color);
+                cmd.SetRenderTarget(d.result);
+                d.owner.Draw(cmd, d.color, d.owner._display, Pass.Sharpen);
+            });
+            io.cameraColor = data.result;
+        }
+
+        // The same exposure that URP's tone mapping uses.
+        static float Exposure => Mathf.Pow(2f, VolumeManager.instance.stack.GetComponent<ColorAdjustments>().postExposure.value);
+
+        // x: strength like in FSR 3.1, 0 = off. y: exposure
+        void SetSharpness(PassData d) =>
+            _props.SetVector(s_sharpenId, new Vector4(d.sharpness > 0f ? Mathf.Pow(2f, 2f * d.sharpness - 2f) : 0f, d.exposure));
+
         internal void Record(RenderGraph graph, UpscalingIO io)
         {
             // no motion vectors, so we can't upscale this frame
@@ -341,8 +388,7 @@ namespace FrameBoost
                 return;
             }
             EnsureTargets(io.preUpscaleResolution, io.postUpscaleResolution);
-            // The same exposure that URP's tone mapping uses.
-            float exposure = Mathf.Pow(2f, VolumeManager.instance.stack.GetComponent<ColorAdjustments>().postExposure.value);
+            float exposure = Exposure;
             bool dlss5 = FrameBoostRuntime.Settings.dlss5 && FrameBoostRuntime.Dlss5Available;
             if (dlss5 != (_dlss5 != null))
             {
@@ -410,8 +456,7 @@ namespace FrameBoost
                 Draw(cmd, _output, _display, Pass.Dlss5, squeeze, true);
                 cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventDlss5, d.frame);
             }
-            // x: strength like in FSR 3.1, 0 = off. y: exposure
-            _props.SetVector(s_sharpenId, new Vector4(d.sharpness > 0f ? Mathf.Pow(2f, 2f * d.sharpness - 2f) : 0f, d.exposure));
+            SetSharpness(d);
             _props.SetTexture(s_dlss5Id, d.dlss5 ? _dlss5 : _output);
             CoreUtils.SetKeyword(_mat, "FB_MASK", d.mask);
             if (d.mask)

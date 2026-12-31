@@ -1,4 +1,4 @@
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
 // Ray tracing and path tracing for the camera with FrameBoostCamera. Three steps per frame:
 //   RaysPass      after the depth is there: send the rays and remove the noise
 //   PublishPass   before the lights: give shadows and ambient occlusion to URP
@@ -12,6 +12,9 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using RayTracingShader = FrameBoost.FrameBoostSoftRays;
+#endif
 
 #pragma warning disable UAL0010, UAL0013 // static values stay when Play mode starts again
 
@@ -75,7 +78,12 @@ namespace FrameBoost
 
         public static FrameBoostRayTracing Create(Camera camera)
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            var soft = Resources.Load<ComputeShader>(Folder + "FrameBoostSoftRays");
+            RayTracingShader rays = soft != null ? new FrameBoostSoftRays(soft) : null;
+#else
             var rays = Resources.Load<RayTracingShader>(Folder + "FrameBoostRays");
+#endif
             var hit = Resources.Load<Shader>(Folder + "FrameBoostRayHit");
             var denoise = Resources.Load<ComputeShader>(Folder + "FrameBoostDenoise");
             var compose = Resources.Load<Shader>(Folder + "FrameBoostRayCompose");
@@ -217,6 +225,10 @@ namespace FrameBoost
             Release(ref _focused);
             Release(ref _coat);
             Release(ref _inside);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            Release(ref _rays.diffuseBefore);
+            Release(ref _rays.specularBefore);
+#endif
             Release(_shadow);
             Release(_diffuse);
             Release(_specular);
@@ -257,6 +269,10 @@ namespace FrameBoost
                 _oldEmission = Create(GraphicsFormat.R32G32B32A32_SFloat, "ray old emission");
                 _swapA = Create(Half4, "ray filter A");
                 _swapB = Create(Half4, "ray filter B");
+#if UNITY_WEBGL && !UNITY_EDITOR
+                _rays.diffuseBefore = Create(Half4, "ray diffuse before");
+                _rays.specularBefore = Create(Half4, "ray specular before");
+#endif
                 _reset = true;
             }
             if (Reconstruct != _reconstructed)

@@ -37,9 +37,10 @@ Did you change the noise filter? Then also compare the brightness with a picture
 - An effect that is off costs nothing. No pass, no texture.
 - A new setting needs a field in `FrameBoostSettings`, a tooltip, a row in the menu and in the [guide](Documentation~/GUIDE.md#settings), and a rule in `FrameBoostRules` if it needs another setting. A test compares the guide with the rules.
 - The structs in `fb.h` and `FrameBoostNative.cs` are the same. Change both, in the same order.
-- In `FrameBoostRays.raytrace`, use as few `TraceRay` calls as you can, and write each pixel of a texture only once.
+- In `FrameBoostRayPrograms.hlsl`, use as few `TraceRay` calls as you can, and write each pixel of a texture only once.
 - A new keyword in `FrameBoostRayHit.shader` also needs a place in `s_kinds` in `FrameBoostRayScene`. AMD's driver draws wrong pictures without it.
 - When you change the rays, compare an AMD card with an NVIDIA card. Use the same size, switch everything on, and also change the scene while the game runs. Read [Faults we found](Documentation~/ARCHITECTURE.md#faults-we-found) first.
+- The rays for Windows and for web pages share `FrameBoostRayPrograms.hlsl`. If you change it, look at both.
 - In `FrameBoostDenoise.compute`, never make old light darker or brighter. Only forget it sooner.
 - Don't change files from URP, NVIDIA or AMD, and never put `nvngx_dlssnr.dll` into a repository.
 - Every file needs its `.meta` file, except in folders that end with `~`.

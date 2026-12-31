@@ -3,7 +3,7 @@ Shader "Hidden/FrameBoost/RayMix"
 {
     HLSLINCLUDE
     #pragma target 5.0
-    #pragma only_renderers d3d11
+    #pragma only_renderers d3d11 webgpu
     #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
     #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/EntityLighting.hlsl"
     #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/ImageBasedLighting.hlsl"

@@ -47,7 +47,7 @@ FrameBoost looks at the graphics card and picks what fits. NVIDIA RTX cards get 
 
 Older Unity versions and HDRP don't work. You are not sure what your project uses? Open **Edit > Project Settings > Quality** and look at **Render Pipeline Asset**. If it is empty there and in **Graphics** too, you have the Built-in Render Pipeline.
 
-Your game can also be on Android, the web or a console. FrameBoost then does nothing there, see [Other platforms](#other-platforms).
+Is your game also on a web page? Most of FrameBoost [runs in the browser too](Documentation~/WEB.md). On Android and on consoles it does nothing, see [Other platforms](#other-platforms).
 
 ## Install
 
@@ -280,7 +280,9 @@ To get them back, download [streamline-sdk-v2.14.1.zip](https://github.com/NVIDI
 
 ## Other platforms
 
-FrameBoost only runs on Windows. You can leave it in your project when you also build for Android, iOS, the web, Linux, macOS or a console. Those builds contain none of its libraries and shaders, and the picture is the same as without it. Your scripts still compile.
+**Web pages:** upscaling, ray tracing and path tracing also run in a browser with WebGPU. DLSS, FSR and Frame Generation don't. [This page](Documentation~/WEB.md) shows how to switch it on, how fast it is and what is missing.
+
+On Android, iOS, Linux, macOS and consoles FrameBoost does nothing. You can leave it in your project when you build for them. Those builds contain none of its libraries and shaders, and the picture is the same as without it. Your scripts still compile.
 
 Play mode acts like the platform that you choose in **File > Build Profiles**. So if FrameBoost is off in the Editor, look there first.
 
@@ -321,6 +323,7 @@ We tested on one PC: Windows 11, an NVIDIA RTX 4090, and the small AMD chip (RDN
 
 - [Guide](Documentation~/GUIDE.md): the menu, all settings, scripts and masks
 - [Ray tracing](Documentation~/RAY_TRACING.md): costs, materials, glass and limits
+- [FrameBoost on a web page](Documentation~/WEB.md): setup, speed and limits
 - [Testing](Documentation~/TESTING.md): what we tested, with all numbers
 - [Architecture](Documentation~/ARCHITECTURE.md) and [conventions](Documentation~/CONVENTIONS.md): how the code works
 - [Working on FrameBoost](AGENTS.md): start here when you or your coding agent want to change something

@@ -10,7 +10,7 @@ namespace FrameBoost
     [DisallowMultipleRendererFeature("FrameBoost Ray Tracing")]
     [Tooltip("Keeps the shader variants for FrameBoost's ray tracing in builds.")]
 #if UNITY_EDITOR
-    [UnityEditor.ShaderKeywordFilter.ApplyRulesIfGraphicsAPI(GraphicsDeviceType.Direct3D11, GraphicsDeviceType.Direct3D12)]
+    [UnityEditor.ShaderKeywordFilter.ApplyRulesIfGraphicsAPI(GraphicsDeviceType.Direct3D11, GraphicsDeviceType.Direct3D12, GraphicsDeviceType.WebGPU)]
 #endif
     public sealed class FrameBoostRayTracingFeature : ScriptableRendererFeature
     {

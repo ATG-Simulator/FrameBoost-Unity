@@ -37,6 +37,7 @@ There are three parts: C# code in `Runtime` and `Editor`, shaders in `Runtime/Re
 | `RayTracing/FrameBoostRayTerrain.cs` | terrain, trees and grass |
 | `RayTracing/FrameBoostRayEffects.cs` | particles, trails and lines |
 | `RayTracing/FrameBoostRayCookies.cs` | light cookies |
+| `RayTracing/FrameBoostSoftScene.cs`, `RayTracing/FrameBoostSoftRays.cs` | the same for web pages, where the rays run in a compute shader |
 | `RayTracing/FrameBoostRayTracingFeature.cs` | a renderer feature that does nothing in the game. It only tells the build to keep the shaders |
 
 **Shaders, `Runtime/Resources/FrameBoost`** (the glass is in `Runtime/Shaders`)
@@ -45,7 +46,10 @@ There are three parts: C# code in `Runtime` and `Editor`, shaders in `Runtime/Re
 |---|---|
 | `FrameBoostBlit.shader` | copies pictures between URP and the plugin, sharpens after DLSS |
 | `FrameBoostMask.shader` | draws the masks |
-| `RayTracing/FrameBoostRays.raytrace` | all rays start here, and all light is calculated here |
+| `RayTracing/FrameBoostRayPrograms.hlsl` | all rays start here, and all light is calculated here |
+| `RayTracing/FrameBoostRays.raytrace` | starts the rays on Windows |
+| `RayTracing/FrameBoostSoftRays.compute`, `RayTracing/FrameBoostSoftRays.hlsl` | start the rays on a web page, and find what they hit |
+| `RayTracing/FrameBoostSoftCopy.shader`, `RayTracing/FrameBoostSoftRead.compute` | copy textures and meshes for the rays on a web page |
 | `RayTracing/FrameBoostRays.hlsl` | the code that the ray shaders share |
 | `RayTracing/FrameBoostRayHit.shader` | runs when a ray hits something, and reads the material there |
 | `RayTracing/FrameBoostDenoise.compute` | the noise filter |
@@ -284,4 +288,6 @@ We list them here so that nobody brings them back by accident. All of them are f
 | Dark patches that stayed | Our noise filter made old light darker when it was too bright, but never brighter when it was too dark | The filter never changes old light. It only forgets it sooner |
 | Dark edges on bumpy metal | A normal map can send a ray into the surface | `HitSurface` and `Outside` bend it back |
 | False shadows on grass and leaves | We guessed the direction of a surface from the pixels around it. On thin things these belong to something else | `Guides` saves the real direction of the surface |
+| A web page ran out of memory with a very big scene | The rays need their own copy of all triangles, and a browser gives a page only a few GB | The rays take at most 1.5 million triangles there, and the Console says when a scene has more |
+| With the Web platform chosen, some objects were missing for the rays in the Editor, with an `IndexOutOfRangeException` | `Split` sorts the triangles into 12 boxes. The Editor calculates a little more exactly than a `float` can hold, so a triangle could land in box 13 | `Bin` keeps the number between 0 and 11 |
 | Path tracing got much slower with many small lamps | Every ray looked at up to 128 lamps | `GroupGlow` puts 8 neighbors into one group, and a ray looks at the groups first |

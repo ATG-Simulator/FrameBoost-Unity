@@ -1,0 +1,49 @@
+// The rays for WebGPU, a browser has no ray tracing shaders. The code is in FrameBoostRayPrograms.hlsl.
+#pragma only_renderers webgpu
+#pragma kernel SoftGuides GUIDES
+#pragma kernel SoftShadows
+#pragma kernel SoftAmbientOcclusion
+#pragma kernel SoftGlobalIllumination
+#pragma kernel SoftReflections
+#pragma kernel SoftPathTracing
+#pragma multi_compile _ FB_MASK // the scene has masks
+#pragma multi_compile _ FB_COOKIES // a light has a cookie
+#pragma multi_compile _ FB_COAT // a material has a clear coat (Complex Lit)
+#pragma multi_compile _ FB_INSIDE // a material has light inside
+#pragma warning (disable : 3556 3557 4000 4714) // tips about speed, and false alarms about variables
+#define FB_SOFT
+#define FB_FINE
+
+// This is what ray tracing shaders normally get from the graphics card.
+static uint3 s_id;
+#define DispatchRaysIndex() s_id
+#define RaytracingAccelerationStructure static int
+#define RAY_PROGRAM
+
+#include "FrameBoostRays.hlsl"
+#include "FrameBoostSoftRays.hlsl"
+
+#ifdef GUIDES
+#define GUIDE RWTexture2D
+#else
+#define GUIDE Texture2D
+#endif
+GUIDE<float4> _FB_Albedo, _FB_Normal, _FB_Emission, _FB_SpecularAlbedo, _FB_Coat;
+GUIDE<uint> _FB_GeoNormal, _FB_InsideNumber;
+RWTexture2D<float4> _FB_Diffuse, _FB_Specular;
+Texture2D<float4> _FB_DiffuseBefore, _FB_SpecularBefore; // copies of the two above, with more than one ray per pixel
+#define BEFORE(name) name##Before
+
+#include "FrameBoostRayPrograms.hlsl"
+
+#define KERNEL(name) [numthreads(8, 8, 1)] void Soft##name(uint3 id : SV_DispatchThreadID) \
+    { if (any(id.xy >= (uint2)_FB_Size.xy)) return; s_id = id; name(); }
+#ifdef GUIDES
+KERNEL(Guides)
+#else
+KERNEL(Shadows)
+KERNEL(AmbientOcclusion)
+KERNEL(GlobalIllumination)
+KERNEL(Reflections)
+KERNEL(PathTracing)
+#endif

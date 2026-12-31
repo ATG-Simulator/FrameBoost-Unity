@@ -1,5 +1,5 @@
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
-// Adds DLSS and FSR to URP's own list of upscalers. URP runs them before Motion Blur, Bloom and tone mapping.
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
+// Adds DLSS and FSR to URP's own list of upscalers. On a web page it is STP. URP runs them before Motion Blur, Bloom and tone mapping.
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
@@ -18,8 +18,33 @@ namespace FrameBoost
         static void Register() => UpscalerRegistry.Register<FrameBoostUpscaler>(FrameBoostUpscaler.Id, "FrameBoost");
     }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+    // DLSS and FSR can't run in a browser. STP can, it comes with URP. We add the size and the sharpening.
+    sealed class FrameBoostUpscaler : STPIUpscaler
+    {
+        public const string Id = "atg-simulator.frameboost";
+
+        public override string upscalerId => Id;
+        public override string name => "FrameBoost";
+
+        public override UpscalerResolutionInfo GetResolutionInfo(Vector2Int displayResolution, UpscalerOptions options) =>
+            UpscalerResolutionInfo.Fixed(FrameBoostCamera.Rendering != null ? FrameBoostCamera.Rendering.RenderSize : displayResolution);
+
+        public override float CalculateMipBias(Vector2Int preUpscaleResolution, Vector2Int postUpscaleResolution) =>
+            FrameBoostRuntime.Settings.applyMipBias ? Mathf.Log((float)preUpscaleResolution.x / postUpscaleResolution.x, 2f) : 0f;
+
+        public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
+        {
+            var io = frameData.Get<UpscalingIO>();
+            FrameBoostCamera.Rendering?.BeforeStp(io);
+            base.RecordRenderGraph(renderGraph, frameData);
+            FrameBoostCamera.Rendering?.Sharpen(renderGraph, io);
+        }
+    }
+#else
     // Does nothing if a camera has no FrameBoostCamera.
 #if UNITY_EDITOR
+    [UpscalerSupportedBuildTarget(UnityEditor.BuildTarget.WebGL, graphicsDeviceTypes = new[] { GraphicsDeviceType.WebGPU })]
     [UpscalerSupportedBuildTarget(UnityEditor.BuildTarget.StandaloneWindows64, graphicsDeviceTypes = new[] { GraphicsDeviceType.Direct3D12 })]
 #endif
     sealed class FrameBoostUpscaler : AbstractUpscaler
@@ -68,5 +93,6 @@ namespace FrameBoost
                 FrameBoostCamera.Rendering.Record(renderGraph, frameData.Get<UpscalingIO>());
         }
     }
+#endif
 }
 #endif

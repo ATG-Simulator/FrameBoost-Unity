@@ -1,4 +1,4 @@
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
 // Keeps the list of everything that the rays can hit: objects, materials and lights.
 // Every object goes in with the copies of its materials, see FrameBoostRayMaterial.cs.
 using System;
@@ -11,6 +11,9 @@ using UnityEngine.Jobs;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using RayTracingAccelerationStructure = FrameBoost.FrameBoostSoftScene;
+#endif
 
 namespace FrameBoost
 {
@@ -391,11 +394,18 @@ namespace FrameBoost
             }
         }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        sealed class Skin
+        {
+            public readonly Mesh pose = new() { name = "FrameBoost character", hideFlags = HideFlags.HideAndDontSave };
+        }
+#else
         sealed class Skin
         {
             public GraphicsBuffer vertices, indices, source;
             public Vector4Int layout, layout2;
         }
+#endif
 
         struct Vector4Int { public int x, y, z, w; }
 
@@ -447,8 +457,12 @@ namespace FrameBoost
             _hitShader = hitShader;
             _compute = compute;
             _skinKernel = compute.FindKernel("Skin");
+#if UNITY_WEBGL && !UNITY_EDITOR
+            _structure = new FrameBoostSoftScene();
+#else
             _structure = new RayTracingAccelerationStructure(new RayTracingAccelerationStructure.Settings(
                 RayTracingAccelerationStructure.ManagementMode.Manual, RayTracingAccelerationStructure.RayTracingModeMask.Everything, ~0));
+#endif
             // One triangle for each kind of material, and no ray can see them. So a ray program always gets the same kinds.
             // AMD's driver needs that. If the kinds change, it takes the wrong version of the program.
             _hidden = new Mesh { hideFlags = HideFlags.HideAndDontSave, vertices = new[] { Vector3.zero, Vector3.up, Vector3.right }, triangles = new[] { 0, 1, 2 } };
@@ -461,7 +475,7 @@ namespace FrameBoost
             }
             _lightBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, MaxLights, 84);
             _extras.Add(new FrameBoostRayEffects(this));
-#if FRAMEBOOST_TERRAIN
+#if FRAMEBOOST_TERRAIN && (UNITY_STANDALONE_WIN || UNITY_EDITOR)
             _extras.Add(new FrameBoostRayTerrain(this, hitShader));
 #endif
         }
@@ -606,9 +620,13 @@ namespace FrameBoost
             e.drawn.Clear();
             if (e.skin != null)
             {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                Object.Destroy(e.skin.pose);
+#else
                 e.skin.vertices.Dispose();
                 e.skin.indices.Dispose();
                 e.skin.source?.Dispose();
+#endif
                 e.skin = null;
             }
         }
@@ -697,6 +715,10 @@ namespace FrameBoost
         // Renderer.localToWorldMatrix would be wrong here, unless the character has no bones.
         static Matrix4x4 Place(Renderer r)
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (r is SkinnedMeshRenderer)
+                return r.transform.localToWorldMatrix; // that is how BakeMesh wants it
+#endif
             if (r is not SkinnedMeshRenderer s || s.sharedMesh == null || s.sharedMesh.bindposeCount == 0)
                 return r.localToWorldMatrix;
             Transform root = Root(s);
@@ -788,6 +810,31 @@ namespace FrameBoost
             }
         }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // On a web page the rays need the triangles in normal memory, so Unity calculates the pose there.
+        void AddSkinned(Entry e, SkinnedMeshRenderer r, Mesh mesh)
+        {
+            e.skin = new Skin();
+            r.BakeMesh(e.skin.pose, true);
+            for (int i = 0; i < e.materials.Count; i++)
+            {
+                Material m = e.materials[i];
+                int sub = Mathf.Min(i, mesh.subMeshCount - 1);
+                if (!IsUsable(e.skin.pose, sub, m))
+                    continue;
+                e.handles.Add(_structure.AddInstance(Config(e.skin.pose, sub, m, e.mask, r.gameObject.layer,
+                    UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry), e.matrix));
+                e.drawn.Add(m);
+            }
+        }
+
+        void UpdateSkin(CommandBuffer cmd, Entry e, SkinnedMeshRenderer r)
+        {
+            r.BakeMesh(e.skin.pose, true);
+            foreach (int h in e.handles)
+                _structure.UpdateInstanceGeometry(h);
+        }
+#else
         static readonly VertexAttributeDescriptor[] s_skinLayout =
         {
             new(VertexAttribute.Position), new(VertexAttribute.Normal), new(VertexAttribute.Tangent, VertexAttributeFormat.Float32, 4),
@@ -860,6 +907,7 @@ namespace FrameBoost
             foreach (int h in e.handles)
                 _structure.UpdateInstanceGeometry(h);
         }
+#endif
 
         internal Material TwinOf(Material m)
         {

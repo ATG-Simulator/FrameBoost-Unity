@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0
+
+### New
+
+- **Web pages.** Upscaling, sharpening, ray tracing, path tracing, masks and the menu now also run in a browser with WebGPU. The upscaler there is Unity's own STP. [This page](Documentation~/WEB.md) shows how to set it up.
+
+On Windows nothing changes.
+
 ## 2.1.0
 
 If your game uses ray tracing, the picture changes: it flickers much less, and shaded places are brighter. New effects are off until you switch them on. Without ray tracing nothing looks different.

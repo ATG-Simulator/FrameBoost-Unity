@@ -16,6 +16,8 @@ namespace FrameBoost
         {
             const string path = "Path tracing does this already.";
             bool bounce = s.pathTracing || s.rayGlobalIllumination;
+            if (FrameBoostRuntime.OnWeb && field is nameof(s.rayGlass) or nameof(s.rayFocusedLight) or nameof(s.rayFast))
+                return "Not in the browser.";
             switch (field)
             {
                 case nameof(s.frameGeneration): return dlssFrameGeneration && s.reflex == ReflexMode.Off ? "Switch Reflex on first." : null;

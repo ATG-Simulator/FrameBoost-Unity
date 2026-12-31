@@ -1,4 +1,4 @@
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
 // Draws all masks into two textures before the rays start. The textures say how much of each effect is off in a pixel.
 using System;
 using System.Collections.Generic;

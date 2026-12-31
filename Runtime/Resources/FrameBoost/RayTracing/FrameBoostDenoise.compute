@@ -2,7 +2,7 @@
 //   Temporal   mixes the new frame with the old ones
 //   Calm       makes single bright dots weaker, only in the picture on the screen
 //   Filter     blurs in several steps, but not over edges. FilterSmall is the same with fewer pixels, for Fast rays
-#pragma only_renderers d3d11
+#pragma only_renderers d3d11 webgpu
 #pragma kernel Temporal
 #pragma kernel Filter
 #pragma kernel FilterSmall

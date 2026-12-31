@@ -9,7 +9,8 @@ using System.Text;
 
 namespace FrameBoost
 {
-    public enum Upscaler { Off = 0, DLSS = 1, FSR = 2 }
+    /// <summary>STP is Unity's own upscaler. FrameBoost only uses it in the browser, where DLSS and FSR can't run.</summary>
+    public enum Upscaler { Off = 0, DLSS = 1, FSR = 2, STP = 3 }
 
     /// <summary>NativeAA doesn't make the picture smaller, it only smooths edges. With DLSS this is called DLAA.</summary>
     public enum UpscaleQuality
@@ -198,7 +199,7 @@ namespace FrameBoost
         static string Ver(uint* v) => v[0] == 0 && v[1] == 0 && v[2] == 0 ? "" : $"{v[0]}.{v[1]}.{v[2]}";
     }
 
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
     public static class FrameBoostNative
     {
         // Keep "Load on startup" on for this DLL. It has to be there before Unity opens the window.

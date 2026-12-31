@@ -5,7 +5,7 @@ Shader "Hidden/FrameBoost/Blit"
 {
     HLSLINCLUDE
     #pragma target 4.5
-    #pragma only_renderers d3d11
+    #pragma only_renderers d3d11 webgpu
     #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
     #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
     #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/GlobalSamplers.hlsl"
@@ -112,9 +112,8 @@ Shader "Hidden/FrameBoost/Blit"
 
     void FsrRcasInputF(inout AF1 r, inout AF1 g, inout AF1 b) {}
 
-    float4 FragResult(float4 position : SV_POSITION) : SV_Target
+    float4 Result(int2 p)
     {
-        int2 p = Flipped(position);
         float4 c = float4(LoadResult(p), 1.0);
         if (_FB_Sharpen.x > 0.0)
         {
@@ -123,6 +122,9 @@ Shader "Hidden/FrameBoost/Blit"
         }
         return c;
     }
+
+    float4 FragResult(float4 position : SV_POSITION) : SV_Target { return Result(Flipped(position)); }
+    float4 FragSharpen(float4 position : SV_POSITION) : SV_Target { return Result(int2(position.xy)); }
 
     TEXTURE2D(_FB_Albedo);
     TEXTURE2D(_FB_SpecularAlbedo);
@@ -204,6 +206,14 @@ Shader "Hidden/FrameBoost/Blit"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment FragUiAlpha
+            ENDHLSL
+        }
+
+        Pass // 6: Sharpen, after STP on a web page
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment FragSharpen
             ENDHLSL
         }
     }

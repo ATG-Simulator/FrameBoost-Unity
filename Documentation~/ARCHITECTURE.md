@@ -63,6 +63,8 @@ There are three parts: C# code in `Runtime` and `Editor`, shaders in `Runtime/Re
 |---|---|
 | `FrameBoostSetup.cs` | the Setup window |
 | `FrameBoostCameraEditor.cs`, `FrameBoostMaskEditor.cs`, `FrameBoostMaterialEditor.cs` | the Inspectors |
+| `FrameBoostMaterialGUI.cs` | the Inspector of the shaders `FrameBoostMaterial.shader` and `FrameBoostMaterialCoat.shader`. They are copies of URP's Lit and Complex Lit. With a new URP version, copy them again: `FrameBoostMaterialShaderTests` fails when their properties are different |
+| `FrameBoostMaterialMaker.cs` | makes a material from downloaded pictures |
 | `FrameBoostBuildHooks.cs`, `FrameBoostBuildSettings.cs` | check your project before a build and write the config file into it |
 | `FrameBoostRayTracingBuild.cs` | keeps the shaders that the rays need |
 | `FrameBoostDlss5Amd.cs` | puts DLSS 5 for AMD into the build |

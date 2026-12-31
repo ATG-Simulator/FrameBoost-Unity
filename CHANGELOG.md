@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.4.0
+
+### New
+
+- **54 realistic materials.** Cloth, leather, wood, metal, plastic, stone, tiles, glass, skin and more, with their pictures. They are a sample, so you only get them when you click **Import** in the Package Manager. [How to use them](Documentation~/MATERIALS.md)
+- **A simpler material.** The shader **FrameBoost/Material** looks exactly like URP's Lit and costs the same, but its Inspector has only a few settings with plain names. Clear coat is one of them.
+- **Material from Pictures.** Select the pictures that you downloaded from a texture website and click **Assets > Create > FrameBoost > Material from Pictures**.
+
+### Changed
+
+- The sample Artifact Bench uses the new materials. Its patterns are the same.
+
+### Fixed
+
+- Web builds could stop with the error "Specified argument was out of the range of valid values. Parameter name: subshaderIndex".
+
+Your own materials and scenes look the same as in 2.3.0.
+
 ## 2.3.0
 
 ### New

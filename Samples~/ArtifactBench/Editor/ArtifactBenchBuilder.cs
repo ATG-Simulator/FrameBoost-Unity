@@ -104,7 +104,7 @@ namespace FrameBoost.Samples
             Texture2D chain = Tex("chain_link", 256, false, (x, y) =>
             {
                 bool wire = (x + y) % 32 < 3 || (x - y + 256) % 32 < 3;
-                return wire ? new Color(0.55f, 0.57f, 0.6f, 1f) : new Color(0f, 0f, 0f, 0f);
+                return wire ? new Color(0.8f, 0.81f, 0.83f, 1f) : new Color(0f, 0f, 0f, 0f);
             }, alpha: true);
             Texture2D grass = GrassTexture();
             Texture2D puff = Tex("puff", 64, false, (x, y) =>
@@ -115,11 +115,11 @@ namespace FrameBoost.Samples
             Texture2D gradient = Tex("dark_gradient", 1024, false, (x, y) => Gray(0.25f * x / 1023f));
             Texture2D bumps = NormalTexture();
 
-            Material mFloor = Mat("Floor", Color.white, checker, new Vector2(1000f, 1000f));
-            Material mWall = Mat("Wall", Gray(0.55f));
-            Material mDark = Mat("Dark", Gray(0.03f), smoothness: 0.1f);
-            Material mMetal = Mat("Metal", Gray(0.8f), metallic: 1f, smoothness: 0.8f);
-            Material mWire = Mat("Wire", Gray(0.08f), smoothness: 0.3f);
+            Material mFloor = Mat("Floor", Color.white, checker, new Vector2(1000f, 1000f), surface: "Concrete");
+            Material mWall = Mat("Wall", Gray(0.55f), tiling: new Vector2(13f, 4.5f), surface: "WallPaint");
+            Material mDark = Mat("Dark", Gray(0.16f), tiling: new Vector2(13f, 4.5f), surface: "WallPaint");
+            Material mMetal = Mat("Metal", new Color(0.835f, 0.818f, 0.794f), metallic: 1f, surface: "SteelWorn");
+            Material mWire = Mat("Wire", Gray(0.16f), smoothness: 0.5f);
             Material mBright = Mat("BrightPaint", new Color(0.9f, 0.35f, 0.1f), smoothness: 0.5f);
 
             var floor = Prim(PrimitiveType.Plane, "Floor", null, new Vector3(5f * BaySpacing, 0f, 0f), Vector3.zero, new Vector3(200f, 1f, 200f), mFloor);
@@ -157,7 +157,7 @@ namespace FrameBoost.Samples
                     Prim(PrimitiveType.Cube, "Brace", tower, new Vector3(-0.6f, 0.5f + k, 0f), new Vector3(k % 2 == 0 ? 45f : -45f, 0f, 0f),
                         new Vector3(0.02f, 1.7f, 0.02f), mWire);
                 }
-                Material mChain = Mat("ChainLink", Color.white, chain, new Vector2(6f, 2f), mode: 1, smoothness: 0.6f, metallic: 0.8f);
+                Material mChain = Mat("ChainLink", Color.white, chain, new Vector2(6f, 2f), mode: 1, smoothness: 0.6f, metallic: 1f);
                 Prim(PrimitiveType.Quad, "Chain-link fence (front)", bay, new Vector3(-4f, 1.5f, 1f), Vector3.zero, new Vector3(9f, 3f, 1f), mChain);
                 Prim(PrimitiveType.Quad, "Chain-link fence (back)", bay, new Vector3(-4f, 1.5f, 1f), new Vector3(0f, 180f, 0f),
                     new Vector3(9f, 3f, 1f), mChain);
@@ -191,7 +191,7 @@ namespace FrameBoost.Samples
                         Prim(PrimitiveType.Sphere, $"Sphere s{smooth:F2} m{metal}", bay, new Vector3(-9f + col * 0.9f, 0.4f + row * 0.9f, 4f),
                             Vector3.zero, Vector3.one * 0.7f, m);
                     }
-                Material mBumps = Mat("GlossyBumps", Gray(0.7f), smoothness: 0.95f, metallic: 0.9f, normal: bumps, tiling: new Vector2(3f, 1.5f));
+                Material mBumps = Mat("GlossyBumps", Gray(0.7f), smoothness: 0.95f, metallic: 1f, normal: bumps, tiling: new Vector2(3f, 1.5f));
                 Prim(PrimitiveType.Quad, "Glossy bump plate", bay, new Vector3(3f, 2f, 6f), Vector3.zero, new Vector3(8f, 4f, 1f), mBumps);
                 Prim(PrimitiveType.Cube, "Glossy bump floor", bay, new Vector3(3f, 0.02f, 2f), Vector3.zero, new Vector3(8f, 0.04f, 4f), mBumps);
                 var cap = Prim(PrimitiveType.Capsule, "Spinning chrome capsule", bay, new Vector3(9.5f, 1.5f, 4f), new Vector3(0f, 0f, 30f),
@@ -212,7 +212,7 @@ namespace FrameBoost.Samples
             }
 
             {
-                Material mCheckerWall = Mat("CheckerWall", Color.white, checker, new Vector2(13f, 4.5f));
+                Material mCheckerWall = Mat("CheckerWall", Color.white, checker, new Vector2(13f, 4.5f), surface: "WallPaint");
                 Transform bay = Bay(4, "Motion and ghosting", mCheckerWall, out float x);
                 Transform fan = Group("Fan rotor", bay, new Vector3(-8f, 3.2f, 8f));
                 Motion(fan.gameObject, ArtifactBenchMotion.Kind.Spin, Vector3.forward, 540f, 0f);
@@ -247,7 +247,8 @@ namespace FrameBoost.Samples
                 Transform bay = Bay(5, "Transparency and particles", mWall, out float x);
                 for (int k = 0; k < 5; k++)
                     Label(bay, "BEHIND GLASS  0123456789  fine detail under blended surfaces", new Vector3(-3f, 1.2f + k * 0.9f, 13.7f), 0.14f, Color.black);
-                Material mGlass = Mat("Glass", new Color(0.6f, 0.8f, 1f, 0.25f), mode: 3, smoothness: 0.95f);
+                var mGlass = new Material(Shader.Find("FrameBoost/Glass")) { name = "Glass", color = new Color(0.6f, 0.8f, 1f, 0.25f) };
+                SaveAsset(mGlass, s_gen + "/Materials/Glass.mat");
                 Material mTint = Mat("TintedFade", new Color(1f, 0.3f, 0.2f, 0.4f), mode: 2);
                 Prim(PrimitiveType.Quad, "Glass pane", bay, new Vector3(-6f, 2.5f, 8f), Vector3.zero, new Vector3(4f, 5f, 1f), mGlass);
                 var slidingGlass = Prim(PrimitiveType.Quad, "Sliding tinted pane", bay, new Vector3(-1f, 2.5f, 9f), Vector3.zero,
@@ -275,7 +276,7 @@ namespace FrameBoost.Samples
             }
 
             {
-                Material mDetailWall = Mat("DetailWall", Color.white, gratings, new Vector2(6f, 2f));
+                Material mDetailWall = Mat("DetailWall", Color.white, gratings, new Vector2(6f, 2f), surface: "WallPaint");
                 Transform bay = Bay(6, "Disocclusion", mDetailWall, out float x);
                 for (int k = 0; k < 9; k++)
                     Prim(PrimitiveType.Cylinder, "Pillar", bay, new Vector3(-8f + k * 2f, 3f, 5f), Vector3.zero, new Vector3(0.5f, 3f, 0.5f), mWall);
@@ -290,7 +291,8 @@ namespace FrameBoost.Samples
 
             {
                 Transform bay = Bay(7, "Foliage", mWall, out float x);
-                Material mGrass = Mat("Grass", Color.white, grass, mode: 1, smoothness: 0.2f);
+                Material mGrass = Mat("Grass", Color.white, grass, mode: 1, smoothness: 0.38f);
+                new FrameBoostMaterial { translucency = 0.5f, translucencyColor = new Color(0.9f, 1f, 0.6f) }.ApplyTo(mGrass);
                 var field = Prim(PrimitiveType.Quad, "Grass field", bay, new Vector3(0f, 0f, 3f), Vector3.zero, Vector3.one, mGrass);
                 field.GetComponent<MeshFilter>().sharedMesh = CardMesh("GrassField", 1234, 700, new Vector3(22f, 0f, 10f), 0.35f, 0.8f, false);
                 Mesh bushMesh = CardMesh("Bush", 99, 60, new Vector3(1.6f, 1.6f, 1.6f), 0.6f, 0.6f, true);
@@ -410,7 +412,7 @@ namespace FrameBoost.Samples
 
         static void Board(Transform bay, string title, Texture2D tex, Vector3 localPos, float size)
         {
-            Prim(PrimitiveType.Quad, title, bay, localPos, Vector3.zero, new Vector3(size, size, 1f), Mat("Board_" + tex.name, Color.white, tex));
+            Prim(PrimitiveType.Quad, title, bay, localPos, Vector3.zero, new Vector3(size, size, 1f), Mat("Board_" + tex.name, Color.white, tex, surface: "WallPaint"));
             Label(bay, title, localPos + new Vector3(0f, size * 0.5f + 0.25f, -0.01f), 0.06f);
         }
 
@@ -485,23 +487,31 @@ namespace FrameBoost.Samples
             Motion(go, ArtifactBenchMotion.Kind.Particles, Vector3.up, 0f, 0f);
         }
 
-        // mode: 0 = solid, 1 = with holes, 2 = fade, 3 = see-through with bright highlights
+        // mode: 0 = solid, 1 = with holes, 2 = fade
+        // surface: bumps and smoothness from the folder Surfaces, they repeat with the picture. Concrete and WallPaint are 2 m wide
         static Material Mat(string name, Color color, Texture2D tex = null, Vector2? tiling = null, int mode = 0, float smoothness = 0.35f,
-            float metallic = 0f, Color? emission = null, Texture2D emissionTex = null, Texture2D normal = null)
+            float metallic = 0f, Color? emission = null, Texture2D emissionTex = null, Texture2D normal = null, string surface = null)
         {
-            var m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = name, color = color };
+            var m = new Material(Shader.Find(FrameBoostMaterialGUI.Plain)) { name = name, color = color };
             if (tex != null) m.mainTexture = tex;
             m.mainTextureScale = tiling ?? Vector2.one;
             m.SetFloat("_Smoothness", smoothness);
             m.SetFloat("_Metallic", metallic);
             m.SetFloat("_AlphaClip", mode == 1 ? 1f : 0f);
             m.SetFloat("_Surface", mode >= 2 ? 1f : 0f);
-            m.SetFloat("_BlendModePreserveSpecular", mode == 3 ? 1f : 0f);
             m.globalIlluminationFlags = emission.HasValue ? MaterialGlobalIlluminationFlags.RealtimeDirectEmission
                 : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
             if (emission.HasValue) m.SetColor("_EmissionColor", emission.Value);
             if (emissionTex != null) m.SetTexture("_EmissionMap", emissionTex);
             if (normal != null) m.SetTexture("_BumpMap", normal);
+            if (surface != null)
+            {
+                var mask = AssetDatabase.LoadAssetAtPath<Texture2D>($"{s_root}/Surfaces/{surface}_Mask.png");
+                m.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>($"{s_root}/Surfaces/{surface}_Normal.png"));
+                m.SetTexture("_MetallicGlossMap", mask);
+                m.SetTexture("_OcclusionMap", mask);
+                m.SetFloat("_Smoothness", 1f);
+            }
             BaseShaderGUI.SetMaterialKeywords(m, LitGUI.SetMaterialKeywords);
             SaveAsset(m, $"{s_gen}/Materials/{name}.mat");
             return m;

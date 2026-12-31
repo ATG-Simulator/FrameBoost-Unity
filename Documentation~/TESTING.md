@@ -10,6 +10,39 @@ All tests ran on one PC in December 2026:
 
 We used built games with Direct3D 12, except where it says Editor. If a test says "both cards", it ran on the NVIDIA card and on the AMD chip.
 
+## Tested in 2.4.0
+
+This version adds materials, so the tests ask two questions: do the new shaders do the same as URP's, and does an old project stay as it was?
+
+| Test | Result |
+|---|---|
+| **FrameBoost/Material** against URP's Lit with the same pictures, normal picture and path tracing, both cards | the same, bit by bit. Also with detail maps and holes. Deferred and Deferred+ were tested on the RTX 4090 |
+| Clear coat against URP's Complex Lit, both cards | the same, bit by bit |
+| Time on the graphics card, RTX 4090 and the small AMD chip | not slower than URP's Lit and Complex Lit |
+| An old project: Lit, Complex Lit, detail maps, holes, Shader Graph and glass, 2.3.0 against 2.4.0, both cards | the same picture. The speed is the same too, tested on the RTX 4090. Once, path tracing of a material with holes had 0.1 % of the pixels a tiny bit different. 2.3.0 does that too when it runs several times |
+| All big test scenes with the new materials: FSR, DLSS, ray tracing and path tracing | no errors on both cards (DLSS only on the RTX 4090). We wanted at most 0.01 % black pixels where URP is bright. Five of the nine views have more, up to 4 %: closed corners, and dark rooms behind glass. With the old materials it was up to 4 % too |
+| The 115 pictures of the library | right size, right color space, compressed, no doubles |
+| Edges when a picture repeats | 37 of 44 are clean by our measurement. Seven have a slightly stronger step than we wanted (Leather Perforated, Oak Floor, Mahogany, Aluminum Brushed, Carbon Fiber, Red Brick, Slate Tiles). We could not see a line in any of them |
+
+The sizes of the measured cloth, leather, metal and wood (how wide one picture is in the real world) are estimates. The makers don't publish them.
+
+### Speed of the big scenes
+
+We gave our test scenes the new materials. RTX 4090, 2560x1440, no upscaling, everything at its start value. Milliseconds for one whole frame:
+
+| Scene | Ray tracing off | Shadows, bounce light and reflections | Path tracing | Path tracing with the old materials |
+|---|---|---|---|---|
+| Street at night | 3.5 | 42.0 | 28.7 | 27.2 |
+| Street by day | 0.8 | 43.9 | 29.5 | 27.1 |
+| Bar inside | 0.3 | 23.7 | 16.6 | 14.7 |
+| Old palace in the sun | 0.3 | 19.3 | 15.4 | 15.7 |
+| Old palace at night | 1.4 | 22.5 | 17.7 | 17.5 |
+| Living room | 0.2 | 16.0 | 11.4 | 10.5 |
+| Kitchen | 0.1 | 12.0 | 9.7 | 9.2 |
+| Ball of hair | 0.8 | 6.9 | 5.5 | 5.3 |
+
+Most scenes need more time with the new materials. Probably because they do more: smoothness from a picture, and cloth and leaves that let light through. With the old materials, 2.4.0 is as fast as 2.3.0.
+
 ## Tested in 2.3.0
 
 All of this is about **Rays up to**, with the street at night and the hall by day.
@@ -85,7 +118,7 @@ We compared the matte light of the filtered picture with the average of many hun
 
 The AMD chip ran at 640x360. There the street was 6 % too dark, the palace 4 % too dark and the box 0.7 % too bright.
 
-### Speed in big scenes
+### Speed in big scenes, 2.1.0
 
 RTX 4090, 2560x1440, no upscaling, everything at its start value. Milliseconds for one whole frame:
 

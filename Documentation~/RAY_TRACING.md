@@ -42,22 +42,22 @@ This is what it costs, in milliseconds per frame. We measured with an RTX 4090 a
 
 | | Street at night | Hall by day | Living room by day |
 |---|---|---|---|
-| Shadows | 2.1 | 1.8 | 1.7 |
-| Ambient occlusion | 2.9 | 2.7 | 2.6 |
-| Reflections | 6.7 | 4.4 | 2.7 |
-| Bounce light, 1 bounce | 5.7 | 3.7 | 3.0 |
-| Bounce light, 2 bounces | 10.0 | 5.8 | 3.7 |
-| Shadows, bounce light and reflections | 21.2 | 10.8 | 7.4 |
-| Path tracing, 1 bounce | 8.7 | 6.3 | 5.1 |
-| **Path tracing, 2 bounces (Balanced)** | 13.8 | 8.8 | 5.8 |
-| Path tracing, 3 bounces | 17.8 | 11.4 | 6.2 |
-| Path tracing, 2 rays per pixel | 22.3 | 13.1 | 7.0 |
-| Path tracing, 4 rays per pixel | 38.8 | 21.5 | 9.5 |
-| Path tracing, Fast rays | 5.5 | 3.9 | 3.1 |
-| Path tracing, Solid leaves | 11.5 | 7.9 | 5.7 |
-| Path tracing, Bounce up to 30 m | 12.5 | 8.8 | 5.7 |
-| Path tracing with FSR Quality | 6.8 | 4.2 | 2.8 |
-| Path tracing with FSR Performance | 3.9 | 2.6 | 1.7 |
+| Shadows | 2.3 | 1.8 | 1.8 |
+| Ambient occlusion | 3.2 | 2.7 | 2.7 |
+| Reflections | 6.9 | 4.2 | 3.5 |
+| Bounce light, 1 bounce | 6.1 | 3.9 | 3.3 |
+| Bounce light, 2 bounces | 11.1 | 6.0 | 4.1 |
+| Shadows, bounce light and reflections | 22.1 | 11.0 | 9.1 |
+| Path tracing, 1 bounce | 9.7 | 6.2 | 5.5 |
+| **Path tracing, 2 bounces (Balanced)** | 15.1 | 8.7 | 6.1 |
+| Path tracing, 3 bounces | 20.1 | 11.4 | 7.1 |
+| Path tracing, 2 rays per pixel | 24.6 | 12.9 | 8.2 |
+| Path tracing, 4 rays per pixel | 42.7 | 21.0 | 11.6 |
+| Path tracing, Fast rays | 5.9 | 4.0 | 3.4 |
+| Path tracing, Solid leaves | 12.6 | 7.8 | 6.6 |
+| Path tracing, Bounce up to 30 m | 12.5 | 8.7 | 6.5 |
+| Path tracing with FSR Quality | 7.3 | 4.2 | 3.1 |
+| Path tracing with FSR Performance | 4.7 | 2.5 | 1.9 |
 
 These scenes are big and full of detail. Your game can be much faster or slower, so measure it.
 
@@ -83,10 +83,10 @@ How much time it saves depends on what the camera sees. This is the street with 
 
 | Rays up to | Part of the picture without rays | Shadows, bounce light and reflections | Path tracing |
 |---|---|---|---|
-| everywhere | 0 % | 42.7 | 29.0 |
-| 50 m | 6 % | 40.5 | 28.2 |
-| 30 m | 21 % | 34.5 | 24.2 |
-| 15 m | 36 % | 28.8 | 20.4 |
+| everywhere | 0 % | 43.1 | 29.7 |
+| 50 m | 6 % | 41.3 | 28.5 |
+| 30 m | 21 % | 35.0 | 24.1 |
+| 15 m | 36 % | 28.4 | 20.1 |
 
 In a hall where nothing is far away it saves nothing.
 
@@ -127,8 +127,8 @@ You don't have to change them. The rays read this:
 
 | Material | What the rays read |
 |---|---|
-| Lit and Complex Lit | color, metallic, specular, smoothness, normal, occlusion, emission, detail and height maps, cut-out holes, tiling, **Render Face**, and the switches for highlights, reflections and shadows |
-| Clear Coat of Complex Lit | yes, on everything that the camera sees. Not in reflections and bounced light |
+| Lit, Complex Lit and [FrameBoost/Material](MATERIALS.md) | color, metallic, specular, smoothness, normal, occlusion, emission, detail and height maps, cut-out holes, tiling, **Render Face**, and the switches for highlights, reflections and shadows |
+| Clear Coat of Complex Lit and FrameBoost/Material | yes, on everything that the camera sees. Not in reflections and bounced light |
 | Simple Lit and Unlit | yes. Simple Lit counts as Lit without metal |
 | Shader Graph (Lit) and other lit shaders with a `UniversalGBuffer` pass | a picture of the material with color, metallic, smoothness, normals, occlusion and emission |
 | All others | a picture of the material with color and emission |
@@ -206,7 +206,8 @@ Good to know:
 - The sky behind glass can look blurry, because it comes from the reflection texture of the scene. Raise **Resolution** in **Window > Rendering > Lighting > Environment Reflections**.
 - Other see-through things behind glass only show up when the rays see them. Decals and Visual Effect Graph effects disappear behind it.
 - With the effect **Shadows**, colored glass has a gray shadow. With path tracing the shadow has the color.
-- Frosted glass is noisy without an upscaler, and grainy with FSR while the camera moves.
+- Is your glass nearly black? Then its material has a dark picture in **Color map**, often a picture of dirt. Glass multiplies the light behind it with that picture. Remove it.
+- Frosted glass is noisy without an upscaler, and grainy with FSR while the camera moves. Clear glass is noisy without an upscaler when it is dark behind it.
 - What is behind glass can smear a little when the camera moves.
 - **Focused light** is for the main light and the 4 nearest objects. You don't see the spots in mirrors.
 

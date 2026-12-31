@@ -28,7 +28,8 @@ namespace FrameBoost
         };
         internal static readonly ShaderTagId LightMode = new("LightMode");
         // True for shaders that we can read directly. Autodesk Interactive is a Shader Graph, so it doesn't count.
-        internal static bool IsUrps(Shader s) => s.name.StartsWith("Universal Render Pipeline/")
+        // FrameBoost/Material is made of URP's own passes and has the same names.
+        internal static bool IsUrps(Shader s) => s.name.StartsWith("FrameBoost/Material") || s.name.StartsWith("Universal Render Pipeline/")
             && !s.name.StartsWith("Universal Render Pipeline/Autodesk Interactive");
         internal const string SurfacePass = "UniversalGBuffer";
 

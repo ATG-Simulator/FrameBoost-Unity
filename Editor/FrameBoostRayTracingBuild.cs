@@ -43,7 +43,8 @@ namespace FrameBoost.Editor
                 return variant.shaderKeywordSet.IsEnabled(new ShaderKeyword("EDITOR_VISUALIZATION"));
             ShaderKeywordSet set = variant.shaderKeywordSet;
             bool Has(string name) => shader.keywordSpace.FindKeyword(name).isValid && set.IsEnabled(shader.keywordSpace.FindKeyword(name));
-            if (!Twin.IsUrps(shader) && shader.FindPassTagValue((int)pass.pass.SubshaderIndex, (int)pass.pass.PassIndex,
+            // A shader that only has parts for other platforms has no subshader here, like our ray shader in web builds.
+            if (!Twin.IsUrps(shader) && pass.pass.SubshaderIndex < shader.subshaderCount && shader.FindPassTagValue((int)pass.pass.SubshaderIndex, (int)pass.pass.PassIndex,
                 Twin.LightMode).name == Twin.SurfacePass && !Twin.CameraKeywords.Any(Has))
                 return false;
             bool shadows = Has(Screen);

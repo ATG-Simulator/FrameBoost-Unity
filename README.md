@@ -27,6 +27,7 @@ It is free, also for games that you sell. All of the code is here.
 - NVIDIA Reflex, for less delay between mouse and screen
 - [Ray tracing and path tracing](#ray-tracing) for NVIDIA and AMD cards
 - a menu in the game, so you and your players can change everything while playing
+- [54 realistic materials](Documentation~/MATERIALS.md) that you can use in your game
 - DLSS 5 as an experiment. It [needs one extra file](#dlss-5-optional)
 
 FrameBoost looks at the graphics card and picks what fits. NVIDIA RTX cards get DLSS, all others get FSR.
@@ -172,7 +173,7 @@ Give the object a material with the shader **FrameBoost/Glass**, and switch on *
 
 ### Light inside materials
 
-![A hand in front of a lamp, a wax candle with a marble ball and a jade ring, and curtains in the sun. Above without light inside, below with it](Documentation~/images/inside.jpg)
+![A ball with the color of skin in front of a lamp, a wax candle with a marble ball and a jade ring, and curtains in the sun. Above without light inside, below with it](Documentation~/images/inside.jpg)
 
 Leaves, cloth and paper glow when light is behind them. In skin, wax and marble the light spreads under the surface. Click a material and open **FrameBoost: light inside** at the top of its Inspector. [Good values to start with](Documentation~/RAY_TRACING.md#light-inside-materials)
 
@@ -181,6 +182,10 @@ Leaves, cloth and paper glow when light is behind them. In skin, wax and marble 
 ![Five balls: rough metal, a normal map, a metallic map, an occlusion map and an emission map. Above with URP, below with path tracing](Documentation~/images/materials.jpg)
 
 The rays read your URP materials with all of their maps. Materials from Shader Graph work too.
+
+You need new ones? FrameBoost has [54 realistic materials](Documentation~/MATERIALS.md), and can make one from pictures that you download.
+
+![Balls with all materials of the library, from cloth and wood to metal and glass](Documentation~/images/library.jpg)
 
 ![Three dark red balls with a clear coat of 0, 0.5 and 1](Documentation~/images/coat.jpg)
 
@@ -323,6 +328,7 @@ We tested on one PC: Windows 11, an NVIDIA RTX 4090, and the small AMD chip (RDN
 
 - [Guide](Documentation~/GUIDE.md): the menu, all settings, scripts and masks
 - [Ray tracing](Documentation~/RAY_TRACING.md): costs, materials, glass and limits
+- [Materials](Documentation~/MATERIALS.md): the library, the settings and how to make your own
 - [FrameBoost on a web page](Documentation~/WEB.md): setup, speed and limits
 - [Testing](Documentation~/TESTING.md): what we tested, with all numbers
 - [Architecture](Documentation~/ARCHITECTURE.md) and [conventions](Documentation~/CONVENTIONS.md): how the code works

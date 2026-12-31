@@ -52,6 +52,6 @@ The tour writes a CSV file into the folder `ArtifactBench` in `Application.persi
 
 ## Good to know
 
-- The scene only uses Unity's own shapes, shaders and fonts. `Editor/ArtifactBenchBuilder.cs` made the rest.
+- The shapes and fonts are Unity's own. The materials use FrameBoost's shaders and five pictures from the sample **Materials**, which lie in `Surfaces` (credits: `CREDITS.md` there). `Editor/ArtifactBenchBuilder.cs` made the rest.
 - To build the scene again, save your work and click **Tools > FrameBoost > Samples > Build Artifact Bench Scene**. This overwrites the scene and the folder `Generated`.
 - The scene has no volume, so it uses the post-processing of your project.

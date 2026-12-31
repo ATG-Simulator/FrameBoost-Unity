@@ -28,7 +28,7 @@ Does somebody have a browser without WebGPU? Then your game runs with WebGL 2 as
 | Sharpness, sharp textures | yes |
 | Path tracing | yes |
 | Shadows, ambient occlusion, bounce light, reflections | yes |
-| Rays per pixel, Bounces, Ray distance, noise filter | yes |
+| Rays per pixel, Bounces, Rays up to, Bounce up to, noise filter | yes |
 | Masks, Ray Layers, Only For Rays | yes |
 | Clear coat, light cookies, light inside materials | yes |
 | Menu, presets, start settings, frame limit | yes. The browser saves the settings for each player |

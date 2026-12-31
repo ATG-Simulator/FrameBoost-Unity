@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.0
+
+### New
+
+- **Rays up to.** A distance in meters for all ray effects and path tracing. Everything further away is URP's normal picture and needs no rays. It saves time in wide places, see [Only near the camera](Documentation~/RAY_TRACING.md#only-near-the-camera). It is off at first, and then the picture is the same as in 2.2.0.
+
+### Changed
+
+- The setting **Ray distance** is now called **Bounce up to**, because it only stops the bounce light. In scripts it is still `rayDistance`, and your presets keep working.
+
 ## 2.2.0
 
 ### New

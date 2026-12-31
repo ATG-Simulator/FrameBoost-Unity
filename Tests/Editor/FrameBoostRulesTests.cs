@@ -26,6 +26,7 @@ namespace FrameBoost.Editor.Tests
             ("frameGenMultiplier", true, new[] { "frameGenDynamic=true", "frameGenMultiplier=4" }),
             ("rayFast", false, new[] { "rayShadows=true", "rayFast=true" }),
             ("raySolidLeaves", false, new[] { "rayReflections=true", "raySolidLeaves=true" }),
+            ("rayLimit", false, new[] { "rayLimit=60" }),
             ("rayDistance", false, new[] { "rayReflections=true", "rayDistance=60" }),
             ("rayLength", false, new[] { "rayReflections=true", "rayLength=60" }),
             ("rayGlass", false, new[] { "rayReflections=true", "rayGlass=true" }),

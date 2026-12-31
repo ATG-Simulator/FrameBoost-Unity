@@ -16,7 +16,7 @@ namespace FrameBoost.Editor
             ["rayGlobalIllumination"] = "Bounce Light", ["rayReflections"] = "Reflections",
             ["rayReconstruction"] = "DLSS Ray Reconstruction", ["rayRegeneration"] = "FSR Ray Regeneration", ["rayBounces"] = "Bounces",
             ["rayCount"] = "Rays Per Pixel", ["raySunSize"] = "Sun Size", ["rayOcclusionRadius"] = "Occlusion Radius",
-            ["rayGlass"] = "Glass", ["rayFocusedLight"] = "Focused Light", ["rayFocusedLightRays"] = "Focused Light Rays",
+            ["rayGlass"] = "Glass", ["rayLimit"] = "Rays Up To", ["rayDistance"] = "Bounce Up To", ["rayFocusedLight"] = "Focused Light", ["rayFocusedLightRays"] = "Focused Light Rays",
             ["rayFast"] = "Fast Rays", ["raySolidLeaves"] = "Solid Leaves", ["rayKnownLight"] = "Reuse Known Light",
             ["rayMinSmoothness"] = "Reflections From", ["hdrInputOverride"] = "HDR Input",
         };

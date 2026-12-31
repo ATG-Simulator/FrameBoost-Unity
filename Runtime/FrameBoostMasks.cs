@@ -1,5 +1,5 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
-// Draws all masks into two textures before the rays start. The textures say how much of each effect is off in a pixel.
+// Draws all masks and "Rays up to" into two textures before the rays start. The textures say how much of each effect is off in a pixel.
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -17,7 +17,7 @@ namespace FrameBoost
     sealed class FrameBoostMasks : ScriptableRenderPass, IDisposable
     {
         // the order of the passes in FrameBoostMask.shader
-        const int Volume = 0, ObjectsMore = 1, ObjectsLess = 2, Floor = 3;
+        const int Volume = 0, ObjectsMore = 1, ObjectsLess = 2, Floor = 3, Limit = 4;
         const int SoftSteps = 8;
         const float SearchEvery = 1; // in seconds
         const float Keep = 1e4f; // bigger than any mask, so min() ignores it
@@ -26,6 +26,7 @@ namespace FrameBoost
             s_mvp = Shader.PropertyToID("_FB_MaskMvp"), s_viewProj = Shader.PropertyToID("_FB_MaskViewProj");
         static readonly int s_mirrored = Shader.PropertyToID("_FB_MaskMirrored"), s_linear = Shader.PropertyToID("_FB_MaskLinear"),
             s_depth = Shader.PropertyToID("_FB_MaskDepth");
+        static readonly int s_toWorld = Shader.PropertyToID("_FB_MaskToWorld"), s_limit = Shader.PropertyToID("_FB_MaskLimit");
         static readonly List<ShaderTagId> s_tags = new() { new("UniversalForward"), new("UniversalForwardOnly"), new("SRPDefaultUnlit") };
 
         sealed class Found { public float time = float.NegativeInfinity; public string tag; public readonly List<Renderer> renderers = new(); }
@@ -43,7 +44,7 @@ namespace FrameBoost
             public FrameBoostMasks owner;
             public TextureHandle depth;
             public Matrix4x4 viewProj;
-            public Vector4 linear;
+            public Vector4 linear, limit; // limit: xyz: camera, w: Rays up to, 0 = off
             public readonly List<Item> items = new();
         }
 
@@ -62,6 +63,8 @@ namespace FrameBoost
         public Texture Dlss5 => _dlss5;
         /// <summary>Which of the four numbers are used in this frame.</summary>
         public Vector4 RaysUsed { get; private set; }
+        /// <summary>False if only "Rays up to" is in the textures. Its far pixels count as sky, so the noise filter doesn't have to read them.</summary>
+        public bool AnyMask { get; private set; }
         public bool Dlss5Used { get; private set; }
         /// <summary>The texture is drawn with jitter, so add this when you read it.</summary>
         public Vector2 Jitter { get; private set; }
@@ -137,8 +140,12 @@ namespace FrameBoost
                 Dlss5Used |= item.dlss5 > 0;
                 d.items.Add(item);
             }
+            AnyMask = used != Vector4.zero;
+            float limit = _owner.RayLimit;
+            if (limit > 0)
+                used = Vector4.Max(used, _owner.Rays.Channels);
             RaysUsed = used;
-            if (d.items.Count == 0)
+            if (d.items.Count == 0 && limit <= 0)
                 return;
             TextureDesc size = urp.cameraDepthTexture.GetDescriptor(graph);
             if (_rays == null || _rays.width != size.width || _rays.height != size.height)
@@ -156,6 +163,8 @@ namespace FrameBoost
             Jitter = new Vector2(plain.m02 - projection.m02, plain.m12 - projection.m12) * 0.5f;
             d.viewProj = projection * camera.GetViewMatrix();
             d.linear = new Vector4(1 / projection.m23, projection.m22 / projection.m23);
+            d.limit = camera.GetViewMatrix().inverse.GetColumn(3);
+            d.limit.w = limit;
             builder.UseTexture(d.depth);
             builder.AllowPassCulling(false);
             builder.AllowGlobalStateModification(true);
@@ -205,6 +214,12 @@ namespace FrameBoost
             {
                 Volumes(d, cmd, false);
                 Objects(d, cmd, false, rays, dlss5);
+            }
+            if (d.limit.w > 0)
+            {
+                cmd.SetGlobalMatrix(s_toWorld, d.viewProj.inverse);
+                cmd.SetGlobalVector(s_limit, d.limit);
+                cmd.DrawProcedural(Matrix4x4.identity, _material, Limit, MeshTopology.Triangles, 3);
             }
         }
 

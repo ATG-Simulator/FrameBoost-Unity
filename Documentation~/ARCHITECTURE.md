@@ -45,7 +45,7 @@ There are three parts: C# code in `Runtime` and `Editor`, shaders in `Runtime/Re
 | File | What it does |
 |---|---|
 | `FrameBoostBlit.shader` | copies pictures between URP and the plugin, sharpens after DLSS |
-| `FrameBoostMask.shader` | draws the masks |
+| `FrameBoostMask.shader` | draws the masks, and the distance for **Rays up to** |
 | `RayTracing/FrameBoostRayPrograms.hlsl` | all rays start here, and all light is calculated here |
 | `RayTracing/FrameBoostRays.raytrace` | starts the rays on Windows |
 | `RayTracing/FrameBoostSoftRays.compute`, `RayTracing/FrameBoostSoftRays.hlsl` | start the rays on a web page, and find what they hit |
@@ -257,6 +257,18 @@ The alpha of the reflections decides who wins: 1 is ours, 0 is URP's reflection 
 Path tracing doesn't need any of this. It writes the finished light into the picture itself.
 
 URP throws away the shader versions for these keywords when it thinks that nobody uses them. `FrameBoostRayTracingStripper` stops that, but only when the renderer has the feature **FrameBoost Ray Tracing**.
+
+### Rays up to
+
+`FrameBoostMask.shader` writes the distance into the texture of the masks. So the rays, the mixing and path tracing treat the far part like a mask. Only the noise filter doesn't read the texture for it: `Guides` marks far pixels as sky, and the filter skips the sky anyway. If the filter read the texture for every neighbor pixel, that would cost 1.1 to 1.5 ms at 2560x1440 on an RTX 4090.
+
+**Can URP skip the pixels that the rays do?** When the rays do an effect, URP's own version of it is still calculated for the whole picture, and then we replace it. This goes for ambient occlusion, screen space reflections and Surface Cache. We looked for a way to skip it and found no good one:
+
+- **Skip pixels with stencil or depth:** URP's passes always draw the whole screen. We would have to change URP's files.
+- **Split the screen into tiles:** URP's passes know no tiles. We would have to write our own effects.
+- **URP's reflections first, rays only for the gaps:** the seams flicker, and the noise filter gets holes in its old pictures.
+
+So if you don't need URP's effect, switch it off in your volume.
 
 ### The noise filter
 

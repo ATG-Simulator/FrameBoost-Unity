@@ -3,6 +3,7 @@
 The [README](../README.md#ray-tracing) shows every effect with a picture and how to switch it on. This page has the details.
 
 - [Looks or speed](#looks-or-speed)
+- [Only near the camera](#only-near-the-camera)
 - [Noise filters](#noise-filters)
 - [Lamps and glowing things](#lamps-and-glowing-things)
 - [Materials](#materials)
@@ -32,7 +33,8 @@ If your game is too slow, switch on DLSS or FSR first. Fewer pixels need fewer r
 | Bounces | 3 or 4 make corners and white rooms brighter | 1. Shaded places get darker |
 | Fast rays | off | on. Only one bounce ray for 2 x 2 pixels, so there is more noise, and the light needs longer to settle after the camera moves |
 | Solid leaves | off | on. Bounce light no longer sees the holes in leaves, fences and grass. It gets a little darker around them |
-| Ray distance | 0 (everywhere) | for example 30 m. No bounce light further away |
+| Rays up to | 0 (everywhere) | for example 50 m. No rays at all further away, see [Only near the camera](#only-near-the-camera) |
+| Bounce up to | 0 (everywhere) | for example 30 m. No bounce light further away, but everything else |
 | Reflections from | 0. Rough things get ray traced reflections too | 0.5. Only shiny things get them |
 | FrameBoost Mask | | switches effects off in a part of the picture. No rays are traced there |
 
@@ -53,7 +55,7 @@ This is what it costs, in milliseconds per frame. We measured with an RTX 4090 a
 | Path tracing, 4 rays per pixel | 38.8 | 21.5 | 9.5 |
 | Path tracing, Fast rays | 5.5 | 3.9 | 3.1 |
 | Path tracing, Solid leaves | 11.5 | 7.9 | 5.7 |
-| Path tracing, Ray distance 30 m | 12.5 | 8.8 | 5.7 |
+| Path tracing, Bounce up to 30 m | 12.5 | 8.8 | 5.7 |
 | Path tracing with FSR Quality | 6.8 | 4.2 | 2.8 |
 | Path tracing with FSR Performance | 3.9 | 2.6 | 1.7 |
 
@@ -66,6 +68,38 @@ Some more settings are under **Fine tuning**:
 - **Focused light rays** is for the bright spots behind glass. The number is squared, so 512 means about 262,000 rays per frame for all objects together.
 
 You want a lamp to bounce more or less light? Change **Indirect Multiplier** in its Light component. 1 is realistic, 2 is twice as much, 0 is none.
+
+## Only near the camera
+
+**Rays up to** is a distance in meters. Everything further away is URP's normal picture and needs no rays. 0 means everywhere, and FrameBoost starts with that.
+
+![A street at night, three times](images/limit.jpg)
+
+*Left: without rays. Middle: path tracing everywhere. Right: path tracing up to 30 m. Look at the houses at the end of the street.*
+
+The last 20 % of the distance are a soft change between the two pictures. With 50 m, the rays do everything up to 40 m.
+
+How much time it saves depends on what the camera sees. This is the street with an RTX 4090 at 2560x1440, in milliseconds per frame:
+
+| Rays up to | Part of the picture without rays | Shadows, bounce light and reflections | Path tracing |
+|---|---|---|---|
+| everywhere | 0 % | 42.7 | 29.0 |
+| 50 m | 6 % | 40.5 | 28.2 |
+| 30 m | 21 % | 34.5 | 24.2 |
+| 15 m | 36 % | 28.8 | 20.4 |
+
+In a hall where nothing is far away it saves nothing.
+
+Good to know:
+
+- The far part looks like your game without rays, so give it good normal light: a shadow map, reflection probes, and baked light for path tracing. At night, far houses get darker because their bounce light is missing.
+- With ray traced **Bounce light**, the far part gets the light of the sky instead of your lightmaps. With path tracing you see your lightmaps there.
+- URP's own shadows stop at the **Shadow Distance** of your URP asset. If that is shorter than **Rays up to**, there are no shadows behind it.
+- URP's own ambient occlusion comes back in the far part, if your renderer has it.
+- Glass counts from the camera to the glass. Further away it looks as it does without ray tracing, see-through by the alpha of its **Color**.
+- A mirror near the camera still shows far things with ray traced light.
+- You can use masks at the same time.
+- If you see the border while the camera moves, choose a bigger distance.
 
 ## Noise filters
 
@@ -156,7 +190,7 @@ Without ray tracing, and on other platforms, it is normal see-through glass.
 
 | Setting | Name in the shader | What it does |
 |---|---|---|
-| Color, Color map | `_BaseColor`, `_BaseMap` | the color of the light after it went through. Alpha is only for when ray tracing is off |
+| Color, Color map | `_BaseColor`, `_BaseMap` | the color of the light after it went through. Alpha is only for when ray tracing is off, and behind **Rays up to** |
 | Normal map, Strength | `_BumpMap`, `_BumpScale` | ripples |
 | Smoothness | `_Smoothness` | below 1 the glass is frosted |
 | Index of refraction | `_Ior` | how much the glass bends light. 1 is nothing, water has 1.33, glass 1.5, diamond 2.4 |

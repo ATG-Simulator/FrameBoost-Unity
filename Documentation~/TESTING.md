@@ -10,6 +10,23 @@ All tests ran on one PC in December 2026:
 
 We used built games with Direct3D 12, except where it says Editor. If a test says "both cards", it ran on the NVIDIA card and on the AMD chip.
 
+## Tested in 2.3.0
+
+All of this is about **Rays up to**, with the street at night and the hall by day.
+
+| Test | Result |
+|---|---|
+| Off | the same picture as in 2.1.0, bit by bit, in the first 8 frames of the hall. The street picks its lamps by chance, so there no two starts are the same in any version |
+| Time when it is off | the same as in 2.1.0, within 2 % |
+| The far part with path tracing | all pixels are URP's picture, at most 1 of 255 away |
+| The far part with shadows, bounce light and reflections | 99.98 % of the pixels are URP's picture, at most 2 of 255 away |
+| Rays in the far part | none |
+| Glass near the camera in front of a far wall | stays ray traced. Glass further away than the distance does not |
+| 30 m in the street, RTX 4090 at 2560x1440 | 19 % less time with the three effects, 17 % less with path tracing |
+| 30 m in the hall, where nothing is that far away | the same time as without a limit, within 1 % |
+| The small AMD chip at 640x360 | 30 m in the street saves 14 % with the three effects and 19 % with path tracing. In the hall it costs nothing |
+| In Chrome | the same picture as on Windows |
+
 ## Tested in 2.1.0
 
 ### Updating from 2.0.2

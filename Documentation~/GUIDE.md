@@ -75,6 +75,7 @@ You can change them in the menu, in the Inspector of your camera, or in a script
 | `rayGlass` | `false` | [glass](RAY_TRACING.md#glass) bends what is behind it | bounce light and path tracing are both off |
 | `rayFocusedLight` | `false` | bright spots behind glass balls and lenses | `rayGlass` is not used, or shadows and path tracing are both off |
 | `rayFocusedLightRays` | `512` | 128 to 1024. The number squared is how many rays | `rayFocusedLight` is not used |
+| `rayLimit` | `0` | in meters. Things further away are [URP's normal picture](RAY_TRACING.md#only-near-the-camera) without rays. 0 is everywhere | no ray effect is on |
 | `rayFast` | `false` | one bounce ray for 2 x 2 pixels. Path tracing takes about half the time, with more noise | bounce light and path tracing are both off |
 | `raySolidLeaves` | `false` | bounce light doesn't see the holes in leaves and fences | bounce light and path tracing are both off |
 | `rayDistance` | `0` | in meters. No bounce light further away. 0 is everywhere | bounce light and path tracing are both off |

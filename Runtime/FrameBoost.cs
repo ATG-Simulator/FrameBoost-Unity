@@ -60,6 +60,7 @@ namespace FrameBoost
         [Tooltip("Materials with the shader FrameBoost/Glass bend what is behind them.")] public bool rayGlass = false;
         [Tooltip("The bright spots behind glass balls and lenses. For glass materials with Focuses Light on, up to 4 objects, only from the main light.")] public bool rayFocusedLight = false;
         [Tooltip("This number squared is the number of rays per frame, all objects together. More is slower and has less noise.")] [Range(128, 1024)] public int rayFocusedLightRays = 512;
+        [Tooltip("Meters from the camera. Everything further away is URP's normal picture and needs no rays. The last 20 % fade. 0 = everywhere.")] [Range(0, 1000)] public float rayLimit = 0f;
         [Header("Ray tracing, fine tuning")]
         [Tooltip("One bounce ray for 2 x 2 pixels. Path tracing takes about half the time, but has more noise. Switches the AI noise filters off.")] public bool rayFast = false;
         [Tooltip("Bounce rays don't see the holes in leaves, fences and grass. Faster with many of them, a little darker around them.")] public bool raySolidLeaves = false;

@@ -153,12 +153,13 @@ namespace FrameBoost
         }
 
         internal FrameBoostRayTracing Rays => _rays;
+        internal float RayLimit => _rays != null ? FrameBoostRuntime.Settings.rayLimit : 0;
         internal bool Dlss5Wanted => _active && _upscaling && FrameBoostRuntime.Settings.dlss5 && FrameBoostRuntime.Dlss5Available;
 
         void UpdateMasks()
         {
             _masks?.NewFrame();
-            if (FrameBoostMask.Active.Count == 0 || _rays == null && !FrameBoostRuntime.Dlss5Available)
+            if (RayLimit <= 0 && (FrameBoostMask.Active.Count == 0 || _rays == null && !FrameBoostRuntime.Dlss5Available))
                 return;
             _masks ??= FrameBoostMasks.Create(this);
             if (_masks != null)

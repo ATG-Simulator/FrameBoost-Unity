@@ -38,6 +38,7 @@ namespace FrameBoost
                 case nameof(s.rayBounces): return bounce || s.rayReflections ? null : "Needs Bounce light, Reflections or Path tracing.";
                 case nameof(s.rayCount): return s.rayFast && bounce ? "Not with Fast rays." : bounce || s.rayReflections || s.rayShadows
                     || s.rayAmbientOcclusion ? null : "Needs a ray tracing effect.";
+                case nameof(s.rayLimit): return bounce || s.rayReflections || s.rayShadows || s.rayAmbientOcclusion ? null : "Needs a ray tracing effect.";
                 case nameof(s.rayFast):
                 case nameof(s.raySolidLeaves):
                 case nameof(s.rayDistance):
@@ -67,6 +68,7 @@ namespace FrameBoost
             s.fsrSharpness = Mathf.Clamp01(s.fsrSharpness);
             s.frameLimitFps = Mathf.Max(0f, s.frameLimitFps);
             s.rayCount = Mathf.Clamp(s.rayCount, 1, 8);
+            s.rayLimit = Mathf.Max(0f, s.rayLimit);
             s.rayDistance = Mathf.Max(0f, s.rayDistance);
             s.rayLength = Mathf.Max(0f, s.rayLength);
             s.rayMinSmoothness = Mathf.Clamp01(s.rayMinSmoothness);

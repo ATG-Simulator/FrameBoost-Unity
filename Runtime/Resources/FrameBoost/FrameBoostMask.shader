@@ -96,6 +96,28 @@ Shader "Hidden/FrameBoost/Mask"
             Off Frag() { return (Off)0; }
             ENDHLSL
         }
+
+        Pass // 4: Limit, for "Rays up to". 0 up to 80 % of the distance, 1 at the end
+        {
+            Blend One One
+            BlendOp Max
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4x4 _FB_MaskToWorld;
+            float4 _FB_MaskLimit; // xyz: camera, w: Rays up to
+            float4 Vert(uint id : SV_VertexID) : SV_POSITION { return GetFullScreenTriangleVertexPosition(id); }
+            Off Frag(float4 at : SV_POSITION)
+            {
+                float2 size;
+                _FB_MaskDepth.GetDimensions(size.x, size.y);
+                float4 p = mul(_FB_MaskToWorld, float4(at.xy / size * 2.0 - 1.0, _FB_MaskDepth[at.xy], 1.0));
+                float off = saturate((distance(p.xyz / p.w, _FB_MaskLimit.xyz) / _FB_MaskLimit.w - 0.8) * 5.0);
+                Off o = { float4(off.xxx, 0.0), 0.0 };
+                return o;
+            }
+            ENDHLSL
+        }
     }
     Fallback Off
 }

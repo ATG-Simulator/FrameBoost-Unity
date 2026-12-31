@@ -222,7 +222,7 @@ A mask switches effects off in one part of the picture, or on only there. Make o
 
 ![The same bar with Fast rays off and on. With it the picture is a little less clean](Documentation~/images/fast.jpg)
 
-With **Fast rays**, path tracing takes about half the time and has more noise. **Solid leaves** helps when your scene has many leaves and fences. **Ray distance** stops bounce light far away. All of them are under **Fine tuning**.
+With **Fast rays**, path tracing takes about half the time and has more noise. **Solid leaves** helps when your scene has many leaves and fences. **Bounce up to** stops bounce light far away. All of them are under **Fine tuning**. In wide places, [**Rays up to**](Documentation~/RAY_TRACING.md#only-near-the-camera) helps the most: everything further away is URP's normal picture and needs no rays.
 
 [Everything else about ray tracing](Documentation~/RAY_TRACING.md): costs, glass, materials, own shaders and limits.
 

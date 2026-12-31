@@ -790,6 +790,10 @@ namespace FrameBoost
             Slide(nameof(s.rayOcclusionRadius), "Occlusion radius", s.rayOcclusionRadius, 0.1f, 10f, v => v.ToString("0.0") + " m", effects, 0.1f,
                 (st, v) => st.rayOcclusionRadius = v);
 
+            Slide(nameof(s.rayLimit), "Rays up to", s.rayLimit, 0f, 1000f, v => v <= 0f ? "everywhere" : v.ToString("0") + " m", rays, 5f,
+                (st, v) => st.rayLimit = v);
+            g.NoteText("Everything further away is the normal picture without rays. Saves time in wide places.");
+
             GUILayout.Space(g.Px(6));
             if (g.Button(_fineTuning ? "Hide fine tuning" : "Fine tuning"))
                 _deferred.Add(_ => _fineTuning = !_fineTuning);
@@ -802,7 +806,7 @@ namespace FrameBoost
                     "Faster with many leaves, fences and grass. A little darker around them.", (st, v) => st.raySolidLeaves = v);
                 Effect(nameof(s.rayKnownLight), "Reuse known light", s.rayKnownLight, rays,
                     "Fewer shadow rays, more noise. Saves almost no time.", (st, v) => st.rayKnownLight = v);
-                Slide(nameof(s.rayDistance), "Ray distance", s.rayDistance, 0f, 1000f, v => v <= 0f ? "everywhere" : v.ToString("0") + " m", rays,
+                Slide(nameof(s.rayDistance), "Bounce up to", s.rayDistance, 0f, 1000f, v => v <= 0f ? "everywhere" : v.ToString("0") + " m", rays,
                     5f, (st, v) => st.rayDistance = v);
                 Slide(nameof(s.rayLength), "Ray length", s.rayLength, 0f, 1000f, v => v <= 0f ? "no limit" : v.ToString("0") + " m", rays, 5f,
                     (st, v) => st.rayLength = v);
@@ -810,7 +814,7 @@ namespace FrameBoost
                     effects, 0.05f, (st, v) => st.rayMinSmoothness = v);
                 Slide(nameof(s.rayFocusedLightRays), "Focused light rays", s.rayFocusedLightRays, 128f, 1024f, v => v.ToString("0") + "²", rays,
                     128f, (st, v) => st.rayFocusedLightRays = Mathf.RoundToInt(v));
-                g.NoteText("Ray distance: things further away get the light of the sky instead of bounce light. Ray length: a longer ray counts as sky. It changes the look and saves almost no time.");
+                g.NoteText("Bounce up to: things further away get the light of the sky instead of bounce light. Ray length: a longer ray counts as sky. It changes the look and saves almost no time.");
                 GUILayout.Space(g.Px(6));
             }
             if (FrameBoostRuntime.OnWeb)

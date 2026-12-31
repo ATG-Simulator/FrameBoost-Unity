@@ -11,7 +11,7 @@ Shader "Hidden/FrameBoost/RayMix"
     #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
     Texture2D<float4> _FB_Mask, _FB_Normal, _FB_Emission, _FB_Raw;
-    Texture2D<float> _FB_Depth;
+    Texture2D<float> _FB_Depth, _FB_Occlusion; // _FB_Occlusion: URP's own, or white
     float4 _FB_MaskChannel, _FB_Value, _FB_Size;
     float4x4 _FB_ClipToWorld;
     float4 _FB_SHAr, _FB_SHAg, _FB_SHAb, _FB_SHBr, _FB_SHBg, _FB_SHBb, _FB_SHC;
@@ -21,10 +21,11 @@ Shader "Hidden/FrameBoost/RayMix"
     float Off(int2 p)
     {
         float off = saturate(dot(_FB_Mask[p], _FB_MaskChannel));
-        if (off == 0.0 || _FB_Emission[p].w == 0.0)
+        if (off == 0.0 || _FB_Depth[p] == 0.0)
             discard;
         return off > 0.999 ? 1.0 : off;
     }
+    float Occlusion(float2 at) { return _FB_Occlusion.SampleLevel(sampler_LinearClamp, at / _FB_Size.xy, 0.0); }
     ENDHLSL
 
     SubShader
@@ -39,7 +40,7 @@ Shader "Hidden/FrameBoost/RayMix"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
-            float4 Frag(float4 at : SV_POSITION) : SV_Target { return float4(_FB_Value.rgb, Off(at.xy)); }
+            float4 Frag(float4 at : SV_POSITION) : SV_Target { return float4(_FB_Value.rgb * Occlusion(at.xy), Off(at.xy)); }
             ENDHLSL
         }
 
@@ -52,7 +53,7 @@ Shader "Hidden/FrameBoost/RayMix"
             {
                 float off = Off(at.xy);
                 float3 n = normalize(_FB_Normal[at.xy].xyz);
-                return float4(max(SHEvalLinearL0L1(n, _FB_SHAr, _FB_SHAg, _FB_SHAb) + SHEvalLinearL2(n, _FB_SHBr, _FB_SHBg, _FB_SHBb, _FB_SHC), 0.0), off);
+                return float4(max(SHEvalLinearL0L1(n, _FB_SHAr, _FB_SHAg, _FB_SHAb) + SHEvalLinearL2(n, _FB_SHBr, _FB_SHBg, _FB_SHBb, _FB_SHC), 0.0) * Occlusion(at.xy), off);
             }
             ENDHLSL
         }

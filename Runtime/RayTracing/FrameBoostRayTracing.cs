@@ -292,6 +292,10 @@ namespace FrameBoost
             m.reflections && Has(RayEffects.Reflections) ? 1 : 0,
             m.noiseFilter && Denoise && !Reconstruct && !Amd ? 1 : 0);
 
+        // The same for "Rays up to", which changes all of them.
+        internal Vector4 Channels => new(Has(RayEffects.Shadows) ? 1 : 0,
+            Has(RayEffects.GlobalIllumination | RayEffects.AmbientOcclusion | RayEffects.PathTracing) ? 1 : 0, Has(RayEffects.Reflections) ? 1 : 0);
+
         // AMD's filter can't do ambient occlusion alone.
         bool Amd => Regenerate && !Reconstruct && Denoise && Has(~RayEffects.AmbientOcclusion);
 
@@ -350,6 +354,7 @@ namespace FrameBoost
         static readonly int s_cookies = Shader.PropertyToID("_FB_Cookies"), s_cookieArray = Shader.PropertyToID("_FB_CookieArray"),
             s_sunCookie = Shader.PropertyToID("_FB_SunCookie");
         static readonly int s_mask = Shader.PropertyToID("_FB_Mask"), s_maskPath = Shader.PropertyToID("_FB_MaskPath"),
+            s_raysUpTo = Shader.PropertyToID("_FB_RaysUpTo"), s_ownOcclusion = Shader.PropertyToID("_FB_Occlusion"),
             s_maskChannel = Shader.PropertyToID("_FB_MaskChannel"), s_value = Shader.PropertyToID("_FB_Value"), s_raw = Shader.PropertyToID("_FB_Raw");
         static readonly int s_from = Shader.PropertyToID("_FB_From"), s_to = Shader.PropertyToID("_FB_To");
         static readonly int[] s_sky9 = { Shader.PropertyToID("_FB_SHAr"), Shader.PropertyToID("_FB_SHAg"), Shader.PropertyToID("_FB_SHAb"),
@@ -369,7 +374,7 @@ namespace FrameBoost
         sealed class PassData
         {
             public FrameBoostRayTracing owner;
-            public TextureHandle depth, motion;
+            public TextureHandle depth, motion, occlusion;
             public Matrix4x4 viewProj, view, plainViewProj;
             public Vector2 jitter; // in pixels, y goes up
             public Light sun;
@@ -453,6 +458,10 @@ namespace FrameBoost
                 builder.UseTexture(d.motion);
                 if (_owner.MaskUsed.x > 0 && urp.mainShadowsTexture.IsValid())
                     builder.UseTexture(urp.mainShadowsTexture);
+                // behind "Rays up to", URP's own ambient occlusion comes back
+                d.occlusion = FrameBoostRuntime.Settings.rayLimit > 0 ? urp.ssaoTexture : TextureHandle.nullHandle;
+                if (d.occlusion.IsValid())
+                    builder.UseTexture(d.occlusion);
                 if (_owner.Has(RayEffects.GlobalIllumination))
                     s_setIrradiance(urp, Written(graph, builder, _owner._diffuse));
                 if (_owner.Has(RayEffects.Reflections))
@@ -555,12 +564,12 @@ namespace FrameBoost
             Vector4 masked = MaskUsed;
             bool pathMask = masked.y > 0 && Has(RayEffects.PathTracing);
             cmd.SetKeyword(_rays, _maskKeyword, masked != Vector4.zero);
-            cmd.SetKeyword(_denoise, _denoiseMaskKeyword, masked != Vector4.zero);
+            cmd.SetKeyword(_denoise, _denoiseMaskKeyword, masked != Vector4.zero && Masks.AnyMask);
             if (masked != Vector4.zero)
             {
-                // AMD's filter only knows the sky as "no rays here"
-                cmd.SetRayTracingTextureParam(_rays, s_mask, Amd && !pathMask ? Texture2D.blackTexture : Masks.Rays);
+                cmd.SetRayTracingTextureParam(_rays, s_mask, Masks.Rays);
                 cmd.SetRayTracingFloatParam(_rays, s_maskPath, !pathMask ? 0 : Reconstruct ? 2 : 1);
+                cmd.SetRayTracingFloatParam(_rays, s_raysUpTo, s.rayLimit > 0 ? s.rayLimit : 1e6f);
             }
             bool coat = _scene.HasCoat;
             cmd.SetKeyword(_rays, _coatKeyword, coat);
@@ -582,6 +591,8 @@ namespace FrameBoost
                 cmd.SetRayTracingVectorArrayParam(_rays, "_FB_Inside", _scene.Inside);
             }
             Trace(cmd, "Guides");
+            if (masked != Vector4.zero && Amd && !pathMask) // AMD's filter only knows the sky as "no rays here"
+                cmd.SetRayTracingTextureParam(_rays, s_mask, Texture2D.blackTexture);
             bool glass = Glass && _scene.HasGlass;
             cmd.SetKeyword(_rays, _glassKeyword, glass);
             if (glass)
@@ -702,6 +713,7 @@ namespace FrameBoost
             _props.SetTexture(s_normal, _normal);
             _props.SetTexture(s_emission, _emission);
             _props.SetTexture(s_depth, d.depth);
+            _props.SetTexture(s_ownOcclusion, d.occlusion.IsValid() ? d.occlusion : Texture2D.whiteTexture);
             _props.SetMatrix(s_clipToWorld, clipToWorld);
             _props.SetVector(s_size, new Vector4(_size.x, _size.y));
             var sky = new SHCoefficients(RenderSettings.ambientProbe);

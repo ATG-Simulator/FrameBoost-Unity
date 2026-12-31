@@ -37,6 +37,7 @@ static const float4 _FB_Fine = float4(0, 1e5, 0, 0);
 #ifdef FB_MASK
 Texture2D<float4> _FB_Mask; // x: shadows, y: bounce light, ambient occlusion or path tracing, z: reflections, 1 = off
 float _FB_MaskPath;      // 1 = path tracing, 2 = path tracing with Ray Reconstruction
+float _FB_RaysUpTo;      // in meters, 1e6 = everywhere
 bool Masked(uint2 pixel, int channel) { return _FB_Mask[pixel][channel] > 0.999; }
 #else
 #define Masked(pixel, channel) false
@@ -1104,8 +1105,8 @@ void Guides()
         return;
     #ifdef FB_MASK
     // masked pixels count as sky, so they get no rays and the filter skips them
-    bool masked = _FB_MaskPath > 0 && Masked(pixel, 1);
-    if (masked && _FB_MaskPath < 2)
+    bool masked = _FB_MaskPath > 0 ? Masked(pixel, 1) : _FB_RaysUpTo < 1e6 && all(_FB_Mask[pixel].xyz > 0.999);
+    if (masked && _FB_MaskPath == 1)
         return;
     #endif
     float3 position = WorldPosition(pixel, depth), origin = _FB_Camera.xyz;
@@ -1279,13 +1280,15 @@ float3 GlassFog(float3 color, float d)
 // What the camera sees of the glass: one ray for the reflection and one for what is behind it. FrameBoostGlass.shader shows it.
 float4 CameraGlassAt(uint2 pixel)
 {
-    #ifdef FB_MASK
-    if (_FB_MaskPath > 0 && Masked(pixel, 1))
-        return 0;
-    #endif
     float depth = _FB_Depth[pixel];
     float3 origin = _FB_Camera.xyz, toPixel = WorldPosition(pixel, max(depth, 1e-6)) - origin, direction = normalize(toPixel);
     float range = depth > 0 ? length(toPixel) * 1.001 + 1e-3 : 1e5;
+    #ifdef FB_MASK
+    // The mask only knows what is behind the glass. "Rays up to" counts from the camera to the glass, so the ray just stops there.
+    if (_FB_MaskPath > 0 && Masked(pixel, 1) && range < _FB_RaysUpTo)
+        return 0;
+    range = min(range, _FB_RaysUpTo);
+    #endif
     Payload p = Trace(origin, direction, range, min(range, 100) * _FB_Camera.w, GLASS);
     if (!IsGlass(p))
         return 0;

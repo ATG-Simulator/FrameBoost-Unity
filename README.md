@@ -1,4 +1,4 @@
-# FrameBoost for Unity 6.7 (URP)
+# FrameBoost for Unity 6.7+ (URP)
 
 FrameBoost makes your Unity game run faster and look better. It adds DLSS, FSR, Frame Generation, Reflex, ray tracing and path tracing to the Universal Render Pipeline (URP).
 

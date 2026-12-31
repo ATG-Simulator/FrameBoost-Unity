@@ -1,5 +1,4 @@
-// For old MinGW-w64 headers (v11), which lack the Windows 8 part of wintrust.h that sl_security.h needs. Copied from the Windows
-// SDK 10.0.28000.0. With MSVC or a newer MinGW this adds nothing. Only fb_sl.cpp includes it, before sl_security.h.
+// Old MinGW versions don't have this part of the Windows SDK, so it is copied here. With MSVC this file does nothing.
 #pragma once
 #include <windows.h>
 #include <wincrypt.h>
@@ -19,7 +18,7 @@ typedef struct WINTRUST_SIGNATURE_SETTINGS_
 #define WSS_VERIFY_SPECIFIC 0x00000001
 #define WSS_GET_SECONDARY_SIG_COUNT 0x00000002
 
-// Goes to WinVerifyTrust, so members and order must stay as in the SDK.
+// Windows reads this struct, so don't change it.
 typedef struct FB_WINTRUST_DATA_WIN8
 {
     DWORD cbStruct;

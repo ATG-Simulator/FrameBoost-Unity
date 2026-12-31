@@ -2,9 +2,7 @@ using UnityEngine;
 
 namespace FrameBoost.Samples
 {
-    /// <summary>
-    /// A dynamic font replaces its texture when it needs new letters. Our label material is not the font's own, so it has to follow.
-    /// </summary>
+    // The font makes a new texture when it needs more letters. Our material has to use the new one then.
     [ExecuteAlways]
     [RequireComponent(typeof(TextMesh))]
     [AddComponentMenu("FrameBoost/Samples/Artifact Bench Label")]

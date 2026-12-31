@@ -14,7 +14,7 @@ namespace FrameBoost
 {
     sealed class FrameBoostRayTerrain : FrameBoostRayScene.IExtra
     {
-        // Bigger heightmaps are read in steps, or the mesh would take hundreds of megabytes.
+        // Bigger terrains use every 2nd or 4th point, or the mesh gets too big for the memory.
         const int MaxSamples = 1025;
         const int MaxLayers = 8, TreesPerFrame = 512, TreeTurns = 20, PatchesPerFrame = 8;
 
@@ -59,10 +59,9 @@ namespace FrameBoost
             public int handle = -1;
             public uint mask;
             public Vector3 position;
-            public bool changed, seen;
+            public bool changed;
             public TreeKind[] kinds = Array.Empty<TreeKind>();
             public Tree[] trees = Array.Empty<Tree>();
-            public bool treesOn;
             public Part[] grass = Array.Empty<Part>();
             public readonly List<Material> made = new();
             public readonly Dictionary<(int x, int y), List<int>> patches = new();
@@ -78,7 +77,8 @@ namespace FrameBoost
         Mesh _blade;
         int _frame;
 
-        static readonly int s_control0 = Shader.PropertyToID("_FB_Control0"), s_control1 = Shader.PropertyToID("_FB_Control1"), s_st = Shader.PropertyToID("_FB_LayerST"), s_color = Shader.PropertyToID("_FB_LayerColor");
+        static readonly int s_control0 = Shader.PropertyToID("_FB_Control0"), s_control1 = Shader.PropertyToID("_FB_Control1"),
+            s_st = Shader.PropertyToID("_FB_LayerST"), s_color = Shader.PropertyToID("_FB_LayerColor");
         static readonly int s_values = Shader.PropertyToID("_FB_LayerValues"), s_count = Shader.PropertyToID("_FB_LayerCount");
         static readonly int[] s_layer = Ids("_FB_Layer"), s_layerNormal = Ids("_FB_LayerNormal");
         readonly Vector4[] _st = new Vector4[MaxLayers], _color = new Vector4[MaxLayers], _values = new Vector4[MaxLayers];
@@ -109,7 +109,7 @@ namespace FrameBoost
             Object.Destroy(_blade);
         }
 
-        // synched: the change is in main memory too, not only on the graphics card.
+        // synched is true if the CPU can read the new heights already
         void OnHeights(Terrain terrain, RectInt region, bool synched) => Changed(terrain, synched);
         void OnTexture(Terrain terrain, string name, RectInt region, bool synched) => Changed(terrain, synched && name == TerrainData.HolesTextureName);
 
@@ -125,7 +125,8 @@ namespace FrameBoost
             for (int i = _tiles.Count - 1; i >= 0; i--)
             {
                 Tile t = _tiles[i];
-                if (t.terrain != null && t.terrain.isActiveAndEnabled && t.terrain.terrainData == t.data && t.data != null)
+                if (t.terrain != null && t.terrain.isActiveAndEnabled && _scene.Exists(t.terrain.gameObject.layer)
+                    && t.terrain.terrainData == t.data && t.data != null)
                     continue;
                 Remove(t);
                 _tiles.RemoveAt(i);
@@ -134,7 +135,7 @@ namespace FrameBoost
             {
                 Terrain.GetActiveTerrains(_active);
                 foreach (Terrain terrain in _active)
-                    if (terrain.terrainData != null && !_tiles.Exists(t => t.terrain == terrain))
+                    if (terrain.terrainData != null && _scene.Exists(terrain.gameObject.layer) && !_tiles.Exists(t => t.terrain == terrain))
                         _tiles.Add(new Tile { terrain = terrain, data = terrain.terrainData, changed = true, position = terrain.GetPosition() });
             }
             foreach (Tile t in _tiles)
@@ -165,7 +166,8 @@ namespace FrameBoost
         void Ground(Tile t, Camera camera, bool search, bool moved)
         {
             uint mask = 0;
-            if (t.terrain.drawHeightmap && t.terrain.shadowCastingMode != ShadowCastingMode.ShadowsOnly && (camera.cullingMask & 1 << t.terrain.gameObject.layer) != 0)
+            if (t.terrain.drawHeightmap && t.terrain.shadowCastingMode != ShadowCastingMode.ShadowsOnly
+                && (camera.cullingMask & 1 << t.terrain.gameObject.layer) != 0)
                 mask |= FrameBoostRayScene.Visible;
             if (t.terrain.drawHeightmap)
                 mask |= _scene.ShadowMask(t.terrain.shadowCastingMode);
@@ -188,7 +190,8 @@ namespace FrameBoost
                 if (t.mesh.GetIndexCount(0) > 0)
                     t.handle = _scene.Structure.AddInstance(new RayTracingMeshInstanceConfig(t.mesh, 0, t.material)
                     {
-                        mask = t.mask = mask, layer = t.terrain.gameObject.layer, rayTracingMode = RayTracingMode.DynamicTransform, enableTriangleCulling = true,
+                        mask = t.mask = mask, layer = t.terrain.gameObject.layer, rayTracingMode = RayTracingMode.DynamicTransform,
+                            enableTriangleCulling = true,
                         subMeshFlags = RayTracingSubMeshFlags.Enabled | RayTracingSubMeshFlags.ClosestHitOnly,
                     }, Matrix4x4.Translate(t.position));
             }
@@ -268,7 +271,8 @@ namespace FrameBoost
             fixed (float* from = all)
                 UnsafeUtility.MemCpy(heights.GetUnsafePtr(), from, (long)samples * samples * sizeof(float));
             using var vertices = new NativeArray<Vertex>(width * width, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
-            new Heights { heights = heights, vertices = vertices, samples = samples, width = width, step = step, scale = data.heightmapScale }.Schedule(width, 8).Complete();
+            new Heights { heights = heights, vertices = vertices, samples = samples, width = width, step = step,
+                scale = data.heightmapScale }.Schedule(width, 8).Complete();
             var indices = new NativeArray<int>((width - 1) * (width - 1) * 6, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
             int n = 0;
             for (int y = 0; y < width - 1; y++)
@@ -276,12 +280,14 @@ namespace FrameBoost
                 {
                     if (!solid[y * step, x * step])
                         continue;
-                    int a = y * width + x, b = a + width; // Unity cuts the squares of its terrain from a to b + 1 too
+                    int a = y * width + x, b = a + width; // Unity cuts the squares in the same direction
                     indices[n++] = a; indices[n++] = b + 1; indices[n++] = a + 1;
                     indices[n++] = a; indices[n++] = b; indices[n++] = b + 1;
                 }
             var mesh = new Mesh { name = "FrameBoost terrain", hideFlags = HideFlags.HideAndDontSave };
-            mesh.SetVertexBufferParams(vertices.Length, new VertexAttributeDescriptor(VertexAttribute.Position), new VertexAttributeDescriptor(VertexAttribute.Normal), new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2));
+            mesh.SetVertexBufferParams(vertices.Length, new VertexAttributeDescriptor(VertexAttribute.Position),
+                new VertexAttributeDescriptor(VertexAttribute.Normal),
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2));
             mesh.SetVertexBufferData(vertices, 0, 0, vertices.Length);
             mesh.SetIndexBufferParams(n, IndexFormat.UInt32);
             mesh.SetIndexBufferData(indices, 0, 0, n);
@@ -327,7 +333,9 @@ namespace FrameBoost
             t.trees[i] = new Tree
             {
                 instance = instance, lod = -1, handles = Array.Empty<int>(),
-                matrix = Matrix4x4.TRS(t.position + Vector3.Scale(instance.position, t.data.size), Quaternion.AngleAxis(instance.rotation * Mathf.Rad2Deg, Vector3.up), new Vector3(instance.widthScale, instance.heightScale, instance.widthScale)),
+                matrix = Matrix4x4.TRS(t.position + Vector3.Scale(instance.position, t.data.size),
+                    Quaternion.AngleAxis(instance.rotation * Mathf.Rad2Deg, Vector3.up),
+                    new Vector3(instance.widthScale, instance.heightScale, instance.widthScale)),
             };
         }
 
@@ -362,7 +370,8 @@ namespace FrameBoost
                     if (FrameBoostRayScene.IsUsable(filter.sharedMesh, sub, _list[i]))
                         parts.Add(new Part
                         {
-                            mesh = filter.sharedMesh, sub = sub, material = _list[i], local = prefab.transform.worldToLocalMatrix * r.transform.localToWorldMatrix, shadows = _scene.ShadowMask(r.shadowCastingMode),
+                            mesh = filter.sharedMesh, sub = sub, material = _list[i],
+                                local = prefab.transform.worldToLocalMatrix * r.transform.localToWorldMatrix, shadows = _scene.ShadowMask(r.shadowCastingMode),
                             layer = terrain.preserveTreePrototypeLayers ? prefab.layer : terrain.gameObject.layer,
                         });
                 }
@@ -379,7 +388,9 @@ namespace FrameBoost
             {
                 ref Tree tree = ref t.trees[i];
                 TreeInstance now = t.data.GetTreeInstance(i);
-                if (now.position != tree.instance.position || now.rotation != tree.instance.rotation || now.widthScale != tree.instance.widthScale || now.heightScale != tree.instance.heightScale || now.prototypeIndex != tree.instance.prototypeIndex)
+                if (now.position != tree.instance.position || now.rotation != tree.instance.rotation
+                    || now.widthScale != tree.instance.widthScale || now.heightScale != tree.instance.heightScale
+                    || now.prototypeIndex != tree.instance.prototypeIndex)
                 {
                     Remove(ref tree);
                     Place(t, i, now);
@@ -387,7 +398,8 @@ namespace FrameBoost
                 TreeKind kind = t.kinds[now.prototypeIndex];
                 Vector3 at = tree.matrix.GetColumn(3);
                 int lod = Vector3.Distance(at, eye) > far ? kind.parts.Length : kind.lods == null ? 0
-                    : FrameBoostRayScene.Lod(kind.lods, kind.size * Mathf.Max(now.widthScale, now.heightScale), tree.matrix.MultiplyPoint3x4(kind.middle), camera, bias);
+                    : FrameBoostRayScene.Lod(kind.lods, kind.size * Mathf.Max(now.widthScale, now.heightScale),
+                        tree.matrix.MultiplyPoint3x4(kind.middle), camera, bias);
                 if (lod == tree.lod)
                     continue;
                 Remove(ref tree);
@@ -397,13 +409,14 @@ namespace FrameBoost
                 Part[] parts = kind.parts[lod];
                 tree.handles = new int[parts.Length];
                 for (int k = 0; k < parts.Length; k++)
-                    tree.handles[k] = _scene.Structure.AddInstance(Config(parts[k], FrameBoostRayScene.Visible | parts[k].shadows), tree.matrix * parts[k].local);
+                    tree.handles[k] = _scene.Structure.AddInstance(Config(parts[k], FrameBoostRayScene.Visible | parts[k].shadows),
+                        tree.matrix * parts[k].local);
             }
         }
 
         RayTracingMeshInstanceConfig Config(Part p, uint mask) => _scene.Config(p.mesh, p.sub, p.material, mask, p.layer, RayTracingMode.DynamicTransform);
 
-        // Grass moves in the wind, and Unity gives it no shadow. So only reflections and bounce light see it, standing still.
+        // Grass is only for reflections and bounce light. It has no shadow, like in Unity, and it doesn't move in the wind.
         void Grass(Tile t, Camera camera, bool search, bool moved)
         {
             DetailPrototype[] prototypes = null;
@@ -425,7 +438,8 @@ namespace FrameBoost
             Vector3 eye = camera.transform.position - t.position, size = t.data.size / count;
             bool Near(int x, int y)
             {
-                float dx = Mathf.Max(0, Mathf.Abs(eye.x - (x + 0.5f) * size.x) - size.x / 2), dz = Mathf.Max(0, Mathf.Abs(eye.z - (y + 0.5f) * size.z) - size.z / 2);
+                float dx = Mathf.Max(0, Mathf.Abs(eye.x - (x + 0.5f) * size.x) - size.x / 2),
+                    dz = Mathf.Max(0, Mathf.Abs(eye.z - (y + 0.5f) * size.z) - size.z / 2);
                 return dx * dx + dz * dz < far * far;
             }
             _far.Clear();
@@ -438,7 +452,8 @@ namespace FrameBoost
                     _scene.Structure.RemoveInstance(h);
                 t.patches.Remove(p);
             }
-            int x0 = Mathf.Max(0, (int)((eye.x - far) / size.x)), x1 = Mathf.Min(count - 1, (int)((eye.x + far) / size.x)), y0 = Mathf.Max(0, (int)((eye.z - far) / size.z)), y1 = Mathf.Min(count - 1, (int)((eye.z + far) / size.z));
+            int x0 = Mathf.Max(0, (int)((eye.x - far) / size.x)), x1 = Mathf.Min(count - 1, (int)((eye.x + far) / size.x)),
+                y0 = Mathf.Max(0, (int)((eye.z - far) / size.z)), y1 = Mathf.Min(count - 1, (int)((eye.z + far) / size.z));
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                 {
@@ -455,7 +470,8 @@ namespace FrameBoost
                             continue;
                         _matrices.Clear();
                         foreach (DetailInstanceTransform d in t.data.ComputeDetailInstanceTransforms(x, y, i, t.terrain.detailObjectDensity, out _))
-                            _matrices.Add(Matrix4x4.TRS(t.position + new Vector3(d.posX, d.posY, d.posZ), Quaternion.AngleAxis(d.rotationY * Mathf.Rad2Deg, Vector3.up), new Vector3(d.scaleXZ, d.scaleY, d.scaleXZ)) * p.local);
+                            _matrices.Add(Matrix4x4.TRS(t.position + new Vector3(d.posX, d.posY, d.posZ),
+                                Quaternion.AngleAxis(d.rotationY * Mathf.Rad2Deg, Vector3.up), new Vector3(d.scaleXZ, d.scaleY, d.scaleXZ)) * p.local);
                         if (_matrices.Count == 0)
                             continue;
                         RayTracingMeshInstanceConfig config = Config(p, 0);
@@ -483,7 +499,9 @@ namespace FrameBoost
             var part = new Part { local = Matrix4x4.identity, layer = t.terrain.gameObject.layer };
             if (p.usePrototypeMesh)
             {
-                if (p.prototype == null || !p.prototype.TryGetComponent(out MeshFilter filter) || !p.prototype.TryGetComponent(out MeshRenderer r) || filter.sharedMesh == null || !FrameBoostRayScene.IsUsable(filter.sharedMesh, 0, r.sharedMaterial))
+                if (p.prototype == null || !p.prototype.TryGetComponent(out MeshFilter filter)
+                    || !p.prototype.TryGetComponent(out MeshRenderer r) || filter.sharedMesh == null
+                    || !FrameBoostRayScene.IsUsable(filter.sharedMesh, 0, r.sharedMaterial))
                     return part;
                 part.mesh = filter.sharedMesh;
                 part.material = r.sharedMaterial;
@@ -493,7 +511,7 @@ namespace FrameBoost
             {
                 _blade = new Mesh { name = "FrameBoost grass", hideFlags = HideFlags.HideAndDontSave };
                 _blade.SetVertices(new Vector3[] { new(-0.5f, 0), new(-0.5f, 1), new(0.5f, 1), new(0.5f, 0) });
-                _blade.SetNormals(new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up }); // lit like the ground, as Unity does it
+                _blade.SetNormals(new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up }); // grass gets its light like the ground below, same as in Unity
                 _blade.SetUVs(0, new Vector2[] { new(0, 0), new(0, 1), new(1, 1), new(1, 0) });
                 _blade.SetTriangles(new[] { 0, 1, 2, 0, 2, 3 }, 0);
             }

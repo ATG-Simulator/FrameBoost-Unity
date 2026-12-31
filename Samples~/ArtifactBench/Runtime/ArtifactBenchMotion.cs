@@ -1,7 +1,7 @@
-// Every position depends only on ArtifactBenchClock.Time, so a frozen clock gives the same picture every time.
+// Everything only depends on the time, so if the time stops you always get the same picture.
 using UnityEngine;
 
-#pragma warning disable UAL0010, UAL0013 // Unity 6.7: static values are kept between Play sessions; ArtifactBench.Awake sets them all again
+#pragma warning disable UAL0010, UAL0013 // ArtifactBench.Awake sets these again
 
 namespace FrameBoost.Samples
 {
@@ -19,12 +19,12 @@ namespace FrameBoost.Samples
     {
         public enum Kind
         {
-            Spin,       // speed = degrees per second
-            Oscillate,  // amplitude = metres, speed = Hz
-            Orbit,      // amplitude = radius, speed = Hz
-            Pendulum,   // amplitude = degrees, speed = Hz
-            ScrollUV,   // speed = UV per second. Has no motion vectors, on purpose
-            Blink,      // amplitude = brightness, speed = Hz
+            Spin,       // speed: degrees per second
+            Oscillate,  // amplitude: meters, speed: times per second
+            Orbit,      // amplitude: radius, speed: rounds per second
+            Pendulum,   // amplitude: degrees, speed: times per second
+            ScrollUV,   // speed: UV per second. No motion vectors, on purpose
+            Blink,      // amplitude: brightness, speed: times per second
             Particles,
         }
 
@@ -32,7 +32,7 @@ namespace FrameBoost.Samples
         public Vector3 axis = Vector3.up;
         public float speed = 90f;
         public float amplitude = 1f;
-        public float phase;          // seconds
+        public float phase;          // in seconds
 
         Vector3 _pos;
         Quaternion _rot;

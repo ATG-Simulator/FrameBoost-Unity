@@ -2,14 +2,14 @@ using UnityEngine;
 
 namespace FrameBoost.Samples
 {
-    /// <summary>Its transform is the camera position.</summary>
+    /// <summary>The camera goes to this object.</summary>
     [AddComponentMenu("FrameBoost/Samples/Artifact Bench Station")]
     public sealed class ArtifactBenchStation : MonoBehaviour
     {
         public string title = "Station";
         [TextArea(2, 6)] public string lookFor = "";
         public ArtifactBench.CameraMotion defaultMotion = ArtifactBench.CameraMotion.Still;
-        [Tooltip("Distance from the camera to the orbit pivot / subject, metres.")]
+        [Tooltip("Meters between the camera and the thing it looks at.")]
         public float focusDistance = 10f;
 
         void OnDrawGizmos()

@@ -1,6 +1,6 @@
-// We record our own command lists and give them to Unity with ExecuteCommandList. Every Unity texture in them is in
-// D3D12_RESOURCE_STATE_COMMON before and after, and we tell Unity so, which lets it place the barriers. Unity's
-// NativeRenderingPlugin sample does the same (RenderAPI_D3D12.cpp).
+// The start of the plugin: everything that Unity and C# call.
+// We make our own command lists and give them to Unity. All of Unity's textures have to be in D3D12_RESOURCE_STATE_COMMON
+// before and after that. Unity's sample "NativeRenderingPlugin" does the same.
 #include "fb.h"
 
 namespace fb
@@ -9,7 +9,7 @@ int PopLog(char* buffer, int capacity);
 
 namespace
 {
-// Same ids as FrameBoostNative.Event* in C#.
+// same numbers as in FrameBoostNative.cs
 enum EventId : int
 {
     kEventBeginRender = 0x4642'0001,
@@ -27,14 +27,14 @@ constexpr int kMarkerSimulationEnd = 1;
 constexpr int kMarkerRenderSubmitStart = 2;
 constexpr int kMarkerRenderSubmitEnd = 3;
 
-// `fence` is the value from ExecuteCommandList, UINT64_MAX while we are recording. Render thread only.
+// fence tells us when the GPU is done with this list. UINT64_MAX means that we are still writing it.
 struct CommandSlot
 {
     ID3D12CommandAllocator* allocator = nullptr;
     ID3D12GraphicsCommandList* list = nullptr;
     UINT64 fence = 0;
 };
-constexpr int kSlots = 16; // at most four lists per frame, so a slot rests for about four frames
+constexpr int kSlots = 16; // we use up to four per frame, so there is enough time before one is used again
 CommandSlot g_slots[kSlots];
 int g_nextSlot = 0;
 HANDLE g_fenceEvent = nullptr;
@@ -88,8 +88,8 @@ bool AnyNvidiaAdapter()
     return found;
 }
 
-// The next list, open for recording. Null when that isn't possible, or when the GPU needs more than two seconds; then we
-// skip this frame's work. Every BeginList needs its Submit before the next BeginList.
+// Gives you the next free list, or null if the GPU is stuck. Then we skip this frame.
+// Always call Submit before you call this again.
 ID3D12GraphicsCommandList* BeginList()
 {
     ID3D12Device* device = G().device;
@@ -106,7 +106,7 @@ ID3D12GraphicsCommandList* BeginList()
             ReportError("Could not create a D3D12 command list");
             return nullptr;
         }
-        s.list->Close(); // a new list is open, and Reset needs a closed one
+        s.list->Close(); // new lists are open, but Reset wants a closed one
     }
     ID3D12Fence* fence = d3d12->GetFrameFence();
     if (fence && fence->GetCompletedValue() < s.fence)
@@ -126,7 +126,7 @@ ID3D12GraphicsCommandList* BeginList()
     return s.list;
 }
 
-// `resources` are the Unity textures the list uses, at most 11.
+// resources: all of Unity's textures that the list uses, up to 11
 void Submit(ID3D12GraphicsCommandList* list, void* const* resources, int count)
 {
     list->Close();
@@ -151,7 +151,7 @@ void Submit(ID3D12GraphicsCommandList* list, void* const* resources, int count)
     g_slots[slot].fence = fenceValue;
 }
 
-// Skips null entries. At most 8 resources.
+// up to 8 textures, null is ok
 void Transition(ID3D12GraphicsCommandList* list, void* const* resources, int count, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
 {
     D3D12_RESOURCE_BARRIER b[8];
@@ -207,7 +207,7 @@ void DoUpscale(const Frame& f)
         ++G().caps.evaluateFailures;
 }
 
-// If this doesn't run, f.dlss5 still has the upscaler's picture.
+// If this fails, the picture just stays the same.
 void DoDlss5(const Frame& f)
 {
     const Settings s = CurrentSettings();
@@ -226,8 +226,7 @@ void DoDlss5(const Frame& f)
     void* picture[] = {f.dlss5};
     Transition(list, inputs, 2, D3D12_RESOURCE_STATE_COMMON, read);
     Transition(list, picture, 1, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-    // Streamline's own DLSS 5 is tried first, but NVIDIA hasn't released the plugin for it, so normally nvngx_dlssnr.dll does the
-    // work. After FSR only that way is possible, because Streamline has no constants for the frame.
+    // Streamline has a place for DLSS 5, but NVIDIA hasn't released that file yet. So nvngx_dlssnr.dll does the work.
     if (s.upscaler != kUpscalerDLSS || !SL_EvaluateNR(list, f, s))
         NR_Evaluate(list, f, s);
     Transition(list, inputs, 2, read, D3D12_RESOURCE_STATE_COMMON);
@@ -236,7 +235,7 @@ void DoDlss5(const Frame& f)
     Submit(list, all, 3);
 }
 
-// hudless needs no transition, both vendors take it in COMMON.
+// hudless can stay in COMMON
 void DoFrameGeneration(const Frame& f)
 {
     const Settings s = CurrentSettings();
@@ -278,13 +277,13 @@ void DoDenoise(const Denoise& f)
     ++(ok ? G().caps.ffxDenoiserRuns : G().caps.ffxDenoiserFailures);
 }
 
-// `data` is a frame index, a Frame* or a Denoise*. We copy the Frame, because C# reuses its memory.
+// Copy the frame, C# uses the same memory again for the next one.
 void UNITY_INTERFACE_API OnRenderEvent(int eventId, void* data)
 {
     switch (eventId)
     {
     case kEventBeginRender:
-        // SL_FrameGenerationOff needs the frame index too.
+        // SL_FrameGenerationOff needs the number too
         G().renderFrameIndex = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(data));
         SL_Marker(kMarkerRenderSubmitStart, G().renderFrameIndex);
         break;
@@ -325,7 +324,7 @@ void UNITY_INTERFACE_API OnRenderEvent(int eventId, void* data)
         }
         break;
     case kEventUiAlpha:
-        // Nothing to do on the list. It makes Unity put the texture into COMMON, the state that its tag names.
+        // Nothing to do here. Unity puts the texture into the right state because of this event.
         if (data)
         {
             void* ui = static_cast<const Frame*>(data)->uiAlpha;
@@ -380,20 +379,18 @@ void UNITY_INTERFACE_API OnGraphicsDeviceEvent(UnityGfxDeviceEventType type)
             ReportError("IUnityGraphicsD3D12v7 is not available in this Unity version");
             return;
         }
-        // These events don't submit to Unity's queue themselves. ModifiesCommandBuffersState is for changed bindings
-        // (IUnityGraphicsD3D12.h).
+        // These events don't send anything to the GPU themselves.
         UnityD3D12PluginEventConfig config{};
         config.graphicsQueueAccess = kUnityD3D12GraphicsQueueAccess_DontCare;
         config.flags = kUnityD3D12EventConfigFlag_ModifiesCommandBuffersState;
         config.ensureActiveRenderTextureIsBound = false;
         for (int id : {kEventBeginRender, kEventEndRender, kEventFrameGenerationOff})
             G().d3d12->ConfigureEvent(id, &config);
-        // Without the flush our list runs before the copies that Unity has recorded for it, and GL.Flush can't be called inside URP's
-        // render graph.
+        // Without the flush our list would run before Unity's own copies. GL.Flush doesn't work inside of URP's render graph.
         config.flags |= kUnityD3D12EventConfigFlag_FlushCommandBuffers | kUnityD3D12EventConfigFlag_SyncWorkerThreads;
         for (int id : {kEventUpscale, kEventFrameGeneration, kEventDenoise})
             G().d3d12->ConfigureEvent(id, &config);
-        // The AMD engine does submit to Unity's queue.
+        // DLSS 5 on AMD cards sends its own work to the GPU.
         config.graphicsQueueAccess = kUnityD3D12GraphicsQueueAccess_Allow;
         G().d3d12->ConfigureEvent(kEventDlss5, &config);
         if (!G().device)
@@ -406,14 +403,14 @@ void UNITY_INTERFACE_API OnGraphicsDeviceEvent(UnityGfxDeviceEventType type)
         NRAmd_Probe();
         FFX_ProbeDenoiser();
         Log(kLogInfo, "Direct3D 12 device ready (%s, vendor 0x%04X, swap chain: %d)", G().caps.adapterName, G().caps.vendorId, G().caps.swapchainKind);
-        // Unity 6 sends this event before it creates the swap chain, so a missing swap chain alone is fine.
+        // Unity calls this before it makes the swap chain, so it is fine if there is none yet.
         if (SL_Active() && !SL_Ready() && (!G().caps.hooksInstalled || G().caps.swapchainKind != kSwapNone))
             ReportError("Streamline was loaded but does not own the swap chain: the plugin loaded after Unity created it. "
                         "Enable 'Load on startup' on GfxPluginFrameBoost.dll. DLSS and DLSS Frame Generation are disabled.");
     }
     else if (type == kUnityGfxDeviceEventShutdown)
     {
-        // Streamline has to go before the device (ProgrammingGuide.md 2.15, ProgrammingGuideManualHooking.md 3.0).
+        // Streamline has to close before the device does
         NRAmd_Close();
         ReleaseCommandLists();
         FFX_Shutdown();
@@ -438,8 +435,8 @@ float DefaultRatio(int quality)
 }
 }
 
-// Present takes the oldest finished frame. With Graphics Jobs it can come after the next frame has begun. If Streamline is then told
-// the newer index, it finds no tags and DLSS-G generates nothing.
+// Present shows the oldest finished frame, and the next one may have started already.
+// Streamline needs the right number, or DLSS makes no extra frames.
 void QueuePresentFrame(uint32_t frameIndex)
 {
     State& g = G();
@@ -469,8 +466,8 @@ uint32_t TakePresentFrame()
 
 using namespace fb;
 
-// With "Load on startup" Unity calls this before it has a graphics device or a swap chain. The hooks and slInit need that.
-// If it comes later, only FSR upscaling can still work.
+// With "Load on startup" Unity calls this before it opens the window, and we need that.
+// If it comes later, only FSR upscaling works.
 extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginLoad(IUnityInterfaces* unity)
 {
     G().unity = unity;
@@ -488,7 +485,7 @@ extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginLoad(IUnit
 
     if (G().caps.isEditor)
     {
-        // The Editor has a swap chain for every view, so only FSR upscaling is possible there.
+        // The Editor has many windows, so only FSR upscaling works there.
         if (Startup().ffx)
             FFX_Load();
     }
@@ -497,7 +494,7 @@ extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginLoad(IUnit
         if (renderer != kUnityGfxRendererNull)
             Log(kLogWarn, "The graphics device already exists: frame generation and DLSS need 'Load on startup' on GfxPluginFrameBoost.dll");
         if (Startup().streamline && AnyNvidiaAdapter())
-            SL_Load(); // has to come before any swap chain (ProgrammingGuideManualHooking.md 3.0)
+            SL_Load(); // before Unity makes its swap chain
         if (Startup().ffx)
             FFX_Load();
         NR_Probe();
@@ -516,9 +513,9 @@ extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginUnload()
     RemoveFactoryHooks();
 }
 
-// The functions for C#. Main thread only.
+// The functions for C#. Only call them on the main thread.
 
-// Raise it here and in FrameBoostNative.cs when a function or struct changes. C# refuses a DLL with another number.
+// Add 1 here and in FrameBoostNative.cs when you change a function or a struct. C# doesn't load a DLL with another number.
 FB_EXPORT int FB_GetApiVersion()
 {
     return 9;
@@ -548,10 +545,10 @@ FB_EXPORT void FB_SetSettings(const Settings* s)
         reflexChanged = s->reflexMode != G().settings.reflexMode || s->frameLimitFps != G().settings.frameLimitFps;
         G().settings = *s;
     }
-    // C# sends the settings before Streamline is ready, so try again until Reflex really got them.
+    // Streamline may not be ready when the first settings arrive, so we try again until it works.
     static bool s_pending = true;
     if (reflexChanged || s_pending)
-        s_pending = !SL_ApplySettings(*s); // slReflexSetOptions is not thread safe, so on the main thread
+        s_pending = !SL_ApplySettings(*s); // Reflex wants this on the main thread
 }
 
 FB_EXPORT int FB_GetRenderSize(int upscaler, int quality, uint32_t outW, uint32_t outH, uint32_t* renderW, uint32_t* renderH)

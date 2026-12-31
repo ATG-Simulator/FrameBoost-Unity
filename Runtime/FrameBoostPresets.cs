@@ -1,9 +1,9 @@
-// The frame generation provider is not part of a preset because it needs a restart.
+// Saved settings with a name. Which Frame Generation runs is not saved here, because that needs a restart.
 using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-#pragma warning disable UAL0010, UAL0013 // Unity 6.7: these static values are kept between Play sessions on purpose
+#pragma warning disable UAL0010, UAL0013 // static values stay when Play mode starts again
 
 namespace FrameBoost
 {
@@ -33,7 +33,7 @@ namespace FrameBoost
             get { EnsureLoaded(); return s_names; }
         }
 
-        /// <summary>Null when no preset is active.</summary>
+        /// <summary>null if no preset is active.</summary>
         public static string Active
         {
             get { EnsureLoaded(); return string.IsNullOrEmpty(s_store.active) ? null : s_store.active; }
@@ -80,7 +80,7 @@ namespace FrameBoost
             return true;
         }
 
-        /// <summary>step: 1 = next, -1 = previous. Wraps around.</summary>
+        /// <summary>1 = next preset, -1 = the one before. Starts over at the end.</summary>
         public static bool Cycle(int step)
         {
             EnsureLoaded();

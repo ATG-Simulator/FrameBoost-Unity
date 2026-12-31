@@ -1,32 +1,51 @@
-// The denoiser for all cards, after "Spatiotemporal Variance-Guided Filtering" (Schied et al. 2017):
-// Temporal  adds the new frame to the old ones, where the old picture shows the same surface
-// Filter    a wide blur in several steps that stops at edges and where the light really changes
+// Removes the noise. It works like SVGF (Schied and others, 2017):
+//   Temporal   mixes the new frame with the old ones
+//   Calm       makes single bright dots weaker, only in the picture on the screen
+//   Filter     blurs in several steps, but not over edges. FilterSmall is the same with fewer pixels, for Fast rays
 #pragma only_renderers d3d11
 #pragma kernel Temporal
 #pragma kernel Filter
+#pragma kernel FilterSmall
+#pragma kernel Calm
 #pragma kernel Finish
 #pragma kernel AmdGuides
 #pragma kernel AmdSignal
 #pragma kernel Skin
+#pragma multi_compile _ FB_MASK // the scene has masks
 
-Texture2D<float4> _In, _Normal, _Emission, _OldNormal, _OldEmission, _OldColor, _OldMoments;
+Texture2D<float4> _In, _Normal, _Emission, _OldNormal, _OldEmission, _OldColor, _OldMoments, _BounceLight;
 Texture2D<float2> _Motion;
-RWTexture2D<float4> _Out, _Moments;
+RWTexture2D<float4> _Out, _Moments; // _Moments: brightness, how noisy it is, number of frames, brightness of the last few frames
+SamplerState linearClampSampler;
 float4x4 _ClipToWorld, _OldWorldToClip;
 float4 _Size;   // width, height, 1 / width, 1 / height
-float4 _Camera; // xyz: position, w: pixels of soft shadow edge per metre to the blocker, seen from 1 metre
-float4 _Set;    // Temporal: x: frames to keep, y: 1 = forget the old ones, z: 1 = reflections, 2 = shadows, w: how far the old picture may be from the new one
-                // Filter: x: step, y: how much a difference in light counts, z: 1 = reflections, w: 1 = shadows
-                // Finish: x: 1 = one number per pixel, y: strength of the shadow
-                // AmdSignal: x: 0 = light, 1 = reflections, 2 = shadows, 3 = ambient occlusion
+float4 _Camera; // xyz: position, w: width of a soft shadow edge in pixels, if the object is 1 meter away from its shadow and we are 1 meter away too
+float4 _Set;    // This has different numbers in each part:
+// Temporal: x: how many frames to keep, y: 1 = forget all, z: 1 = reflections, 2 = shadows, w: allowed difference to the new picture
+// Filter: x: step, y: allowed difference in brightness, z: 1 = reflections, w: 1 = shadows
+// Finish: x: 1 = one number per pixel, y: shadow strength, z: smoothness where reflections start, w: 1 = rougher surfaces show the bounce light
+// AmdSignal: x: 0 = light, 1 = reflections, 2 = shadows, 3 = ambient occlusion
 
-#define QUICK 6.0 // frames of the short average
+#define QUICK 6.0 // "the last few frames" in _Moments
 
 float Lum(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 float ViewDistance(float4 emission) { return abs(emission.w); }
 
-// Rounds to the nearest 16 bit number. Direct3D cuts off the rest, and because the old picture is written again in every frame, that would
-// make it about 2 % darker.
+#ifdef FB_MASK
+Texture2D<float4> _Mask;
+float4 _MaskChannel;
+#endif
+// Pixels without rays count as sky, or they would make their neighbors dark.
+float SeenDistance(int2 pixel)
+{
+    #ifdef FB_MASK
+    if (dot(_Mask[pixel], _MaskChannel) > 0.999)
+        return 0;
+    #endif
+    return ViewDistance(_Emission[pixel]);
+}
+
+// The texture only has 16 bits and cuts off the rest. Without rounding the picture gets darker with every frame.
 float4 Round(float4 c) { return asfloat((asuint(c) + 0x1000) & 0xffffe000); }
 
 float3 WorldPosition(float2 uv, float viewDistance)
@@ -43,15 +62,23 @@ bool Old(float2 uv, float3 normal, float expected, out float4 color, out float4 
     color = moments = 0;
     float2 p = uv * _Size.xy - 0.5, base = floor(p), f = p - base;
     float total = 0;
-    for (int i = 0; i < 4; i++)
+    // Look at the four pixels around the old place first, then at 3 x 3. Edges of leaves move a bit in every frame with DLSS and FSR.
+    for (int i = 0; i < 13; i++)
     {
-        int2 q = (int2)base + int2(i & 1, i >> 1);
+        if (i == 4 && (total >= 0.01 || _Set.z == 2))
+            break;
+        bool around = i >= 4;
+        int2 q = around ? (int2)floor(p + 0.5) + int2((i - 4) % 3, (i - 4) / 3) - 1 : (int2)base + int2(i & 1, i >> 1);
         if (any(q < 0) || any(q >= (int2)_Size.xy))
             continue;
         float d = ViewDistance(_OldEmission[q]);
         if (d == 0 || abs(d - expected) > expected * 0.03 + 0.01 || dot(_OldNormal[q].xyz, normal) < 0.9)
             continue;
-        float w = ((i & 1) ? f.x : 1 - f.x) * ((i >> 1) ? f.y : 1 - f.y);
+        #ifdef FB_MASK
+        if (_OldMoments[q].z == 0) // this pixel had no rays in the last frame
+            continue;
+        #endif
+        float w = around ? 1 : ((i & 1) ? f.x : 1 - f.x) * ((i >> 1) ? f.y : 1 - f.y);
         color += _OldColor[q] * w;
         moments += _OldMoments[q] * w;
         total += w;
@@ -60,8 +87,7 @@ bool Old(float2 uv, float3 normal, float expected, out float4 color, out float4 
         return false;
     color /= total;
     moments /= total;
-    // Reading between the pixels makes the old picture a little softer in every frame. Shadows stay sharp with four pixels per
-    // direction (Catmull-Rom).
+    // Reading between pixels makes the picture softer in every frame. This keeps shadows sharp (Catmull-Rom).
     if (_Set.z == 2 && total > 0.999)
     {
         float2 w[4] = { f * (-0.5 + f * (1 - 0.5 * f)), 1 + f * f * (1.5 * f - 2.5), f * (0.5 + f * (2 - 1.5 * f)), f * f * (0.5 * f - 0.5) };
@@ -78,8 +104,8 @@ bool Old(float2 uv, float3 normal, float expected, out float4 color, out float4 
 void Temporal(uint3 id : SV_DispatchThreadID)
 {
     uint2 pixel = id.xy;
-    float4 emission = _Emission[pixel], now = _In[pixel];
-    float distance = ViewDistance(emission);
+    float4 now = _In[pixel];
+    float distance = SeenDistance(pixel);
     if (distance == 0)
     {
         _Out[pixel] = float4(now.rgb, 0);
@@ -95,7 +121,7 @@ void Temporal(uint3 id : SV_DispatchThreadID)
     if (_Set.y == 0)
     {
         float expected = mul(_OldWorldToClip, float4(position, 1)).w;
-        // A mirror image moves like the thing that it shows, not like the mirror.
+        // Things in a mirror move differently than the mirror itself.
         if (_Set.z == 1 && normal.w < 0.25 && now.w > 0)
         {
             float3 behind = position + normalize(position - _Camera.xyz) * now.w;
@@ -109,15 +135,16 @@ void Temporal(uint3 id : SV_DispatchThreadID)
             found = Old(oldUv, normal.xyz, expected, color, moments);
     }
 
-    float3 mean = 0, square = 0;
-    float count = 0, blocker = 0;
-    float2 quick = 0; // of the short average of the brightness: mean, mean of the squares
     int2 toOld = (int2)round((oldUv - uv) * _Size.xy);
-    for (int y = -2; y <= 2; y++)
-        for (int x = -2; x <= 2; x++)
+    int x, y;
+    float3 mean = 0, square = 0;
+    float count = 0, blocker = 0, spread = 0; // spread: how much the pixels around differ
+    float2 quick = 0; // brightness of the last few frames, and the same squared
+    for (y = -2; y <= 2; y++)
+        for (x = -2; x <= 2; x++)
         {
             int2 q = clamp((int2)pixel + int2(x, y), 0, (int2)_Size.xy - 1);
-            if (abs(ViewDistance(_Emission[q]) - distance) > distance * 0.05 || dot(_Normal[q].xyz, normal.xyz) < 0.9)
+            if (abs(SeenDistance(q) - distance) > distance * 0.05 || dot(_Normal[q].xyz, normal.xyz) < 0.9)
                 continue;
             float4 c = _In[q];
             blocker = max(blocker, c.w);
@@ -126,105 +153,167 @@ void Temporal(uint3 id : SV_DispatchThreadID)
             float4 old = _OldMoments[clamp(q + toOld, 0, (int2)_Size.xy - 1)];
             float b = lerp(old.w, Lum(c.rgb), 1 / min(old.z + 1, QUICK));
             quick += float2(b, b * b);
+            spread += old.y;
             count++;
         }
     mean /= count;
     quick /= count;
+    spread /= count;
     float3 sigma = sqrt(max(0, square / count - mean * mean));
 
     float l = Lum(now.rgb), frames = 1;
     if (!found)
     {
         color = now;
-        moments = float4(l, l * l, 1, l);
+        moments = float4(l, 0, 1, l);
     }
     else
     {
-        frames = min(moments.z + 1, _Set.x);
+        // Noisy places keep more frames, and so do places with no similar pixels around them, like cables and leaves.
+        float keep = _Set.x;
+        float4 tile = 0;
+        if (_Set.z != 2)
+        {
+            // Some pixels didn't get a bright ray for a while and only look calm. So we also ask the tile of 32 x 32 pixels around it.
+            tile = _OldMoments.SampleLevel(linearClampSampler, oldUv, 5);
+            spread = max(spread, tile.y / max(tile.x * tile.x, 1e-12) * Lum(color.rgb) * Lum(color.rgb));
+            float allowed = 0.05 * Lum(color.rgb);
+            keep *= clamp(spread / max(count * allowed * allowed * keep, 1e-12), 1, 4);
+        }
+        frames = min(moments.z + 1, keep);
         float3 near;
         if (_Set.z == 2)
         {
-            float3 range = sigma * _Set.w + 6 * sqrt(max(0, moments.y - moments.x * moments.x) * (1 / count + 1 / frames));
+            float3 range = sigma * _Set.w + 6 * sqrt(moments.y * (1 / count + 1 / frames));
             near = clamp(color.rgb, min(mean - range, now.rgb), max(mean + range, now.rgb));
-            // A shadow edge thinner than a pixel has no noise, and an old picture that moves would only blur it.
+            // Very thin shadow edges have no noise. Old frames would only blur them while the camera moves.
             float edge = blocker * _Camera.w / distance, moved = length((oldUv - uv) * _Size.xy);
             frames = min(frames, lerp(_Set.x, clamp(edge * edge, 1, _Set.x), saturate(moved * 4)));
         }
         else
         {
-            // One new frame is too noisy to compare with: light that comes in rare bright rays would get lost. The short average of
-            // these pixels is much steadier, and its spread says how far off it can be.
-            float reach = _Set.w * sqrt(max(0, quick.y - quick.x * quick.x)), bright = Lum(color.rgb), wanted = clamp(bright, quick.x - reach, quick.x + reach);
-            near = color.rgb * (wanted / max(bright, 1e-6));
+            // Did the light change? One frame is too noisy to tell, so compare the last few frames of all similar pixels around.
+            float bright = Lum(color.rgb), reach = _Set.w * sqrt(max(quick.y - quick.x * quick.x, spread / (QUICK * count))),
+                wanted = clamp(bright, quick.x - reach, quick.x + reach);
             float change = abs(wanted - bright) / max(max(wanted, bright), 1e-6);
+            // A few rare bright rays can fool a single pixel. So here the whole tile decides, and it has to be sure.
+            reach = 4 * sqrt(tile.y / (1024 * 2 * QUICK)) + 0.25 * max(tile.x, tile.w);
+            wanted = clamp(tile.x, tile.w - reach, tile.w + reach);
+            change = max(change, abs(wanted - tile.x) / max(max(wanted, tile.x), 1e-6));
+            // Never make the old light darker or brighter to follow a change. Only forget it faster, or the picture gets too dark.
+            near = color.rgb;
             frames = lerp(frames, min(frames, QUICK), saturate(change * 4 - 0.5));
         }
+        float off = l - moments.x;
         color = float4(lerp(near, now.rgb, 1 / frames), 0);
-        moments.xy = lerp(moments.xy, float2(l, l * l), 1 / frames);
+        moments.x = lerp(moments.x, l, 1 / frames);
+        moments.y = min((1 - 1 / frames) * (moments.y + off * off / frames), 6e4); // how noisy it is, has to fit into 16 bits
         moments.z = frames;
         moments.w = lerp(moments.w, l, 1 / min(frames, QUICK));
     }
-    float variance = max(0, moments.y - moments.x * moments.x);
+    float variance = moments.y;
     if (frames < 4)
         variance = max(variance, Lum(sigma * sigma)) * (4 / frames);
     _Out[pixel] = Round(float4(max(color.rgb, 0), variance / frames));
     _Moments[pixel] = Round(moments);
 }
 
-[numthreads(8, 8, 1)]
-void Filter(uint3 id : SV_DispatchThreadID)
+void Blur(int2 pixel, int size, float3 kernel)
 {
-    int2 pixel = id.xy;
-    float4 centre = _In[pixel], normal = _Normal[pixel];
-    float distance = ViewDistance(_Emission[pixel]);
+    float4 center = _In[pixel], normal = _Normal[pixel];
+    float distance = SeenDistance(pixel);
     if (distance == 0)
     {
-        _Out[pixel] = centre;
+        _Out[pixel] = center;
         return;
     }
-    float l = Lum(centre.rgb);
+    float l = Lum(center.rgb);
     float3 position = WorldPosition((pixel + 0.5) * _Size.zw, distance);
     float reach = _Set.z > 0 ? 1 + 60 * saturate(normal.w * normal.w * 4) : 1e4;
     float footprint = distance * _Size.w * 2;
-    static const float kernel[3] = { 0.375, 0.25, 0.0625 };
     float3 sum = 0;
     float total = kernel[0] * kernel[0], taken = 0, variance = 0;
-    for (int j = -2; j <= 2; j++)
-        for (int i = -2; i <= 2; i++)
+    for (int j = -size; j <= size; j++)
+        for (int i = -size; i <= size; i++)
         {
             int2 q = pixel + int2(i, j) * (int)_Set.x;
             if ((i == 0 && j == 0) || any(q < 0) || any(q >= (int2)_Size.xy))
                 continue;
-            float d = ViewDistance(_Emission[q]);
+            float d = SeenDistance(q);
             if (d == 0)
                 continue;
             float4 c = _In[q];
             float2 offset = float2(i, j) * _Set.x;
             float plane = abs(dot(normal.xyz, WorldPosition((q + 0.5) * _Size.zw, d) - position)) / (footprint * (1 + length(offset)));
-            float shape = kernel[abs(i)] * kernel[abs(j)] * pow(saturate(dot(normal.xyz, _Normal[q].xyz)), 64) * exp(-plane * 2 - dot(offset, offset) / (reach * reach));
+            // Pixels at edges and leaves have no similar neighbors, so they are still noisy now. Let them mix with other pixels too.
+            float noisy = _Set.w > 0 || _Set.x < 2 ? 0 : smoothstep(0.05, 0.2, sqrt(max(center.w, c.w)) / (max(l, Lum(c.rgb)) + 1e-4));
+            float shape = kernel[abs(i)] * kernel[abs(j)] * pow(saturate(dot(normal.xyz, _Normal[q].xyz)),
+                lerp(64, 4, noisy)) * exp(-plane * lerp(2, 0.2, noisy) - dot(offset, offset) / (reach * reach));
             total += shape;
-            // The weight is the same for both pixels of a pair, and a pixel keeps what it doesn't take from the other one. So light only
-            // moves and never gets lost, even when it comes in rare bright pixels.
-            float w = shape * exp(-abs(l - Lum(c.rgb)) / (_Set.y * sqrt(_Set.w > 0 ? centre.w : max(centre.w, c.w)) + 1e-4));
+            // Both pixels of a pair use the same weight. So light only moves and never gets lost.
+            // squared, so real edges of light stay sharp
+            float apart = abs(l - Lum(c.rgb)) / (_Set.y * sqrt(_Set.w > 0 ? center.w : max(center.w, c.w)) + 1e-4),
+                w = shape * exp(_Set.w > 0 ? -apart : -apart * apart);
             sum += c.rgb * w;
             variance += c.w * w * w;
             taken += w;
         }
     float own = total - taken;
-    _Out[pixel] = Round(float4((sum + centre.rgb * own) / total, (variance + centre.w * own * own) / (total * total)));
+    _Out[pixel] = Round(float4((sum + center.rgb * own) / total, (variance + center.w * own * own) / (total * total)));
 }
 
-// URP reads the reflections with their strength in the fourth number.
+[numthreads(8, 8, 1)] void Filter(uint3 id : SV_DispatchThreadID) { Blur(id.xy, 2, float3(0.375, 0.25, 0.0625)); }
+[numthreads(8, 8, 1)] void FilterSmall(uint3 id : SV_DispatchThreadID) { Blur(id.xy, 1, float3(0.5, 0.25, 0)); }
+
+// A pixel that is much brighter than the ring around it is usually one lucky ray.
+// Only do this for the picture on the screen. If the next frame used it too, light would get lost every time.
+[numthreads(8, 8, 1)]
+void Calm(uint3 id : SV_DispatchThreadID)
+{
+    float4 c = _In[id.xy];
+    if (SeenDistance(id.xy) > 0 && (_Set.z == 0 || _Normal[id.xy].w > 0.25))
+    {
+        float3 ring = 0; // sum, sum of the squares, count
+        for (int y = -2; y <= 2; y++)
+            for (int x = -2; x <= 2; x++)
+            {
+                int2 q = (int2)id.xy + int2(x, y) * 2;
+                if ((x == 0 && y == 0) || any(q < 0) || any(q >= (int2)_Size.xy) || SeenDistance(q) == 0)
+                    continue;
+                float l = Lum(_In[q].rgb);
+                ring += float3(l, l * l, 1);
+            }
+        if (ring.z > 8)
+        {
+            ring.xy /= ring.z;
+            c.rgb *= min(1, (ring.x + 2.0 * sqrt(max(0, ring.y - ring.x * ring.x))) / max(Lum(c.rgb), 1e-6));
+        }
+    }
+    _Out[id.xy] = c;
+}
+
+// Prepares the reflections for URP, it wants the strength in alpha.
 [numthreads(8, 8, 1)]
 void Finish(uint3 id : SV_DispatchThreadID)
 {
     float3 c = _In[id.xy].rgb;
     if (_Set.x == 1)
         c = lerp(1, c.r, _Set.y);
-    _Out[id.xy] = float4(c, _Emission[id.xy].w == 0 ? 0 : 1);
+    float smoothness = 1 - _Normal[id.xy].w, a = smoothness < _Set.z ? 0 : 1;
+    if (_Set.w == 1)
+    {
+        // Very rough surfaces reflect light from everywhere, and that is just the bounce light.
+        float traced = _Set.z > 0 ? smoothstep(_Set.z, _Set.z + 0.2, smoothness) : 1, rest = 1 - traced;
+        #ifdef FB_MASK
+        rest *= 1 - _Mask[id.xy].y;
+        #endif
+        a = traced + rest;
+        c = (c * traced + _BounceLight[id.xy].rgb * rest) / max(a, 1e-4);
+    }
+    _Out[id.xy] = float4(c, _Emission[id.xy].w == 0 ? 0 : a);
 }
 
-// FSR Ray Regeneration, after ffx_denoiser.h and denoising.md of AMD's FidelityFX SDK 2.3.
+// For FSR Ray Regeneration, see ffx_denoiser.h and denoising.md from AMD's SDK 2.3.
 Texture2D<float4> _SpecularAlbedo;
 RWTexture2D<float> _AmdDepth;
 RWTexture2D<float4> _AmdMotion;
@@ -249,19 +338,19 @@ void AmdGuides(uint3 id : SV_DispatchThreadID)
         distance = _Far * 2;
     else
         change = mul(_OldWorldToClip, float4(WorldPosition((pixel + 0.5) * _Size.zw, distance), 1)).w - distance;
-    _AmdDepth[pixel] = -distance; // z of Unity's view space
+    _AmdDepth[pixel] = -distance; // z goes the other way in Unity
     _AmdMotion[pixel] = float4(-_Motion[pixel], -change, 0);
     _AmdNormals[pixel] = float4(NormalToOctahedronUv(normal.xyz), normal.w, 0);
     _AmdSpecular[pixel] = float4(sqrt(_SpecularAlbedo[pixel].rgb), 0);
     _AmdDiffuse[pixel] = float4(sqrt(albedo.rgb * (0.96 * (1 - albedo.a))), 0);
 }
 
-// _Out is what stays there when AMD's code fails, _Moments what it reads.
+// _Moments is for AMD. _Out is only used if AMD's code fails.
 [numthreads(8, 8, 1)]
 void AmdSignal(uint3 id : SV_DispatchThreadID)
 {
     float4 c = _In[id.xy];
-    if (_Set.x == 2) // for AMD: how far away the blocker is, and the biggest 16 bit number for none
+    if (_Set.x == 2) // AMD wants the distance to the object that throws the shadow, or the biggest number if there is none
     {
         bool lit = c.r == 1;
         _Out[id.xy] = lit;
@@ -269,15 +358,15 @@ void AmdSignal(uint3 id : SV_DispatchThreadID)
         return;
     }
     _Out[id.xy] = c;
-    if (_Set.x < 2) // 0: this ray was not traced, 1e4: it hit nothing
+    if (_Set.x < 2) // 0 = no ray here, 1e4 = the ray hit nothing
         c.w = c.w > 0 && c.w < 1e4 ? c.w : _Set.x == 1 && c.w == 0 ? -1 : 65504;
     _Moments[id.xy] = c;
 }
 
 ByteAddressBuffer _Skinned, _Static;
 RWByteAddressBuffer _Vertices; // position, normal, tangent, uv: 48 bytes
-uint4 _Layout;  // vertices, bytes per animated vertex, bytes per static vertex, offset of the uv
-uint4 _Layout2; // 1 = has normals, 1 = has tangents, 1 = half precision uv, 1 = has uv
+uint4 _Layout;  // number of vertices, bytes per moving vertex, bytes per fixed vertex, offset of the uv
+uint4 _Layout2; // has normals, has tangents, uv is half precision, has uv
 
 [numthreads(64, 1, 1)]
 void Skin(uint3 id : SV_DispatchThreadID)

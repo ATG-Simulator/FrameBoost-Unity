@@ -138,11 +138,13 @@ namespace FrameBoost.Editor
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField("Ray tracing (optional)", EditorStyles.boldLabel);
                 bool rays = FrameBoostRayTracingSetup.IsOn;
-                if (EditorGUILayout.Toggle(new GUIContent("Ray tracing in builds", "Adds the renderer feature FrameBoost Ray Tracing to the renderers of this project. " +
+                if (EditorGUILayout.Toggle(new GUIContent("Ray tracing in builds",
+                    "Adds the renderer feature FrameBoost Ray Tracing to the renderers of this project. " +
                         "Builds then keep the shader variants for ray traced shadows, bounce light, ambient occlusion and reflections, and get the files for DLSS Ray " +
                         "Reconstruction and FSR Ray Regeneration. They take longer and get about 60 MB bigger."), rays) != rays)
                     FrameBoostRayTracingSetup.Switch(!rays);
-                EditorGUILayout.LabelField("The effects themselves are switched on in the in-game menu or with FrameBoostRuntime.Settings.", EditorStyles.wordWrappedMiniLabel);
+                EditorGUILayout.LabelField("The effects themselves are switched on in the in-game menu or with FrameBoostRuntime.Settings.",
+                    EditorStyles.wordWrappedMiniLabel);
 
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField("Scene", EditorStyles.boldLabel);
@@ -153,11 +155,11 @@ namespace FrameBoost.Editor
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Build defaults (FrameBoost.boot.cfg)", EditorStyles.boldLabel);
             EditorGUI.BeginChangeCheck();
-            s.defaultFrameGenProvider = (FrameGenProvider)EditorGUILayout.EnumPopup(new GUIContent("Frame generation provider",
+            s.defaultFrameGenProvider = (FrameGenProvider)EditorGUILayout.EnumPopup(new GUIContent("Frame Generation",
                 "Auto: DLSS Frame Generation when supported, otherwise FSR frame generation."), s.defaultFrameGenProvider);
             s.enableStreamline = EditorGUILayout.Toggle(new GUIContent("NVIDIA Streamline", "DLSS, DLSS Frame Generation and Reflex."), s.enableStreamline);
-            s.enableFsr = EditorGUILayout.Toggle(new GUIContent("AMD FidelityFX", "FSR upscaling and FSR frame generation."), s.enableFsr);
-            s.allowOta = EditorGUILayout.Toggle(new GUIContent("Streamline OTA updates", "Let Streamline download newer NVIDIA plugins/models."), s.allowOta);
+            s.enableFsr = EditorGUILayout.Toggle(new GUIContent("AMD FidelityFX", "FSR and FSR Frame Generation."), s.enableFsr);
+            s.allowOta = EditorGUILayout.Toggle(new GUIContent("NVIDIA updates", "Lets NVIDIA's files download newer versions of themselves."), s.allowOta);
             s.verboseLog = EditorGUILayout.Toggle("Verbose native log", s.verboseLog);
             if (EditorGUI.EndChangeCheck())
                 s.Save();
@@ -168,7 +170,7 @@ namespace FrameBoost.Editor
                 "Requirements for players: Windows 10 x64, Direct3D 12, the Microsoft Visual C++ 2015-2022 x64 runtime (imported by the " +
                 "NVIDIA Streamline and AMD FidelityFX DLLs). DLSS needs an NVIDIA GeForce RTX GPU; DLSS Frame Generation additionally needs Windows 10 20H1+ with " +
                 "Hardware-accelerated GPU scheduling on.\n\nShipping a game with NVIDIA's files means accepting NVIDIA's license, including its " +
-                "attribution requirements. The texts are in the package's ThirdParty folder.", MessageType.Info);
+                "attribution requirements. The texts are in the file LICENSE of the package.", MessageType.Info);
             EditorGUILayout.EndScrollView();
         }
 
@@ -212,14 +214,15 @@ namespace FrameBoost.Editor
                     {
                         importer.isPreloaded = true;
                         importer.SaveAndReimport();
-                        // Unity 6000.7 would take the old list of preloaded plugins from here in the next build. It creates the folder again.
+                        // Unity keeps an old plugin list in this folder. Without it, the next build makes a new one.
                         FileUtil.DeleteFileOrDirectory("Library/PlayerDataCache");
                     });
                 string dir = System.IO.Path.GetDirectoryName(importer.assetPath);
                 string[] NotThere(string[] files) => files.Where(f => !System.IO.File.Exists(System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, f)))).ToArray();
                 string[] missing = NotThere(RuntimeFiles.Append(AmdRayFile).ToArray()), nvidia = NotThere(NvidiaFiles.Concat(NvidiaRayFiles).ToArray());
                 yield return new Row(missing.Length == 0, "FSR files present", "Missing: " + string.Join(", ", missing) + ". Reinstall the package.");
-                yield return new Row(nvidia.Length == 0, "NVIDIA files present", "FSR works without them. DLSS, DLSS Frame Generation, Ray Reconstruction, Reflex and DLSS 5 need them. " +
+                yield return new Row(nvidia.Length == 0, "NVIDIA files present",
+                    "FSR works without them. DLSS, DLSS Frame Generation, Ray Reconstruction, Reflex and DLSS 5 need them. " +
                     "README.md explains how to put them back. Missing: " + string.Join(", ", nvidia), warningOnly: true);
             }
             yield return new Row(PlayerSettings.colorSpace == ColorSpace.Linear, "Linear color space (recommended)",
@@ -239,7 +242,8 @@ namespace FrameBoost.Editor
                         EditorUtility.SetDirty(a);
                     }
                 });
-            string[] modules = new[] { "com.unity.modules.nvidia", "com.unity.modules.amd" }.Where(UnityEditor.PackageManager.PackageInfo.IsPackageRegistered).ToArray();
+            string[] modules = new[] { "com.unity.modules.nvidia",
+                "com.unity.modules.amd" }.Where(UnityEditor.PackageManager.PackageInfo.IsPackageRegistered).ToArray();
             yield return new Row(modules.Length == 0, "Unity's own NVIDIA and AMD modules are not installed",
                 "They bring DLSS and FSR files with the same names as FrameBoost's. If your game doesn't use them, remove them in the Package Manager: " +
                 string.Join(", ", modules), warningOnly: true);
@@ -249,11 +253,12 @@ namespace FrameBoost.Editor
         {
             Camera main = Camera.main;
             yield return new Row(main != null && main.GetComponent<FrameBoostCamera>() != null, "Main camera has FrameBoost Camera",
-                "Add the FrameBoostCamera component to the camera that renders the 3D scene." + (main == null ? " No camera in the open scene has the tag MainCamera." : ""),
+                "Add the FrameBoostCamera component to the camera that renders the 3D scene."
+                    + (main == null ? " No camera in the open scene has the tag MainCamera." : ""),
                 "Add", main != null ? () => AddToCamera(main) : (System.Action)null);
             if (main != null)
             {
-                main.TryGetComponent(out UniversalAdditionalCameraData data); // GetUniversalAdditionalCameraData would add it
+                main.TryGetComponent(out UniversalAdditionalCameraData data); // GetUniversalAdditionalCameraData would add the component, we only want to look
                 yield return new Row(data != null && data.renderPostProcessing, "Post Processing is on (main camera)",
                     "Without it URP skips every upscaler. Only Frame Generation works then.", "Switch on", () =>
                     {
@@ -270,7 +275,8 @@ namespace FrameBoost.Editor
                         EditorUtility.SetDirty(main);
                     });
                 bool overlay = data != null && data.renderType == CameraRenderType.Overlay;
-                yield return new Row(!overlay && (data == null || data.cameraStack == null || data.cameraStack.Count == 0), "No overlay cameras (main camera)", overlay
+                yield return new Row(!overlay && (data == null || data.cameraStack == null || data.cameraStack.Count == 0),
+                    "No overlay cameras (main camera)", overlay
                     ? "The main camera is an Overlay camera. FrameBoost needs a Base camera."
                     : "FrameBoost stays off when the camera has other cameras in its Stack. URP doesn't upscale camera stacks, not with Unity's own upscalers either. " +
                       "Draw the content of the overlay cameras with the main camera, or as UI.");
@@ -296,7 +302,7 @@ namespace FrameBoost.Editor
             if (!fix)
                 return;
             row.fix();
-            GUIUtility.ExitGUI(); // the rows have changed
+            GUIUtility.ExitGUI(); // the list has changed, so stop drawing here
         }
     }
 }

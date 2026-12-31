@@ -1,12 +1,12 @@
 {
   "name": "com.atg-simulator.frameboost",
   "displayName": "FrameBoost",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "unity": "6000.7",
-  "description": "Higher frame rates for Unity 6.7 games with the Universal Render Pipeline (URP): AMD FSR upscaling and Frame Generation, NVIDIA DLSS, DLAA, DLSS Frame Generation and Reflex, optional ray tracing and path tracing for NVIDIA and AMD cards, with an in-game menu. Windows x64, Direct3D 12.\n\nDLSS and FSR are included. DLSS 5 (experimental) needs one file that you add yourself, see the README. It is also prepared for AMD Radeon RX 9000 cards, but not tested on one yet.",
+  "description": "Makes your Unity 6.7 game run faster and look better. DLSS, FSR, Frame Generation, Reflex, ray tracing and path tracing for the Universal Render Pipeline (URP), with a menu in the game. For Windows and Direct3D 12.\n\nThe files for DLSS and FSR are included. DLSS 5 is an experiment and needs one file that you add yourself. The README shows how.",
   "documentationUrl": "https://github.com/ATG-Simulator/FrameBoost-Unity#readme",
   "changelogUrl": "https://github.com/ATG-Simulator/FrameBoost-Unity/blob/main/CHANGELOG.md",
-  "licensesUrl": "https://github.com/ATG-Simulator/FrameBoost-Unity/blob/main/LICENSE-EXCEPTIONS.md",
+  "licensesUrl": "https://github.com/ATG-Simulator/FrameBoost-Unity/blob/main/LICENSE",
   "license": "LGPL-3.0-only WITH LGPL-3.0-linking-exception",
   "dependencies": {
     "com.unity.modules.imgui": "1.0.0",
@@ -35,7 +35,7 @@
   "samples": [
     {
       "displayName": "Artifact Bench",
-      "description": "A test scene with ten stations that show typical upscaling and frame generation problems: thin lines, fine textures, ghosting, particles and more. Build it as a Windows game to compare DLSS and FSR.",
+      "description": "A test scene full of things that upscalers often get wrong, like thin lines, fine textures, fast movement and particles. Build it for Windows to compare DLSS and FSR.",
       "path": "Samples~/ArtifactBench"
     }
   ]

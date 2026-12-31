@@ -1,9 +1,9 @@
-// AMD's DLLs have to be next to the plugin. How to build and run it: Documentation~/TESTING.md.
+// Tests FSR without Unity. AMD's DLLs have to be next to the plugin. Documentation~/TESTING.md says how to build it.
 //
 // render_host.exe [plugin dll] [upscale-only]
-//   upscale-only leaves out the swap chain and frame generation, for D3D12 translation layers that can't present without a screen.
+//   upscale-only: no Frame Generation, for PCs without a screen
 //
-// The event numbers must match EventId in fb_plugin.cpp.
+// The numbers of the events have to be the same as in fb_plugin.cpp.
 #include "fb.h"
 #include <cmath>
 #include <cstring>
@@ -189,7 +189,7 @@ int main(int argc, char** argv)
     auto beginFrame = reinterpret_cast<uint32_t (*)()>(GetProcAddress(m, "FB_BeginFrame"));
     auto setSettings = reinterpret_cast<void (*)(const Settings*)>(GetProcAddress(m, "FB_SetSettings"));
     auto eventFunc = reinterpret_cast<UnityRenderingEventAndData (*)()>(GetProcAddress(m, "FB_GetRenderEventFunc"));
-    // Only read when the plugin loads, so save it first.
+    // The plugin only reads this when it loads.
     CHECK(saveCfg(upscaleOnly ? kFGProviderOff : kFGProviderFSR, 1, 1, 0, 1) == 1);
 
     IUnityInterfaces ui = {GetInterface, RegisterInterface, GetInterfaceSplit, RegisterInterfaceSplit};
@@ -272,8 +272,7 @@ int main(int argc, char** argv)
         ev(0x46420002, reinterpret_cast<void*>(static_cast<uintptr_t>(f.frameIndex)));
         if (sc3)
         {
-            // Every game draws into the back buffer. FSR only creates its buffers in GetBuffer, and without them its frame
-            // generation loses the device.
+            // FSR makes its buffers when somebody asks for the back buffer. Without this, Frame Generation crashes.
             ID3D12Resource* backBuffer = nullptr;
             CHECK(SUCCEEDED(sc3->GetBuffer(sc3->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&backBuffer))));
             Clear(&backBuffer, colors + 3, 1);

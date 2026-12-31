@@ -8,7 +8,7 @@ namespace FrameBoost
 {
     sealed class FrameBoostRayEffects : FrameBoostRayScene.IExtra
     {
-        // Only the nearest ones are traced, because each of them needs a new mesh in every frame.
+        // Every effect needs a new mesh in every frame. That is slow, so we only take the nearest ones.
         const int MaxEffects = 32;
 
         sealed class Effect
@@ -58,7 +58,9 @@ namespace FrameBoost
                     _effects.RemoveAt(i);
                     continue;
                 }
-                bool drawn = e.renderer.enabled && e.renderer.gameObject.activeInHierarchy && !e.renderer.forceRenderingOff && e.renderer.rayTracingMode != RayTracingMode.Off && (camera.cullingMask & 1 << e.renderer.gameObject.layer) != 0;
+                bool drawn = e.renderer.enabled && e.renderer.gameObject.activeInHierarchy && !e.renderer.forceRenderingOff
+                    && e.renderer.rayTracingMode != RayTracingMode.Off && _scene.Exists(e.renderer.gameObject.layer)
+                    && (camera.cullingMask & 1 << e.renderer.gameObject.layer) != 0;
                 e.distance = drawn ? e.renderer.bounds.SqrDistance(eye) : float.MaxValue;
             }
             if (_effects.Count > MaxEffects)
@@ -107,7 +109,8 @@ namespace FrameBoost
                     {
                         if (e.trails == null)
                             e.trails = New();
-                        particles.BakeTrailsMesh(e.trails, camera, ParticleSystemBakeMeshOptions.BakeRotationAndScale | ParticleSystemBakeMeshOptions.BakePosition);
+                        particles.BakeTrailsMesh(e.trails, camera,
+                            ParticleSystemBakeMeshOptions.BakeRotationAndScale | ParticleSystemBakeMeshOptions.BakePosition);
                         Place(e, e.trails, particles.trailMaterial, ref e.trailsHandle);
                     }
                     break;
@@ -131,12 +134,13 @@ namespace FrameBoost
             handle = -1;
             if (mesh.vertexCount == 0 || !FrameBoostRayScene.IsUsable(mesh, 0, material))
                 return;
-            // The baked triangles are in the world or beside the object, depending on its settings. Unity's own box says which.
+            // Some meshes are in world space and some are not. We compare the boxes to find out.
             mesh.RecalculateBounds();
-            Vector3 at = e.renderer.transform.position, centre = e.renderer.bounds.center;
-            bool beside = (mesh.bounds.center + at - centre).sqrMagnitude < (mesh.bounds.center - centre).sqrMagnitude;
+            Vector3 at = e.renderer.transform.position, center = e.renderer.bounds.center;
+            bool beside = (mesh.bounds.center + at - center).sqrMagnitude < (mesh.bounds.center - center).sqrMagnitude;
             uint mask = FrameBoostRayScene.Visible | _scene.ShadowMask(e.renderer.shadowCastingMode);
-            RayTracingMeshInstanceConfig config = _scene.Config(mesh, 0, material, mask, e.renderer.gameObject.layer, UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry);
+            RayTracingMeshInstanceConfig config = _scene.Config(mesh, 0, material, mask, e.renderer.gameObject.layer,
+                UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry);
             config.enableTriangleCulling = false;
             handle = _scene.Structure.AddInstance(config, beside ? Matrix4x4.Translate(at) : Matrix4x4.identity);
         }

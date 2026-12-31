@@ -1,6 +1,5 @@
-// IMGUI runs OnGUI once for the layout and once more for the event itself, and throws "Getting control X's position in a group
-// with only Y controls" when the two differ. A click must not change what is drawn until the window is finished, so every
-// change goes into _deferred and OnGUI runs that list at the end.
+// The in-game menu. Unity calls OnGUI several times per frame and throws an error if the controls change in between.
+// So a click only goes into the list _deferred, and OnGUI runs that list at the very end.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,27 +8,27 @@ using UnityEngine;
 
 namespace FrameBoost
 {
-    /// <summary>The keys are read from IMGUI events, so they work with the old Input Manager and with the Input System package.</summary>
+    /// <summary>The in-game menu. Works with the old Input Manager and with the new Input System.</summary>
     [AddComponentMenu("Rendering/FrameBoost Menu")]
     [DisallowMultipleComponent]
     public sealed class FrameBoostMenu : MonoBehaviour
     {
-        [Tooltip("Key that opens and closes the menu (with the modifiers below). A key set by the player in the Settings tab wins.")]
+        [Tooltip("Opens and closes the menu, together with the keys below. If the player picks another key in the menu, that one wins.")]
         public KeyCode toggleKey = KeyCode.F10;
         public EventModifiers toggleModifiers = EventModifiers.Shift;
-        [Tooltip("Key that loads the next preset (with the modifiers below). A key set by the player in the Settings tab wins.")]
+        [Tooltip("Loads the next preset, together with the keys below. If the player picks another key in the menu, that one wins.")]
         public KeyCode nextPresetKey = KeyCode.None;
         public EventModifiers nextPresetModifiers = EventModifiers.None;
-        [Tooltip("Key that loads the previous preset (with the modifiers below). A key set by the player in the Settings tab wins.")]
+        [Tooltip("Loads the previous preset, together with the keys below. If the player picks another key in the menu, that one wins.")]
         public KeyCode previousPresetKey = KeyCode.None;
         public EventModifiers previousPresetModifiers = EventModifiers.None;
-        [Tooltip("Show the menu when the component starts.")]
+        [Tooltip("Shows the menu when the game starts.")]
         public bool startVisible;
-        [Tooltip("Multiplier on top of the automatic resolution-based scale.")]
+        [Tooltip("The menu already grows with the resolution. This makes it even bigger or smaller.")]
         [Range(0.5f, 2.5f)] public float uiScale = 1f;
-        [Tooltip("Unlock and show the mouse cursor while the menu is open, restore it afterwards.")]
+        [Tooltip("Shows the mouse cursor while the menu is open.")]
         public bool unlockCursorWhileOpen = true;
-        [Tooltip("Keep the menu alive across scene loads.")]
+        [Tooltip("Keeps the menu when another scene loads.")]
         public bool persistAcrossScenes = true;
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
@@ -40,7 +39,7 @@ namespace FrameBoost
         static readonly string[] s_tabs = { "Home", "Statistics", "Log", "Settings" };
         static readonly string[] s_slResults =
         {
-            // Order as in sl_result.h, Streamline 2.14.1.
+            // the error names of NVIDIA Streamline, same order as in sl_result.h
             "eOk", "eErrorIO", "eErrorDriverOutOfDate", "eErrorOSOutOfDate", "eErrorOSDisabledHWS", "eErrorDeviceNotCreated",
             "eErrorNoSupportedAdapterFound", "eErrorAdapterNotSupported", "eErrorNoPlugins", "eErrorVulkanAPI", "eErrorDXGIAPI",
             "eErrorD3DAPI", "eErrorNRDAPI", "eErrorNVAPI", "eErrorReflexAPI", "eErrorNGXFailed", "eErrorJSONParsing",
@@ -77,7 +76,7 @@ namespace FrameBoost
         bool _dirty;
         readonly List<Action<FrameBoostSettings>> _deferred = new List<Action<FrameBoostSettings>>();
 
-        // Upscaling, DLSS 5, Frame Generation, Reflex, Ray tracing
+        // which sections are open: Upscaling, DLSS 5, Frame Generation, Reflex, Ray tracing
         readonly bool[] _expanded = { true, false, false, false, false };
         bool _naming, _focusName, _confirmDelete;
         string _newName = "";
@@ -175,7 +174,7 @@ namespace FrameBoost
             if (!_visible || e.type == EventType.Used)
                 return;
 
-            // In steps of 0.05, because every new scale rebuilds the skin.
+            // Steps of 0.05, because every new size makes all pictures of the menu again.
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 3f) * uiScale;
             _gui.Build(Mathf.Round(scale * 20f) / 20f);
 
@@ -211,7 +210,7 @@ namespace FrameBoost
 
         bool HandleKey(Event e)
         {
-            EventModifiers mods = e.modifiers & HotkeyModifiers; // F-keys also set EventModifiers.FunctionKey
+            EventModifiers mods = e.modifiers & HotkeyModifiers; // F-keys also set EventModifiers.FunctionKey, ignore that
             if (_capture != Bind.None)
             {
                 if (IsModifierKey(e.keyCode))
@@ -246,7 +245,6 @@ namespace FrameBoost
             _confirmDelete = false;
             FrameBoostPresets.Cycle(step);
         }
-
 
         void DrawWindow(int id)
         {
@@ -348,7 +346,7 @@ namespace FrameBoost
             {
                 GUILayout.BeginHorizontal();
                 GUILayout.FlexibleSpace();
-                GUILayout.Label(caps.fgPresenting != 0 ? "generated frames reaching the display" : "frame generation armed, not presenting yet",
+                GUILayout.Label(caps.fgPresenting != 0 ? "generated frames are on the screen" : "Frame Generation is on, but nothing is on the screen yet",
                     caps.fgPresenting != 0 ? g.Small : g.SmallDim);
                 GUILayout.EndHorizontal();
             }
@@ -360,7 +358,7 @@ namespace FrameBoost
             GUILayout.EndVertical();
         }
 
-        // structSize is 0 when the plugin was never loaded.
+        // structSize is 0 if the plugin was never loaded
         void DrawNotReady(NativeCaps caps)
         {
             FrameBoostGui g = _gui;
@@ -368,17 +366,16 @@ namespace FrameBoost
             GUILayout.Label("Not active", g.Label);
             string why;
             if (!FrameBoostRuntime.OnWindows)
-                why = "FrameBoost runs on Windows (x64) only. In the Editor, the build target has to be Windows, too.";
+                why = "FrameBoost only works on 64-bit Windows. In the Editor, the build target has to be Windows too.";
             else if (caps.structSize == 0)
-                why = "The native plugin GfxPluginFrameBoost.dll was not loaded. Check that it is imported for Windows x86_64 with \"Load on startup\" enabled.";
+                why = "GfxPluginFrameBoost.dll was not loaded. Click the file in Unity: it needs Windows x86_64 and \"Load on startup\".";
             else if (caps.isD3D12 == 0)
-                why = "Direct3D 12 is not the active graphics API. Put Direct3D12 first in Player Settings → Other Settings → Graphics APIs for Windows.";
+                why = "The game doesn't run on Direct3D 12. Put Direct3D12 first in Player Settings > Other Settings > Graphics APIs for Windows.";
             else
-                why = "The native plugin is not ready yet.";
+                why = "The plugin is still starting.";
             g.NoteText(why, FrameBoostGui.Warn);
             GUILayout.EndVertical();
         }
-
 
         void DrawHome(NativeCaps caps)
         {
@@ -409,34 +406,37 @@ namespace FrameBoost
 
             bool dlssg = FrameBoostRuntime.DlssgAvailable, fsrfg = FrameBoostRuntime.FsrFrameGenAvailable;
             bool fgOn = s.frameGeneration;
+            string fgWhy = FrameBoostRules.WhyNot(nameof(s.frameGeneration), s, dlssg), rxWhy = FrameBoostRules.WhyNot(nameof(s.reflex), s, dlssg);
             string fgSummary;
             if (!dlssg && !fsrfg)
                 fgSummary = "not available";
             else if (!fgOn)
-                fgSummary = "off";
+                fgSummary = fgWhy == null ? "off" : "off · switch Reflex on first";
             else if (dlssg)
-                fgSummary = s.frameGenDynamic ? "DLSS-G · dynamic" : $"DLSS-G · {Mathf.Clamp(s.frameGenMultiplier, 2, FrameBoostRuntime.MaxFrameGenMultiplier)}×";
+                fgSummary = s.frameGenDynamic ? "DLSS · dynamic" : $"DLSS · {Mathf.Clamp(s.frameGenMultiplier, 2, FrameBoostRuntime.MaxFrameGenMultiplier)}×";
             else
                 fgSummary = "FSR · 2×";
             if (fgOn && (dlssg || fsrfg) && !FrameBoostRuntime.GameplayFrames)
                 fgSummary += " · paused";
-            if (Row(2, "Frame Generation", fgSummary, fgOn, dlssg || fsrfg, dlssg ? FrameBoostGui.Nvidia : FrameBoostGui.Amd,
+            if (Row(2, "Frame Generation", fgSummary, fgOn, (dlssg || fsrfg) && (fgOn || fgWhy == null), dlssg ? FrameBoostGui.Nvidia : FrameBoostGui.Amd,
                     st => st.frameGeneration = !fgOn, false))
                 Body(() => DrawFrameGeneration(caps));
 
             bool reflex = FrameBoostRuntime.ReflexAvailable;
             bool rxOn = s.reflex != ReflexMode.Off;
-            string rxSummary = !reflex ? "Reflex n/a" : !rxOn ? "Reflex off" : s.reflex == ReflexMode.Boost ? "On + Boost" : "On";
+            string rxSummary = !reflex ? "no Reflex" : !rxOn ? "Reflex off" : s.reflex == ReflexMode.Boost ? "On + Boost" : "On";
             if (s.frameLimitFps > 0f)
                 rxSummary += $" · {s.frameLimitFps:0} fps";
-            if (Row(3, "Reflex + frame limit", rxSummary, rxOn, reflex, FrameBoostGui.Nvidia,
+            if (Row(3, "Reflex + frame limit", rxSummary, rxOn, reflex && (!rxOn || rxWhy == null), FrameBoostGui.Nvidia,
                     st => st.reflex = rxOn ? ReflexMode.Off : ReflexMode.On, false))
                 Body(() => DrawLatency(caps));
 
             bool rays = FrameBoostRuntime.RayTracingAvailable;
             bool rtOn = s.pathTracing || s.rayShadows || s.rayAmbientOcclusion || s.rayGlobalIllumination || s.rayReflections;
-            string rtSummary = !rays ? "not available" : !rtOn ? "off" : s.pathTracing ? "path tracing" : !FrameBoostRuntime.RayEffectsAvailable ? "not in this build"
-                : string.Join(", ", new[] { s.rayShadows ? "shadows" : null, s.rayGlobalIllumination ? "bounce light" : s.rayAmbientOcclusion ? "occlusion" : null,
+            string rtSummary = !rays ? "not available" : !rtOn ? "off" : s.pathTracing ? "path tracing" : !FrameBoostRuntime.RayEffectsAvailable
+                ? "not in this build"
+                : string.Join(", ", new[] { s.rayShadows ? "shadows" : null, s.rayGlobalIllumination ? "bounce light" : s.rayAmbientOcclusion
+                    ? "occlusion" : null,
                     s.rayReflections ? "reflections" : null }.Where(t => t != null));
             if (Row(4, "Ray tracing", rtSummary, rtOn, rays, FrameBoostGui.Accent, st =>
                 {
@@ -536,8 +536,8 @@ namespace FrameBoost
                 GUILayout.EndHorizontal();
                 string next = nextPresetKey == KeyCode.None ? "" : $" {HotkeyName(nextPresetKey, nextPresetModifiers)} loads the next preset.";
                 g.NoteText(names.Count == 0
-                    ? "Save as… stores the current settings as a named preset." + next
-                    : "* = changed since the preset was saved. Presets do not change the frame generation provider." + next);
+                    ? "Save as… saves your settings under a name." + next
+                    : "* = something is different from the saved preset." + next);
             }
             GUILayout.EndVertical();
         }
@@ -584,14 +584,15 @@ namespace FrameBoost
                 effective == Upscaler.DLSS ? FrameBoostGui.Nvidia : effective == Upscaler.FSR ? FrameBoostGui.Amd : FrameBoostGui.Accent);
             if (newSel != sel)
             {
-                Defer(st => { st.autoUpscaler = newSel == 0; if (newSel > 0) st.upscaler = newSel == 1 ? Upscaler.DLSS : newSel == 2 ? Upscaler.FSR : Upscaler.Off; }, true);
+                Defer(st => { st.autoUpscaler = newSel == 0; if (newSel > 0) st.upscaler = newSel == 1 ? Upscaler.DLSS : newSel == 2
+                    ? Upscaler.FSR : Upscaler.Off; }, true);
             }
             if (s.autoUpscaler)
-                g.NoteText($"Auto uses DLSS on supported NVIDIA GPUs and FSR everywhere else. Now: <b>{UpscalerName(effective)}</b>.");
+                g.NoteText($"Auto takes DLSS on NVIDIA RTX cards and FSR on all others. Now: <b>{UpscalerName(effective)}</b>.");
             if (!FrameBoostRuntime.DlssAvailable)
-                g.NoteText("DLSS unavailable: " + DlssReason(caps), FrameBoostGui.TextDim);
+                g.NoteText("No DLSS: " + DlssReason(caps), FrameBoostGui.TextDim);
             if (!FrameBoostRuntime.FsrAvailable)
-                g.NoteText("FSR unavailable: the AMD FidelityFX runtime DLLs were not found or failed signature verification (see the Log tab).", FrameBoostGui.TextDim);
+                g.NoteText("No FSR: AMD's files are missing or damaged. The Log tab says more.", FrameBoostGui.TextDim);
 
             if (effective != Upscaler.Off)
             {
@@ -608,26 +609,26 @@ namespace FrameBoost
 
                 if (effective == Upscaler.DLSS)
                 {
-                    g.Section("DLSS model preset");
+                    g.Section("DLSS model");
                     int p = PresetIndex(s.dlssPreset);
                     int np = g.Segmented(p, new[] { "Default", "J", "K", "L", "M" }, null, FrameBoostGui.Nvidia);
                     if (np != p)
                     {
-                        // J..M are 10..13.
+                        // J to M are the numbers 10 to 13
                         Defer(st => { st.dlssPreset = np == 0 ? DLSSPreset.Default : (DLSSPreset)(9 + np); }, true);
                     }
                     g.NoteText(PresetHint(s.dlssPreset));
                 }
 
                 GUILayout.Space(g.Px(6));
-                float sharp = g.Slider("Sharpness (RCAS)", s.fsrSharpness, 0f, 1f, v => v <= 0f ? "off" : v.ToString("0.00"), true, 0.01f);
+                float sharp = g.Slider("Sharpness", s.fsrSharpness, 0f, 1f, v => v <= 0f ? "off" : v.ToString("0.00"), true, 0.01f);
                 if (!Mathf.Approximately(sharp, s.fsrSharpness))
                 {
                     Defer(st => { st.fsrSharpness = sharp; }, false);
                 }
 
                 GUILayout.Space(g.Px(6));
-                bool mip = g.Switch("Texture LOD bias", s.applyMipBias, true, "Keeps textures sharp at the lower render resolution (log2(render/display) − 1).");
+                bool mip = g.Switch("Sharp textures", s.applyMipBias, true, "Keeps textures sharp while upscaling (mip bias).");
                 if (mip != s.applyMipBias)
                 {
                     Defer(st => { st.applyMipBias = mip; }, false);
@@ -640,7 +641,7 @@ namespace FrameBoost
             FrameBoostGui g = _gui;
             FrameBoostSettings s = FrameBoostRuntime.Settings;
             GUILayout.BeginHorizontal();
-            GUILayout.Label("DLSS 5 · neural rendering", g.Label);
+            GUILayout.Label("DLSS 5", g.Label);
             GUILayout.FlexibleSpace();
             if (FrameBoostRuntime.Dlss5Available)
                 g.Badge(!s.dlss5 || FrameBoostRuntime.EffectiveUpscaler == Upscaler.Off ? "READY" : caps.dlssNrAmdState == 1 ? "PREPARING" : "ACTIVE",
@@ -650,17 +651,17 @@ namespace FrameBoost
             GUILayout.EndHorizontal();
             string amd = caps.DlssNrAmdText;
             string status = amd != "" ? amd : caps.dlssNrSupport == 0 && caps.dlssNrEvaluations == 0
-                ? $"Streamline DLSS_NR supported ({Or(caps.DlssNrVersion, "unknown")})"
+                ? $"ready ({Or(caps.DlssNrVersion, "unknown")})"
                 : caps.dlssNrBridge == 0 ? "nvngx_dlssnr.dll is not in this build"
                 : caps.vendorId != 0x10DE ? "this graphics card can't run it"
-                : caps.dlssNrEvaluations == 0 ? "bridge found · not run yet (needs DLSS or FSR)"
-                : $"bridge · last NGX result 0x{caps.dlssNrLastResult:X8}{(caps.dlssNrLastResult == 1 ? " (ok)" : " (failed)")} · {caps.dlssNrEvaluations} calls";
+                : caps.dlssNrEvaluations == 0 ? "ready, needs DLSS or FSR"
+                : $"last result 0x{caps.dlssNrLastResult:X8}{(caps.dlssNrLastResult == 1 ? " (ok)" : " (failed)")} · {caps.dlssNrEvaluations} calls";
             bool bad = amd != "" ? caps.dlssNrAmdState == 0 : caps.dlssNrEvaluations > 0 && caps.dlssNrLastResult != 1;
             g.InfoRow("Status", status, bad ? FrameBoostGui.Bad : (Color?)null);
-            g.NoteText(amd == "" ? "Optional and experimental. Runs after DLSS or FSR on the upscaled image. Needs your own nvngx_dlssnr.dll."
-                : "Needs a Radeon RX 9000. Not tested on one yet: please tell us how it works, and send %LOCALAPPDATA%\\FrameBoost\\dlss5_amd.txt.");
+            g.NoteText(amd == "" ? "Experimental. Runs after DLSS or FSR. Needs your own nvngx_dlssnr.dll."
+                : "Needs a Radeon RX 9000 and was never tested on one. If it doesn't run, %LOCALAPPDATA%\\FrameBoost\\dlss5_amd.txt says why.");
 
-            // NVIDIA doesn't document the ranges of these.
+            // NVIDIA doesn't say which values are allowed, so these limits are ours.
             bool on = FrameBoostRuntime.Dlss5Available;
             float intensity = g.Slider("Intensity", s.dlss5Intensity, 0f, 2f, v => v.ToString("0.00"), on, 0.05f);
             if (!Mathf.Approximately(intensity, s.dlss5Intensity))
@@ -674,7 +675,7 @@ namespace FrameBoost
             float lt = g.Slider("Local tone", s.dlss5LocalTone, -0.05f, 4f, v => v < 0f ? "default" : v.ToString("0.00"), on, 0.05f);
             if (!Mathf.Approximately(lt, s.dlss5LocalTone))
                 Defer(st => { st.dlss5LocalTone = lt; }, false);
-            float sk = g.Slider("Skin structure", s.dlss5SkinStructure, -0.05f, 4f, v => v < 0f ? "follow local structure" : v.ToString("0.00"), on, 0.05f);
+            float sk = g.Slider("Skin structure", s.dlss5SkinStructure, -0.05f, 4f, v => v < 0f ? "same as local structure" : v.ToString("0.00"), on, 0.05f);
             if (!Mathf.Approximately(sk, s.dlss5SkinStructure))
                 Defer(st => { st.dlss5SkinStructure = sk; }, false);
             bool nvidiaOnly = on && amd == "";
@@ -692,6 +693,8 @@ namespace FrameBoost
                 Defer(st => { st.dlss5AutoMask = Mathf.RoundToInt(am); }, false);
         }
 
+        bool _fineTuning;
+
         void DrawRayTracing(NativeCaps caps)
         {
             FrameBoostGui g = _gui;
@@ -702,41 +705,90 @@ namespace FrameBoost
             else if (!effects)
                 g.NoteText("Only path tracing is in this build. For the other effects, switch on Ray tracing in Unity: Tools > FrameBoost > Setup.", FrameBoostGui.Warn);
 
-            void Effect(string label, bool on, bool can, string hint, Action<FrameBoostSettings, bool> set)
+            // If something is in the way, the switch looks off and a text says why. The saved value doesn't change.
+            void Effect(string field, string label, bool on, bool can, string hint, Action<FrameBoostSettings, bool> set)
             {
-                bool now = g.Switch(label, on, can, hint);
+                string why = can ? FrameBoostRules.WhyNot(field, s) : null;
+                on &= why == null;
+                bool now = g.Switch(label, on, can && why == null, why ?? hint);
                 if (now != on)
                     Defer(st => set(st, now), true);
                 GUILayout.Space(g.Px(4));
             }
-            bool each = effects && !s.pathTracing;
-            Effect("Shadows", s.rayShadows, each, "Of the main light. Sharp at the object, softer further away.", (st, v) => st.rayShadows = v);
-            Effect("Bounce light", s.rayGlobalIllumination, each, "Light that comes back from walls and floors. Replaces baked light on solid objects.", (st, v) => st.rayGlobalIllumination = v);
-            Effect("Ambient occlusion", s.rayAmbientOcclusion, each && !s.rayGlobalIllumination, "Darker corners. Bounce light already has it.", (st, v) => st.rayAmbientOcclusion = v);
-            Effect("Reflections", s.rayReflections, each, "Also of things outside the picture.", (st, v) => st.rayReflections = v);
-            Effect("Path tracing", s.pathTracing, rays, "All light of solid objects, instead of the four above. The slowest one.", (st, v) => st.pathTracing = v);
+            void Slide(string field, string label, float value, float min, float max, Func<float, string> format, bool can, float step,
+                Action<FrameBoostSettings, float> set)
+            {
+                string why = can ? FrameBoostRules.WhyNot(field, s) : null;
+                float now = g.Slider(label, value, min, max, why == null ? format : _ => why, can && why == null, step);
+                if (!Mathf.Approximately(now, value))
+                    Defer(st => set(st, now), false);
+            }
+            Effect(nameof(s.rayShadows), "Shadows", s.rayShadows, effects, "Of the main light. Sharp at the object, softer further away.",
+                (st, v) => st.rayShadows = v);
+            Effect(nameof(s.rayGlobalIllumination), "Bounce light", s.rayGlobalIllumination, effects,
+                "Light that comes back from walls and floors. Replaces baked light on solid objects.", (st, v) => st.rayGlobalIllumination = v);
+            Effect(nameof(s.rayAmbientOcclusion), "Ambient occlusion", s.rayAmbientOcclusion, effects, "Darker corners.",
+                (st, v) => st.rayAmbientOcclusion = v);
+            Effect(nameof(s.rayReflections), "Reflections", s.rayReflections, effects, "Also of things outside the picture.", (st, v) => st.rayReflections = v);
+            Effect(nameof(s.pathTracing), "Path tracing", s.pathTracing, rays,
+                "All light of solid objects, instead of the four above. It looks best.", (st, v) => st.pathTracing = v);
+            Effect(nameof(s.rayGlass), "Glass", s.rayGlass, rays, "Glass bends what is behind it. Only for materials that the game made for it.",
+                (st, v) => st.rayGlass = v);
+            Effect(nameof(s.rayFocusedLight), "Focused light", s.rayFocusedLight, rays,
+                "Bright spots behind glass balls and lenses, where the game asks for it.", (st, v) => st.rayFocusedLight = v);
 
             GUILayout.Space(g.Px(6));
-            float bounces = g.Slider("Bounces", s.rayBounces, 1f, 8f, v => v.ToString("0"), rays && (s.pathTracing || s.rayGlobalIllumination), 1f);
-            if (Mathf.RoundToInt(bounces) != s.rayBounces)
-                Defer(st => { st.rayBounces = Mathf.RoundToInt(bounces); }, false);
-            float sun = g.Slider("Sun size", s.raySunSize, 0f, 5f, v => v <= 0f ? "hard shadows" : v.ToString("0.0") + "°", rays && (s.pathTracing || s.rayShadows), 0.1f);
-            if (!Mathf.Approximately(sun, s.raySunSize))
-                Defer(st => { st.raySunSize = sun; }, false);
-            float radius = g.Slider("Occlusion radius", s.rayOcclusionRadius, 0.1f, 10f, v => v.ToString("0.0") + " m", each && s.rayAmbientOcclusion && !s.rayGlobalIllumination, 0.1f);
-            if (!Mathf.Approximately(radius, s.rayOcclusionRadius))
-                Defer(st => { st.rayOcclusionRadius = radius; }, false);
+            bool any = rays && (s.pathTracing || s.rayGlobalIllumination || s.rayReflections);
+            int quality = Array.FindIndex(new[] { 0, 1, 2, 3 },
+                i => { FrameBoostSettings t = s.Clone(); t.SetRayQuality((RayQuality)i); return t.rayFast == s.rayFast
+                && t.rayBounces == s.rayBounces && t.rayCount == s.rayCount; });
+            GUILayout.Label("Ray quality", g.Label);
+            int wanted = g.Segmented(quality, Enum.GetNames(typeof(RayQuality)), any ? null : new bool[4]);
+            if (wanted != quality)
+                Defer(st => st.SetRayQuality((RayQuality)wanted), false);
+            g.NoteText("Sets Fast rays, Bounces and Rays per pixel together. Fast is for weaker cards, Ultra for pictures.");
+            GUILayout.Space(g.Px(6));
+            Slide(nameof(s.rayCount), "Rays per pixel", s.rayCount, 1f, 8f, v => v.ToString("0"), rays, 1f, (st, v) => st.rayCount = Mathf.RoundToInt(v));
+            Slide(nameof(s.rayBounces), "Bounces", s.rayBounces, 1f, 8f, v => v.ToString("0"), rays, 1f, (st, v) => st.rayBounces = Mathf.RoundToInt(v));
+            Slide(nameof(s.raySunSize), "Sun size", s.raySunSize, 0f, 5f, v => v <= 0f ? "hard shadows" : v.ToString("0.0") + "°", rays, 0.1f,
+                (st, v) => st.raySunSize = v);
+            Slide(nameof(s.rayOcclusionRadius), "Occlusion radius", s.rayOcclusionRadius, 0.1f, 10f, v => v.ToString("0.0") + " m", effects, 0.1f,
+                (st, v) => st.rayOcclusionRadius = v);
 
             GUILayout.Space(g.Px(6));
+            if (g.Button(_fineTuning ? "Hide fine tuning" : "Fine tuning"))
+                _deferred.Add(_ => _fineTuning = !_fineTuning);
+            GUILayout.Space(g.Px(6));
+            if (_fineTuning)
+            {
+                Effect(nameof(s.rayFast), "Fast rays", s.rayFast, rays,
+                    "Path tracing takes about half the time, but has more noise. Switches the AI noise filters off.", (st, v) => st.rayFast = v);
+                Effect(nameof(s.raySolidLeaves), "Solid leaves", s.raySolidLeaves, rays,
+                    "Faster with many leaves, fences and grass. A little darker around them.", (st, v) => st.raySolidLeaves = v);
+                Effect(nameof(s.rayKnownLight), "Reuse known light", s.rayKnownLight, rays,
+                    "Fewer shadow rays, more noise. Saves almost no time.", (st, v) => st.rayKnownLight = v);
+                Slide(nameof(s.rayDistance), "Ray distance", s.rayDistance, 0f, 1000f, v => v <= 0f ? "everywhere" : v.ToString("0") + " m", rays,
+                    5f, (st, v) => st.rayDistance = v);
+                Slide(nameof(s.rayLength), "Ray length", s.rayLength, 0f, 1000f, v => v <= 0f ? "no limit" : v.ToString("0") + " m", rays, 5f,
+                    (st, v) => st.rayLength = v);
+                Slide(nameof(s.rayMinSmoothness), "Reflections from", s.rayMinSmoothness, 0f, 1f, v => "smoothness " + v.ToString("0.00"),
+                    effects, 0.05f, (st, v) => st.rayMinSmoothness = v);
+                Slide(nameof(s.rayFocusedLightRays), "Focused light rays", s.rayFocusedLightRays, 128f, 1024f, v => v.ToString("0") + "²", rays,
+                    128f, (st, v) => st.rayFocusedLightRays = Mathf.RoundToInt(v));
+                g.NoteText("Ray distance: things further away get the light of the sky instead of bounce light. Ray length: a longer ray counts as sky. It changes the look and saves almost no time.");
+                GUILayout.Space(g.Px(6));
+            }
             if (caps.vendorId != 0x10DE)
             {
                 bool amd = FrameBoostRuntime.RayRegenerationAvailable;
-                Effect("FSR Ray Regeneration", s.rayRegeneration, amd, !amd ? "Not available: needs a Radeon RX 9000." : "Experimental: AMD's AI removes the noise. Not tested on a real card yet.", (st, v) => st.rayRegeneration = v);
+                Effect(nameof(s.rayRegeneration), "FSR Ray Regeneration", s.rayRegeneration, amd, !amd ? "Not available: needs a Radeon RX 9000."
+                    : "Experimental: AMD's AI removes the noise. Not tested on a real card yet.", (st, v) => st.rayRegeneration = v);
                 return;
             }
             bool can = FrameBoostRuntime.RayReconstructionAvailable;
-            Effect("DLSS Ray Reconstruction", s.rayReconstruction, can, !can ? "Not available: " + Support(caps.dlssRrSupport, "") + "."
-                : FrameBoostRuntime.EffectiveUpscaler == Upscaler.DLSS ? "NVIDIA's AI removes the noise, together with DLSS." : "Needs DLSS as the upscaler.", (st, v) => st.rayReconstruction = v);
+            Effect(nameof(s.rayReconstruction), "DLSS Ray Reconstruction", s.rayReconstruction, can,
+                can ? "NVIDIA's AI removes the noise, together with DLSS." : "Not available: " + Support(caps.dlssRrSupport, "") + ".", (st, v)
+                    => st.rayReconstruction = v);
         }
 
         void DrawFrameGeneration(NativeCaps caps)
@@ -759,7 +811,7 @@ namespace FrameBoost
             if (!dlssg && !fsrfg)
                 g.NoteText(FrameGenReason(caps), FrameBoostGui.Warn);
             if (!FrameBoostRuntime.GameplayFrames)
-                g.NoteText("Paused by the game (FrameBoostRuntime.GameplayFrames = false).", FrameBoostGui.TextDim);
+                g.NoteText("The game has paused it (FrameBoostRuntime.GameplayFrames is false).", FrameBoostGui.TextDim);
 
             if (dlssg)
             {
@@ -769,27 +821,34 @@ namespace FrameBoost
                 for (int i = 0; i < opts.Length; i++)
                     opts[i] = $"{i + 2}×";
                 int cur = Mathf.Clamp(s.frameGenMultiplier, 2, max) - 2;
-                int ns = g.Segmented(cur, opts, null, FrameBoostGui.Nvidia);
+                string why = caps.dlssgDynamicSupported != 0 ? FrameBoostRules.WhyNot(nameof(s.frameGenMultiplier), s) : null;
+                bool[] free = new bool[opts.Length];
+                Array.Fill(free, why == null);
+                int ns = g.Segmented(cur, opts, free, FrameBoostGui.Nvidia);
+                if (why != null)
+                    g.NoteText(why);
                 if (ns != cur)
                 {
                     Defer(st => { st.frameGenMultiplier = ns + 2; }, false);
                 }
                 g.NoteText(max > 2
-                    ? $"This GPU can generate up to {max - 1} frames per rendered frame (reported by DLSS-G)."
-                    : "This GPU reports 2× as its maximum (Multi Frame Generation needs hardware that supports it).");
+                    ? $"Your card can add up to {max - 1} frames to each real one."
+                    : "Your card can only do 2×. More needs a newer card.");
 
                 if (caps.dlssgDynamicSupported != 0)
                 {
                     GUILayout.Space(g.Px(6));
-                    bool dyn = g.Switch("Dynamic Multi Frame Generation", s.frameGenDynamic, true,
-                        "DLSS-G picks the multiplier per frame to reach the target frame rate.", FrameBoostGui.Nvidia);
+                    bool dyn = g.Switch("Dynamic Multiplier", s.frameGenDynamic, true,
+                        "DLSS changes the multiplier all the time to reach the target.", FrameBoostGui.Nvidia);
                     if (dyn != s.frameGenDynamic)
                     {
                         Defer(st => { st.frameGenDynamic = dyn; }, false);
                     }
                     if (s.frameGenDynamic)
                     {
-                        float target = g.Slider("Target", s.frameGenDynamicTargetFps, 0f, 480f, v => v <= 0f ? "display refresh rate" : $"{v:0} fps", true, 1f);
+                        string targetWhy = FrameBoostRules.WhyNot(nameof(s.frameGenDynamicTargetFps), s);
+                        float target = g.Slider("Target", s.frameGenDynamicTargetFps, 0f, 480f,
+                            v => targetWhy ?? (v <= 0f ? "same as the display" : $"{v:0} fps"), targetWhy == null, 1f);
                         if (!Mathf.Approximately(target, s.frameGenDynamicTargetFps))
                         {
                             Defer(st => { st.frameGenDynamicTargetFps = target; }, false);
@@ -798,25 +857,25 @@ namespace FrameBoost
                 }
 
                 if (caps.dlssgStatus != 0)
-                    g.NoteText("DLSS-G reports: " + DlssgStatusText(caps.dlssgStatus), FrameBoostGui.Warn);
+                    g.NoteText("DLSS says: " + DlssgStatusText(caps.dlssgStatus), FrameBoostGui.Warn);
             }
             else if (fsrfg)
             {
-                g.NoteText("FSR frame generation presents one generated frame between rendered frames (2×).");
+                g.NoteText("FSR adds one frame to each real one (2×).");
             }
 
-            g.Section("Provider for the next start");
+            g.Section("At the next start of the game");
             int provider = (int)FrameBoostRuntime.PendingProvider;
             int np = g.Segmented(provider, new[] { "Off", "Auto", "DLSS FG", "FSR FG" }, null, FrameBoostGui.Accent);
             if (np != provider)
                 _deferred.Add(_ => FrameBoostRuntime.SetStartupProvider((FrameGenProvider)np));
             GUILayout.BeginHorizontal();
-            g.NoteText("The swap chain is created once at startup, so a provider change applies after restarting the game. Presets do not change it.");
+            g.NoteText("This only changes when the game starts again. Presets don't change it.");
             if (FrameBoostRuntime.RestartRequired)
                 g.Badge("RESTART REQUIRED", FrameBoostGui.Warn);
             GUILayout.EndHorizontal();
-            g.NoteText("DLSS Frame Generation needs Windows 10 20H1 (build 19041) or newer and Hardware-accelerated GPU scheduling " +
-                       "enabled (NVIDIA Streamline DLSS-G guide, section 1.0).");
+            g.NoteText("DLSS Frame Generation needs Windows 10 version 2004 or newer, and in the graphics settings of Windows " +
+                       "\"Hardware-accelerated GPU scheduling\" has to be on.");
         }
 
         void DrawLatency(NativeCaps caps)
@@ -826,15 +885,16 @@ namespace FrameBoost
             bool reflex = FrameBoostRuntime.ReflexAvailable;
 
             g.Section("NVIDIA Reflex");
-            int r = g.Segmented((int)s.reflex, new[] { "Off", "On", "On + Boost" }, new[] { reflex, reflex, reflex }, FrameBoostGui.Nvidia);
+            string offWhy = FrameBoostRules.WhyNot(nameof(s.reflex), s, FrameBoostRuntime.DlssgAvailable);
+            int r = g.Segmented((int)s.reflex, new[] { "Off", "On", "On + Boost" }, new[] { reflex && offWhy == null, reflex, reflex }, FrameBoostGui.Nvidia);
             if (r != (int)s.reflex)
             {
                 Defer(st => { st.reflex = (ReflexMode)r; }, false);
             }
             if (!reflex)
-                g.NoteText("Reflex needs an NVIDIA GPU with Streamline active on the swap chain.", FrameBoostGui.TextDim);
+                g.NoteText("Reflex only works on NVIDIA cards.", FrameBoostGui.TextDim);
             else
-                g.NoteText("Reduces system latency by keeping the CPU just ahead of the GPU. Boost also keeps GPU clocks high.");
+                g.NoteText(offWhy ?? "Less delay between mouse and screen. Boost helps a bit more, but the card needs more power.");
 
             g.Section("Frame rate limit");
             int idx = Array.IndexOf(s_frameLimits, s.frameLimitFps);
@@ -850,17 +910,16 @@ namespace FrameBoost
                 Defer(st => { st.frameLimitFps = custom; }, false);
             }
             g.NoteText(reflex
-                ? "Limits the rendered frame rate through the Reflex limiter (recommended with DLSS Frame Generation)."
-                : "Uses Application.targetFrameRate (has no effect while VSync is on).");
+                ? "Counts the real frames, without the generated ones."
+                : "Has no effect while VSync is on.");
 
             g.Section("VSync");
             bool vsyncAllowed = !(FrameBoostRuntime.EffectiveFrameGeneration && FrameBoostRuntime.DlssgAvailable && caps.dlssgVsyncSupported == 0);
             bool vsync = g.Switch("VSync", QualitySettings.vSyncCount > 0, vsyncAllowed,
-                vsyncAllowed ? "QualitySettings.vSyncCount (the game's own setting)." : "DLSS-G reports that VSync is not supported with frame generation on this system.");
+                vsyncAllowed ? "No torn pictures, but a bit more delay." : "Doesn't work together with DLSS Frame Generation on this PC.");
             if (vsync != QualitySettings.vSyncCount > 0)
                 _deferred.Add(_ => QualitySettings.vSyncCount = vsync ? 1 : 0);
         }
-
 
         void DrawStatistics(NativeCaps caps)
         {
@@ -871,12 +930,13 @@ namespace FrameBoost
             GUILayout.BeginVertical(g.CardStyle);
             g.InfoRow("GPU", caps.AdapterName);
             g.InfoRow("Vendor", VendorName(caps.vendorId));
-            g.InfoRow("Graphics API", caps.structSize == 0 ? "native plugin not loaded" : caps.isD3D12 != 0 ? "Direct3D 12" : SystemInfo.graphicsDeviceType.ToString());
+            g.InfoRow("Graphics API", caps.structSize == 0 ? "plugin not loaded" : caps.isD3D12 != 0 ? "Direct3D 12"
+                : SystemInfo.graphicsDeviceType.ToString());
             g.InfoRow("Swap chain", SwapchainName((SwapchainKind)caps.swapchainKind));
             g.InfoRow("Back buffer", caps.backbufferWidth > 0 ? $"{caps.backbufferWidth}×{caps.backbufferHeight}, DXGI format {caps.backbufferFormat}" : "");
             GUILayout.EndVertical();
 
-            g.Section("Runtimes");
+            g.Section("Versions");
             GUILayout.BeginVertical(g.CardStyle);
             g.InfoRow("Streamline", caps.slLoaded != 0 ? Or(caps.SlVersion, "loaded") : "not loaded");
             g.InfoRow("DLSS Super Resolution", Support(caps.dlssSupport, caps.DlssVersion));
@@ -886,7 +946,7 @@ namespace FrameBoost
             g.InfoRow("DLSS 5 (DLSS_NR)", caps.DlssNrAmdText != "" ? caps.DlssNrAmdText : Support(caps.dlssNrSupport, caps.DlssNrVersion));
             g.InfoRow("FSR upscaler", caps.ffxUpscalerReady != 0 || caps.ffxLoaded != 0 ? Or(caps.FfxUpscalerVersion, "loaded") : "not loaded");
             g.InfoRow("FSR Ray Regeneration", caps.ffxDenoiserReady != 0 ? Or(caps.FfxDenoiserVersion, "ready") : "not available");
-            g.InfoRow("FSR frame generation", caps.ffxFgReady != 0 ? Or(caps.FfxFgVersion, "ready") : caps.ffxLoaded != 0 ? "loaded" : "not loaded");
+            g.InfoRow("FSR Frame Generation", caps.ffxFgReady != 0 ? Or(caps.FfxFgVersion, "ready") : caps.ffxLoaded != 0 ? "loaded" : "not loaded");
             g.InfoRow("Last upscale", caps.lastEvaluateOk != 0 ? "ok" : caps.evaluateFailures > 0 ? $"failed ({caps.evaluateFailures}×)" : "—",
                 caps.evaluateFailures > 0 && caps.lastEvaluateOk == 0 ? FrameBoostGui.Bad : (Color?)null);
             string err = caps.LastError;
@@ -927,16 +987,16 @@ namespace FrameBoost
             KeyRow("Next preset", Bind.NextPreset, nextPresetKey, nextPresetModifiers, true);
             KeyRow("Previous preset", Bind.PreviousPreset, previousPresetKey, previousPresetModifiers, true);
             if (_capture != Bind.None)
-                g.NoteText("Press a key, holding Shift / Ctrl / Alt with it if wanted. Esc cancels.", FrameBoostGui.Warn);
+                g.NoteText("Press a key, also together with Shift, Ctrl or Alt. Esc cancels.", FrameBoostGui.Warn);
             GUILayout.Space(g.Px(6));
-            float sc = g.Slider("UI scale", uiScale, 0.5f, 2.5f, v => $"{v:0.00}×", true, 0.05f);
+            float sc = g.Slider("Size of the menu", uiScale, 0.5f, 2.5f, v => $"{v:0.00}×", true, 0.05f);
             if (!Mathf.Approximately(sc, uiScale))
                 _deferred.Add(_ => { uiScale = sc; SaveMenuPrefs(); });
             GUILayout.Space(g.Px(6));
-            bool cur = g.Switch("Unlock cursor while open", unlockCursorWhileOpen, true, "Shows and unlocks the mouse cursor while the menu is open (from the next time it opens).");
+            bool cur = g.Switch("Show the mouse cursor", unlockCursorWhileOpen, true, "While the menu is open. Counts from the next time you open it.");
             if (cur != unlockCursorWhileOpen)
                 _deferred.Add(_ => { unlockCursorWhileOpen = cur; SaveMenuPrefs(); });
-            g.NoteText("Menu settings are saved for this player and replace the values set on the component.");
+            g.NoteText("These are saved on this PC and win over the values in the Inspector.");
             GUILayout.EndVertical();
 
             g.Section("Advanced");
@@ -947,12 +1007,12 @@ namespace FrameBoost
             {
                 Defer(st => { st.hdrInputOverride = nh - 1; }, true);
             }
-            bool ae = g.Switch("Auto exposure", s.autoExposure, true, "Let the upscaler compute exposure (HDR input without a known exposure).");
+            bool ae = g.Switch("Auto exposure", s.autoExposure, true, "The upscaler finds out by itself how bright the picture is. Only for HDR.");
             if (ae != s.autoExposure)
             {
                 Defer(st => { st.autoExposure = ae; }, true);
             }
-            bool dbg = g.Switch("Debug overlay", s.debugView, true, "AMD debug views: FSR upscaler debug view, FSR frame generation tear/pacing lines.");
+            bool dbg = g.Switch("Debug overlay", s.debugView, true, "Test views of FSR and FSR Frame Generation.");
             if (dbg != s.debugView)
             {
                 Defer(st => { st.debugView = dbg; }, false);
@@ -966,7 +1026,7 @@ namespace FrameBoost
                 _deferred.Add(_ => FrameBoostRuntime.ResetToDefaults());
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
-            g.NoteText("Defaults restores FrameBoost's default settings; presets are kept.");
+            g.NoteText("Defaults brings back the settings of the first start. Your presets stay.");
         }
 
         void KeyRow(string label, Bind bind, KeyCode key, EventModifiers mods, bool clearable)
@@ -1063,7 +1123,6 @@ namespace FrameBoost
             return sb.Append(k).ToString();
         }
 
-
         void Defer(Action<FrameBoostSettings> change, bool resetHistory)
         {
             _deferred.Add(st =>
@@ -1080,7 +1139,8 @@ namespace FrameBoost
             const int W = 180, H = 40;
             if (_graph == null)
             {
-                _graph = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+                _graph = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
+                    hideFlags = HideFlags.HideAndDontSave };
                 _graphPixels = new Color32[W * H];
             }
             if (Event.current.type != EventType.Repaint)
@@ -1134,24 +1194,25 @@ namespace FrameBoost
         static string QualityHint(Upscaler u, UpscaleQuality q)
         {
             if (q == UpscaleQuality.NativeAA)
-                return u == Upscaler.DLSS ? "DLAA: DLSS anti-aliasing at native resolution (no upscaling)." : "Native AA: FSR anti-aliasing at native resolution (no upscaling).";
+                return u == Upscaler.DLSS ? "DLAA: full resolution, DLSS only makes the edges smooth."
+                    : "Native AA: full resolution, FSR only makes the edges smooth.";
             return u == Upscaler.DLSS
-                ? "The render resolution for each mode is chosen by the DLSS runtime (slDLSSGetOptimalSettings)."
-                : "The render resolution for each mode is chosen by the FSR runtime.";
+                ? "The game renders fewer pixels and DLSS makes the picture big again. DLSS chooses how many."
+                : "The game renders fewer pixels and FSR makes the picture big again. FSR chooses how many.";
         }
 
         static int PresetIndex(DLSSPreset p) => p == DLSSPreset.Default ? 0 : Mathf.Clamp((int)p - 9, 1, 4);
 
-        // From sl_dlss.h, Streamline 2.14.1.
+        // the texts are from NVIDIA's sl_dlss.h
         static string PresetHint(DLSSPreset p)
         {
             switch (p)
             {
-                case DLSSPreset.J: return "J: similar to K; may show slightly less ghosting at the cost of extra flickering. NVIDIA generally recommends K over J.";
-                case DLSSPreset.K: return "K: transformer-based, default for DLAA/Quality/Balanced. Best image quality at a higher performance cost.";
-                case DLSSPreset.L: return "L: default for Ultra Performance. Sharper, more stable, less ghosting than J/K, but more expensive.";
-                case DLSSPreset.M: return "M: default for Performance. Image quality similar to L at a speed closer to J/K.";
-                default: return "Default: the DLSS runtime picks the preset for each mode (may change with driver updates).";
+                case DLSSPreset.J: return "J: like K, with fewer trails but more flicker. NVIDIA recommends K.";
+                case DLSSPreset.K: return "K: NVIDIA's own choice for DLAA, Quality and Balanced.";
+                case DLSSPreset.L: return "L: sharper, calmer and fewer trails than J and K, but slower.";
+                case DLSSPreset.M: return "M: looks almost like L and is almost as fast as K.";
+                default: return "Default: DLSS chooses the model. A new driver can change that.";
             }
         }
 
@@ -1172,37 +1233,37 @@ namespace FrameBoost
         static string DlssReason(NativeCaps c)
         {
             if (!FrameBoostRuntime.NativeReady)
-                return "the native plugin is not active (Direct3D 12 required).";
+                return "the plugin doesn't run. It needs Direct3D 12.";
             if (c.isEditor != 0)
-                return "DLSS, DLSS Frame Generation and Reflex run in Windows player builds (the Editor preview uses FSR).";
+                return "it only works in a built game. The Editor uses FSR.";
             if (c.vendorId != 0x10DE)
-                return "requires an NVIDIA GeForce RTX GPU.";
+                return "it needs an NVIDIA RTX card.";
             if (c.slLoaded == 0)
                 return "the NVIDIA files are not in this build, or NVIDIA's signature check failed. Add them in Unity: Tools > FrameBoost > Setup.";
             if (c.slInitResult > 0)
-                return $"Streamline failed to initialise ({SlResult(c.slInitResult)}).";
+                return $"NVIDIA's Streamline did not start ({SlResult(c.slInitResult)}).";
             if (!FrameBoostRuntime.StreamlineOwnsPresent)
-                return "Streamline is not attached to the swap chain (the plugin must be loaded at startup).";
+                return "GfxPluginFrameBoost.dll needs \"Load on startup\" in Unity.";
             if (c.dlssSupport != 0)
-                return c.dlssSupport == 2 ? "the NVIDIA driver is too old." : $"not supported on this system ({SlResult(c.dlssSupport)}).";
-            return "unknown reason (see log).";
+                return c.dlssSupport == 2 ? "the NVIDIA driver is too old." : $"doesn't work on this PC ({SlResult(c.dlssSupport)}).";
+            return "no reason given. The Log tab may say more.";
         }
 
         static string FrameGenReason(NativeCaps c)
         {
             if (!FrameBoostRuntime.NativeReady)
-                return "The native plugin is not active (Direct3D 12 required).";
+                return "The plugin doesn't run. It needs Direct3D 12.";
             if (c.isEditor != 0)
-                return "Frame generation replaces the game's swap chain and therefore works in Windows player builds only.";
+                return "Frame Generation only works in a built game, not in the Editor.";
             if (FrameBoostRuntime.StartupProvider == FrameGenProvider.Off)
-                return "The frame generation provider is Off for this session. Choose a provider below and restart.";
+                return "It was switched off when the game started. Choose one below and start the game again.";
             if (c.swapchainKind == (int)SwapchainKind.None)
-                return "No swap chain was intercepted. Make sure GfxPluginFrameBoost.dll has \"Load on startup\" enabled.";
+                return "GfxPluginFrameBoost.dll needs \"Load on startup\" in Unity.";
             if (c.dlssgSupport > 0 && FrameBoostRuntime.StartupProvider == FrameGenProvider.DLSSG)
-                return $"DLSS Frame Generation is not supported on this system ({SlResult(c.dlssgSupport)}).";
+                return $"DLSS Frame Generation doesn't work on this PC ({SlResult(c.dlssgSupport)}).";
             if (c.ffxLoaded == 0)
-                return "The AMD FidelityFX frame generation runtime was not found or failed signature verification.";
-            return "The frame generation swap chain could not be created (see the Log tab).";
+                return "AMD's files for Frame Generation are missing or damaged.";
+            return "Frame Generation could not start. The Log tab says more.";
         }
 
         static string DlssgStatusText(int status)
@@ -1218,9 +1279,9 @@ namespace FrameBoost
             }
             // sl::DLSSGStatus
             Add(1 << 0, "resolution too low");
-            Add(1 << 1, "Reflex not detected at runtime");
+            Add(1 << 1, "Reflex is missing");
             Add(1 << 2, "HDR format not supported");
-            Add(1 << 3, "common constants invalid");
+            Add(1 << 3, "camera values are wrong");
             Add(1 << 4, "GetCurrentBackBufferIndex not called");
             return sb.Length > 0 ? sb.ToString() : $"status 0x{status:X}";
         }

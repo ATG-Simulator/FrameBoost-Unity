@@ -1,13 +1,8 @@
-// FrameBoostNrAmd.dll: DLSS 5 on AMD Radeon RX 9000. Not tested on such a card yet, because we don't have one. If you do, please send
-// us dlss5_amd.txt.
+// DLSS 5 for the Radeon RX 9000. We don't have such a card, so nobody has tested this on one yet.
+// If it doesn't run on yours, look into %LOCALAPPDATA%\FrameBoost\dlss5_amd.txt. The reason is in there.
 //
-// The network is DLSSNR-AMD by mochizuki0323 (MIT, https://gitlab.com/mochizuki0323/DLSSNR-AMD). We use two parts of it,
-// unmodified: nr::Runtime (the network, in Vulkan) and nr::pe::bridge::Device (a Vulkan device on the same card, with textures
-// and a fence shared with D3D12).
-//
-// Each frame: D3D12 copies the picture and the motion vectors into the shared textures, Vulkan runs the network, D3D12 copies the
-// result back. If the network didn't run, for example because the worker thread is still setting it up, the frame keeps the
-// upscaler's picture.
+// The hard part is DLSSNR-AMD by mochizuki0323 (MIT, https://gitlab.com/mochizuki0323/DLSSNR-AMD). We use it without changes.
+// It runs in Vulkan, so in every frame we copy the picture over, let it work, and copy the result back.
 #include "nr_runtime.hpp"
 #include "nr_gpu_arch.hpp"
 #include "nr_gpu_completion.hpp"
@@ -38,7 +33,7 @@ namespace
 constexpr DXGI_FORMAT kColorFormat = DXGI_FORMAT_R16G16B16A16_FLOAT, kMotionFormat = DXGI_FORMAT_R16G16_FLOAT;
 constexpr int kMaxPasses = 10;
 constexpr int kAttempts = 3;
-constexpr ULONGLONG kRetryMs = 11000;    // the bridge asks AMD's driver again after 10 s
+constexpr ULONGLONG kRetryMs = 11000;    // it asks AMD's driver again after 10 seconds
 constexpr ULONGLONG kSettleMs = 500;
 constexpr ULONGLONG kCloseMs = 3000;
 constexpr uint32_t kHistoryGap = 8;
@@ -47,9 +42,9 @@ struct Net
 {
     bridge::Device* device = nullptr;
     uint32_t width = 0, height = 0;
-    bridge::Image color, motion; // motion is as large as the output, only the top left render size is used
+    bridge::Image color, motion; // both have the output size, motion only uses the top left part
     std::unique_ptr<nr::Runtime> runtime;
-    UINT64 used = 0; // fence value of the last D3D12 list that uses the textures
+    UINT64 used = 0; // the last list on the GPU that uses these textures
 
     ~Net()
     {
@@ -91,7 +86,7 @@ struct Host
     int lastPasses = 0;
     unsigned runs = 0;
 
-    // The worker writes these and sets done, the render thread reads them after join().
+    // The worker thread writes these. The render thread reads them after join().
     std::thread worker;
     std::atomic<bool> done{false};
     bridge::Device* device = nullptr;
@@ -102,7 +97,7 @@ struct Host
     std::string text = "not started";
 };
 
-// Never destroyed, because at exit the drivers may already be gone. Render thread only.
+// Never deleted. When the game closes, the driver may be gone already.
 Host*& Current()
 {
     static Host* h = new Host;
@@ -145,8 +140,7 @@ void Fail(const std::string& why)
 
 bool FileExists(const std::string& path) { return nr::u8::attributes(path) != INVALID_FILE_ATTRIBUTES; }
 
-// Ready-made RDNA 4 shader code, set up like configure_network in DLSSNR-AMD's nr_pe_config.cpp. Has to happen before the Vulkan
-// device is made. Without it, or if the driver refuses it, AMD's compiler builds the shaders.
+// Uses the finished shaders for RDNA 4. If they don't work, AMD's compiler makes new ones. Has to run before the Vulkan device is made.
 void UseMachineCode(const std::string& root)
 {
     const std::string data = root + "\\dlssnr-amd", bundle = data + "\\aco\\rdna4";
@@ -168,7 +162,7 @@ void UseMachineCode(const std::string& root)
     nr::binary::configure(bundle, {bundle + "\\shell", data + "\\shaders", data + "\\shaders\\temporal"}, cache, std::move(aliases));
 }
 
-// Worker thread.
+// worker thread
 std::unique_ptr<Net> MakeNet(Host& h, uint32_t width, uint32_t height)
 {
     auto net = std::make_unique<Net>();
@@ -198,8 +192,8 @@ std::unique_ptr<Net> MakeNet(Host& h, uint32_t width, uint32_t height)
     config.width = width;
     config.height = height;
     config.colour_format = net->color.format;
-    config.motion_point = true; // the game's own motion vectors, sampled like NVIDIA's DLL does
-    config.network = FileExists(h.root + "\\dlssnr-amd\\CC_SMALL_FP8.bin") ? 1 : 0; // 1 = the small, faster model
+    config.motion_point = true; // read the motion without mixing neighbors, like NVIDIA does
+    config.network = FileExists(h.root + "\\dlssnr-amd\\CC_SMALL_FP8.bin") ? 1 : 0; // 1 = the small and fast one
     nr::TemporalConfig temporal;
     temporal.enable = true;
     temporal.owners = std::make_shared<nr::FeatureOwners>();
@@ -226,7 +220,7 @@ std::unique_ptr<Net> MakeNet(Host& h, uint32_t width, uint32_t height)
     return net;
 }
 
-// Worker thread. The GPU may still use the old network for a few frames.
+// Worker thread. The GPU may still use the old one for a few frames.
 void FreeNet(Host& h, std::unique_ptr<Net> net)
 {
     h.device->cancel(net->runtime.get());
@@ -356,7 +350,7 @@ bool OpenSlot(Host& h, Slot& s)
     return SUCCEEDED(s.allocator->Reset());
 }
 
-// Copies the top left width x height. Both textures are in COMMON before and after.
+// Copies the top left part. Both textures are in COMMON before and after.
 bool RecordCopy(ID3D12GraphicsCommandList* list, ID3D12CommandAllocator* allocator, ID3D12Resource* const (*pairs)[2], const uint32_t (*sizes)[2], int count)
 {
     if (FAILED(list->Reset(allocator, nullptr)))
@@ -388,7 +382,7 @@ bool RecordCopy(ID3D12GraphicsCommandList* list, ID3D12CommandAllocator* allocat
 
 float Or(float value, float fallback, float high) { return std::isfinite(value) && value >= 0.f ? std::min(value, high) : fallback; }
 
-// Clamped to the ranges of nr::Controls. Negative means "not set" and becomes NVIDIA's default.
+// Keeps the values in their limits. Below 0 means default.
 nr::Controls ControlsFrom(const FbNrAmdFrame& f)
 {
     nr::Controls c;
@@ -396,7 +390,7 @@ nr::Controls ControlsFrom(const FbNrAmdFrame& f)
     c.style = f.style < 0 ? 0 : std::min(f.style, 2);
     c.local_structure = Or(f.localStructure, 1.f, 2.f);
     c.local_tone = Or(f.localTone, 1.f, 2.f);
-    c.skin_structure = Or(f.skinStructure, -1.f, 2.f); // -1 = follow local structure
+    c.skin_structure = Or(f.skinStructure, -1.f, 2.f); // -1 = same as local structure
     c.automatic_mask = f.autoMask != 0;
     return c;
 }
@@ -423,7 +417,7 @@ bridge::Job* RecordNetwork(Host& h, const FbNrAmdFrame& f, int passes, uint64_t*
         return nullptr;
     }
     *generation = h.device->generation(job);
-    // The engine reuses descriptors and images once this says the GPU is done.
+    // tells it when the GPU is done, so it can use its memory again
     auto ticket = std::make_shared<nr::gpu::Recording>();
     ticket->submitted([device = h.device, job, g = *generation] { return nr::gpu::Recording::Completion(!device->busy(job, g)); });
     try
@@ -450,7 +444,7 @@ bridge::Job* RecordNetwork(Host& h, const FbNrAmdFrame& f, int passes, uint64_t*
             frame.motion_scale_x = f.mvScaleX;
             frame.motion_scale_y = f.mvScaleY;
             frame.reset = stale || p >= h.lastPasses;
-            frame.feature = static_cast<uint64_t>(p) + 1; // own history for every pass, like NVIDIA's DLL
+            frame.feature = static_cast<uint64_t>(p) + 1; // every pass remembers its own old frames
             net.runtime->record_engine(cmd, frame, controls);
         }
         ticket->seal();
@@ -481,7 +475,7 @@ int RunFrame(Host& h, const FbNrAmdFrame& f)
     if (f.renderWidth > net.width || f.renderHeight > net.height || h.fence->GetCompletedValue() < slot.fence)
         return kFbNrAmdSkipped;
 
-    // Record everything first, then submit. If recording fails, nothing has happened yet.
+    // Write everything first and send it at the end. So if something fails, nothing has happened yet.
     auto* color = static_cast<ID3D12Resource*>(net.color.d3d);
     auto* motion = static_cast<ID3D12Resource*>(net.motion.d3d);
     ID3D12Resource* const in[2][2] = {{f.color, color}, {f.motion, motion}};
@@ -536,7 +530,7 @@ void CloseHost(Host& h)
             Sleep(5);
         if (!h.done)
         {
-            // We can't stop a build halfway. It keeps this Host, we go on with a new one.
+            // We can't stop it halfway. It keeps this Host, and we make a new one.
             nr::pe::log("[fb] closed while the network was being built");
             h.worker.detach();
             Current() = new Host;
@@ -568,7 +562,7 @@ void CloseHost(Host& h)
 }
 }
 
-// The engine's bridge calls these (nr_pe_log.hpp, nr_pe_interop.hpp).
+// DLSSNR-AMD calls these functions.
 namespace nr::pe
 {
 void log(const char* format, ...)
@@ -621,7 +615,7 @@ FB_NR_AMD_EXPORT int __cdecl FbNrAmd_Open(const FbNrAmdOpen* o)
         h.fenceValue = 0;
         (h.d3d = o->device)->AddRef();
         (h.queue = o->queue)->AddRef();
-#ifdef FB_NR_AMD_TEST // lets a developer without an RX 9000 run it on another card, never ship it (build.sh test)
+#ifdef FB_NR_AMD_TEST // for testing without an RX 9000, never ship this
         nr::arch::manual_reader() = [](std::string* said) {
             if (said)
                 *said = "FB_NR_AMD_TEST";
@@ -681,7 +675,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID reserved)
 {
     if (reason == DLL_PROCESS_DETACH && reserved)
     {
-        // The process ends. Other threads are gone and the drivers may be too, so don't free anything.
+        // The game is closing and the driver may be gone, so don't free anything.
         nr::gpu::process_ending = true;
         bridge::Device::abandon_at_exit();
     }

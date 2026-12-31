@@ -1,4 +1,5 @@
-// The property names are those of URP's Lit shader, so a renderer's MaterialPropertyBlock works too.
+// Runs when a ray hits something and tells the ray what is there.
+// The properties have the same names as in URP's Lit, so a MaterialPropertyBlock works here too.
 Shader "Hidden/FrameBoost/RayHit"
 {
     Properties
@@ -7,6 +8,8 @@ Shader "Hidden/FrameBoost/RayHit"
         _BaseColor("", Color) = (1, 1, 1, 1)
         _BumpMap("", 2D) = "bump" {}
         _BumpScale("", Float) = 1
+        _OcclusionMap("", 2D) = "white" {}
+        _OcclusionStrength("", Float) = 1
         _MetallicGlossMap("", 2D) = "white" {}
         _SpecGlossMap("", 2D) = "white" {}
         _SpecColor("", Color) = (0, 0, 0, 0)
@@ -17,6 +20,19 @@ Shader "Hidden/FrameBoost/RayHit"
         _Cutoff("", Float) = 0.5
         _FB_Maps("", Vector) = (0, 0, 0, 0)
         _FB_Kind("", Vector) = (0, 0, 0, 0)
+        _FB_More("", Vector) = (0, 0, 0, 0)
+        _DetailMask("", 2D) = "white" {}
+        _DetailAlbedoMap("", 2D) = "linearGrey" {}
+        _DetailNormalMap("", 2D) = "bump" {}
+        _ParallaxMap("", 2D) = "black" {}
+        _FB_Detail("", Vector) = (0, 0, 0, 0)
+        _Ior("", Float) = 1.5
+        _Thin("", Float) = 1
+        _ATDistance("", Float) = 0.1
+        _Caustics("", Float) = 0
+        _ClearCoatMap("", 2D) = "white" {}
+        _ClearCoatMask("", Float) = 0
+        _ClearCoatSmoothness("", Float) = 1
 
         _FB_Control0("", 2D) = "black" {}
         _FB_Control1("", 2D) = "black" {}
@@ -45,21 +61,34 @@ Shader "Hidden/FrameBoost/RayHit"
             HLSLPROGRAM
             #pragma only_renderers d3d11
             #pragma raytracing surface_shader
-            #pragma multi_compile_local _ FB_TERRAIN
+            #pragma multi_compile_local _ FB_TERRAIN FB_DETAIL FB_GLASS
+            #pragma multi_compile_local _ FB_COAT
             #include "UnityRayTracingMeshUtils.cginc"
             #include "FrameBoostRays.hlsl"
 
-            Texture2D _BaseMap, _BumpMap, _MetallicGlossMap, _SpecGlossMap, _EmissionMap;
-            SamplerState sampler_BaseMap;
+            Texture2D _BaseMap, _BumpMap, _MetallicGlossMap, _SpecGlossMap, _EmissionMap, _OcclusionMap;
+            SamplerState sampler_BaseMap, sampler_BumpMap, sampler_MetallicGlossMap, sampler_SpecGlossMap, sampler_EmissionMap, sampler_OcclusionMap;
             cbuffer UnityPerMaterial
             {
             float4 _BaseMap_ST, _BaseColor, _SpecColor, _EmissionColor;
-            float4 _FB_Maps; // 1 where a map is used: normal, metallic or specular, emission; w: 1 = smoothness comes from the base map's alpha, -1 = the base map was drawn by FrameBoostRayMaterial.cs
-            float4 _FB_Kind; // x: unlit, y: specular workflow, z: see-through: 1 = mixed, 2 = added, 3 = multiplied, 4 and 5 = 1 and 2 with the colour already multiplied, w: colours of the vertices count
-            float _BumpScale, _Metallic, _Smoothness, _Cutoff;
-            float4 _FB_LayerST[8], _FB_LayerColor[8], _FB_LayerValues[8]; // values: metallic, smoothness, where it comes from, strength of the normal map
+            float4 _FB_Maps; // x: normal map, y: metallic map, z: emission map, 1 = yes, 2 = made by FrameBoostRayMaterial.cs
+            // w: 1 = smoothness is in the alpha of the base map, -1 = base map made by FrameBoostRayMaterial.cs
+            float4 _FB_Kind; // x: unlit, y: specular workflow, w: use vertex colors
+            // z: see-through, 1 = mixed, 2 = added, 3 = multiplied, 4 and 5 = like 1 and 2, but the alpha is in the color already
+            float4 _FB_More; // x: has an occlusion map, y: switches from FrameBoostRays.hlsl, z: only the back is drawn
+            float _BumpScale, _Metallic, _Smoothness, _Cutoff, _OcclusionStrength;
+            // values: metallic, smoothness, where the smoothness comes from, strength of the normal map
+            float4 _FB_LayerST[8], _FB_LayerColor[8], _FB_LayerValues[8];
             float _FB_LayerCount;
+            float4 _DetailAlbedoMap_ST, _FB_Detail; // x: has a detail map, y: strength of its color, z: strength of its normals, w: _Parallax
+            float _Ior, _Thin, _ATDistance, _Caustics;
+            float _ClearCoatMask, _ClearCoatSmoothness;
             }
+
+            #ifdef FB_COAT
+            Texture2D _ClearCoatMap;
+            SamplerState sampler_ClearCoatMap;
+            #endif
 
             struct Corner { float3 position, normal; float4 tangent; float2 uv; };
 
@@ -73,17 +102,51 @@ Shader "Hidden/FrameBoost/RayHit"
                 return c;
             }
 
+            // some meshes have no normals or tangents
+            void Complete(inout Corner a, inout Corner b, inout Corner c)
+            {
+                float3 p0 = b.position - a.position, p1 = c.position - a.position;
+                if (!UnityRayTracingHasVertexAttribute(kVertexAttributeNormal) || all(a.normal == 0))
+                    a.normal = b.normal = c.normal = cross(p0, p1);
+                if (!UnityRayTracingHasVertexAttribute(kVertexAttributeTangent) || all(a.tangent.xyz == 0))
+                {
+                    float2 u0 = b.uv - a.uv, u1 = c.uv - a.uv;
+                    float turn = u0.x * u1.y - u0.y * u1.x < 0 ? -1 : 1;
+                    float3 t = (p0 * u1.y - p1 * u0.y) * turn, up = (p1 * u0.x - p0 * u1.x) * turn;
+                    if (all(t == 0))
+                        t = p0;
+                    a.tangent = b.tangent = c.tangent = float4(t, dot(cross(a.normal, t), up) < 0 ? -1 : 1);
+                }
+            }
+
+            // area = how much of the texture the ray covers, so it picks the right mip level
+            float4 Read(Texture2D map, SamplerState how, float2 uv, float area)
+            {
+                float2 size;
+                map.GetDimensions(size.x, size.y);
+                return map.SampleLevel(how, uv, max(0, 0.5 * log2(max(area * size.x * size.y, 1e-20))));
+            }
+
+            // works with both formats of Unity's normal maps
+            float3 MapNormal(float4 packed, float scale)
+            {
+                float2 xy = float2(packed.r * packed.a, packed.g) * 2 - 1;
+                return float3(xy * scale, max(sqrt(1 - saturate(dot(xy, xy))), 1e-6));
+            }
+
             float4 VertexColor(uint3 index, float3 w)
             {
                 if (_FB_Kind.w == 0)
                     return 1;
-                return UnityRayTracingFetchVertexAttribute4(index.x, kVertexAttributeColor) * w.x + UnityRayTracingFetchVertexAttribute4(index.y, kVertexAttributeColor) * w.y +
+                return UnityRayTracingFetchVertexAttribute4(index.x, kVertexAttributeColor) * w.x
+                    + UnityRayTracingFetchVertexAttribute4(index.y, kVertexAttributeColor) * w.y +
                        UnityRayTracingFetchVertexAttribute4(index.z, kVertexAttributeColor) * w.z;
             }
 
             float Cover(float4 c)
             {
-                return saturate(_FB_Kind.z == 2 || _FB_Kind.z == 5 ? max(c.r, max(c.g, c.b)) * (_FB_Kind.z == 2 ? c.a : 1) : _FB_Kind.z == 3 ? 1 - dot(c.rgb, 1 / 3.0) : c.a);
+                return saturate(_FB_Kind.z == 2 || _FB_Kind.z == 5 ? max(c.r, max(c.g, c.b)) * (_FB_Kind.z == 2 ? c.a : 1) : _FB_Kind.z == 3
+                    ? 1 - dot(c.rgb, 1 / 3.0) : c.a);
             }
 
             [shader("anyhit")]
@@ -94,8 +157,10 @@ Shader "Hidden/FrameBoost/RayHit"
                 float2 uv = UnityRayTracingFetchVertexAttribute2(index.x, kVertexAttributeTexCoord0) * w.x +
                             UnityRayTracingFetchVertexAttribute2(index.y, kVertexAttributeTexCoord0) * w.y +
                             UnityRayTracingFetchVertexAttribute2(index.z, kVertexAttributeTexCoord0) * w.z;
-                float4 c = _BaseMap.SampleLevel(sampler_BaseMap, uv * _BaseMap_ST.xy + _BaseMap_ST.zw, 0) * _BaseColor * VertexColor(index, w);
-                // A see-through surface stops the share of rays that it covers, so the average of many rays is right.
+                float4 c = _BaseMap.SampleLevel(sampler_BaseMap, uv * _BaseMap_ST.xy + _BaseMap_ST.zw, 0);
+                c.a = _FB_Maps.w > 0 ? 1 : _FB_Maps.y > 1 ? 1 - c.a : c.a; // 2 = the smoothness is in here, it comes from FrameBoostRayMaterial.cs
+                c *= _BaseColor * VertexColor(index, w);
+                // A see-through surface only stops some of the rays. On average that looks right.
                 float limit = _FB_Kind.z > 0 ? frac(RayTMin() / RANDOM_TO_TMIN + Hash(PrimitiveIndex() + Hash(InstanceIndex())) * 2.3283064365e-10) : _Cutoff;
                 if ((_FB_Kind.z > 0 ? Cover(c) : c.a) <= limit)
                     IgnoreHit();
@@ -103,10 +168,11 @@ Shader "Hidden/FrameBoost/RayHit"
 
         #ifdef FB_TERRAIN
             Texture2D _FB_Control0, _FB_Control1, _FB_Layer0, _FB_Layer1, _FB_Layer2, _FB_Layer3, _FB_Layer4, _FB_Layer5, _FB_Layer6, _FB_Layer7;
-            Texture2D _FB_LayerNormal0, _FB_LayerNormal1, _FB_LayerNormal2, _FB_LayerNormal3, _FB_LayerNormal4, _FB_LayerNormal5, _FB_LayerNormal6, _FB_LayerNormal7;
+            Texture2D _FB_LayerNormal0, _FB_LayerNormal1, _FB_LayerNormal2, _FB_LayerNormal3, _FB_LayerNormal4, _FB_LayerNormal5,
+                _FB_LayerNormal6, _FB_LayerNormal7;
             SamplerState sampler_FB_Control0;
 
-            // Like URP's TerrainLitPasses.hlsl, but without mask maps and without blending by height or density.
+            // Like URP's terrain shader, but without mask maps and without blending by height.
             void Terrain(inout Payload p, float3 position, float2 uv, float3 normal, float3 geo, float cone)
             {
                 float total = 0;
@@ -141,7 +207,35 @@ Shader "Hidden/FrameBoost/RayHit"
                 p.normal = PackDirection(normal);
                 p.geoNormal = PackDirection(geo);
                 p.smoothness = saturate(smoothness / total) - 2;
-                p.emission = 0;
+                p.more = PackMore(0, 1, 0, 0);
+            }
+        #endif
+
+        #ifdef FB_DETAIL
+            // Same as DetailMap.hlsl and ParallaxMap.hlsl in URP.
+            Texture2D _DetailMask, _DetailAlbedoMap, _DetailNormalMap, _ParallaxMap;
+            SamplerState sampler_DetailMask, sampler_DetailAlbedoMap, sampler_DetailNormalMap, sampler_ParallaxMap;
+
+            // URP does this at the corners of the triangle, so we do the same.
+            float3 ViewAt(Corner c)
+            {
+                float3x3 toWorld = (float3x3)ObjectToWorld3x4();
+                float3 n = normalize(mul(c.normal, (float3x3)WorldToObject3x4())), t = normalize(mul(toWorld, c.tangent.xyz));
+                float3 view = normalize(WorldRayOrigin() - mul(ObjectToWorld3x4(), float4(c.position, 1)));
+                return float3(dot(t, view), dot(cross(n, t) * c.tangent.w * (determinant(toWorld) < 0 ? -1 : 1), view), dot(n, view));
+            }
+
+            float2 ParallaxOffset(float2 uv, float area, float3 view)
+            {
+                float height = Read(_ParallaxMap, sampler_ParallaxMap, uv, area).g * _FB_Detail.w - _FB_Detail.w / 2;
+                return height * (view.xy / (view.z + 0.42));
+            }
+
+            float3 DetailNormal(float3 normal, float2 uv, float area, float mask)
+            {
+                float3 n = normalize(MapNormal(Read(_DetailNormalMap, sampler_DetailNormalMap, uv, area), _FB_Detail.z));
+                float3 t = normal + float3(0, 0, 1), u = n * float3(-1, -1, 1);
+                return lerp(normal, t / t.z * dot(t, u) - u, mask);
             }
         #endif
 
@@ -150,6 +244,7 @@ Shader "Hidden/FrameBoost/RayHit"
             {
                 uint3 index = UnityRayTracingFetchTriangleIndices(PrimitiveIndex());
                 Corner a = Fetch(index.x), b = Fetch(index.y), c = Fetch(index.z);
+                Complete(a, b, c);
                 float3 w = float3(1 - hit.barycentrics.x - hit.barycentrics.y, hit.barycentrics);
                 float3x3 toWorld = (float3x3)ObjectToWorld3x4();
                 float3 ab = mul(toWorld, b.position - a.position), ac = mul(toWorld, c.position - a.position);
@@ -163,61 +258,109 @@ Shader "Hidden/FrameBoost/RayHit"
                 p.t = RayTCurrent() * rayLength;
 
             #ifdef FB_TERRAIN
-                Terrain(p, a.position * w.x + b.position * w.y + c.position * w.z, a.uv * w.x + b.uv * w.y + c.uv * w.z, normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z), geo, cone);
+                Terrain(p, a.position * w.x + b.position * w.y + c.position * w.z, a.uv * w.x + b.uv * w.y + c.uv * w.z,
+                    normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z), geo, cone);
                 return;
             #endif
 
                 float2 uv = (a.uv * w.x + b.uv * w.y + c.uv * w.z) * _BaseMap_ST.xy + _BaseMap_ST.zw;
-                float2 e0 = (b.uv - a.uv) * _BaseMap_ST.xy, e1 = (c.uv - a.uv) * _BaseMap_ST.xy, size;
-                _BaseMap.GetDimensions(size.x, size.y);
-                float density = abs(e0.x * e1.y - e0.y * e1.x) / max(area, 1e-20);
-                // Pictures from FrameBoostRayMaterial.cs use one mip level finer, because the original shader has already filtered them once.
-                float mip = max(0, 0.5 * log2(max(density * cone * cone * size.x * size.y, 1e-20)) - (_FB_Maps.w < 0 ? 1 : 0));
+                float2 e0 = (b.uv - a.uv) * _BaseMap_ST.xy, e1 = (c.uv - a.uv) * _BaseMap_ST.xy;
+                // Pictures from FrameBoostRayMaterial.cs are a bit soft already, so take a sharper mip level.
+                float covered = abs(e0.x * e1.y - e0.y * e1.x) / max(area, 1e-20) * cone * cone * (_FB_Maps.w < 0 ? 0.25 : 1);
 
-                float3 normal = a.normal * w.x + b.normal * w.y + c.normal * w.z;
-                normal = normalize(mul(normal, (float3x3)WorldToObject3x4()));
-                if (_FB_Maps.x > 0)
+                float3 normal = normalize(mul(a.normal * w.x + b.normal * w.y + c.normal * w.z, (float3x3)WorldToObject3x4()));
+                float4 tangent = a.tangent * w.x + b.tangent * w.y + c.tangent * w.z;
+                float3 t = normalize(mul(toWorld, tangent.xyz)), bt = cross(normal, t) * tangent.w * (determinant(toWorld) < 0 ? -1 : 1), n = float3(0, 0, 1);
+                float metallic = _Metallic, smoothness = _Smoothness, occlusion = 1;
+                #ifdef FB_DETAIL
+                if (_FB_Detail.w != 0)
+                    uv += ParallaxOffset(uv, covered, normalize(ViewAt(a) * w.x + ViewAt(b) * w.y + ViewAt(c) * w.z));
+                #endif
+                if (_FB_Maps.x > 1)
                 {
-                    float4 tangent = a.tangent * w.x + b.tangent * w.y + c.tangent * w.z;
-                    float3 t = normalize(mul(toWorld, tangent.xyz));
-                    float3 bt = cross(normal, t) * tangent.w * (determinant(toWorld) < 0 ? -1 : 1);
-                    float4 packed = _BumpMap.SampleLevel(sampler_BaseMap, uv, mip);
-                    float2 xy = (float2(packed.r * packed.a, packed.g) * 2 - 1) * _BumpScale; // both of Unity's normal map formats
-                    normal = normalize(t * xy.x + bt * xy.y + normal * sqrt(saturate(1 - dot(xy, xy))));
+                    float4 drawn = Read(_BumpMap, sampler_BumpMap, uv, covered);
+                    n = float3(drawn.xy, -drawn.z);
+                    smoothness = drawn.a;
                 }
-                if (HitKind() == HIT_KIND_TRIANGLE_BACK_FACE)
+                else if (_FB_Maps.x > 0)
+                    n = MapNormal(Read(_BumpMap, sampler_BumpMap, uv, covered), _BumpScale);
+                #ifdef FB_DETAIL
+                float3 detail = 1;
+                if (_FB_Detail.x > 0)
+                {
+                    float2 at = uv * _DetailAlbedoMap_ST.xy + _DetailAlbedoMap_ST.zw;
+                    float smaller = covered * abs(_DetailAlbedoMap_ST.x * _DetailAlbedoMap_ST.y), mask = Read(_DetailMask, sampler_DetailMask, uv, covered).a;
+                    detail = lerp(1, 2 * Read(_DetailAlbedoMap, sampler_DetailAlbedoMap, at, smaller).rgb * _FB_Detail.y - _FB_Detail.y + 1, mask);
+                    n = DetailNormal(n, at, smaller, mask);
+                }
+                #endif
+                normal = normalize(t * n.x + bt * n.y + normal * n.z);
+                if ((HitKind() == HIT_KIND_TRIANGLE_BACK_FACE) != (_FB_More.z > 0))
                     normal = -normal;
 
-                float4 base = _BaseMap.SampleLevel(sampler_BaseMap, uv, mip) * _BaseColor * VertexColor(index, w);
-                float metallic = _Metallic, smoothness = _Smoothness;
-                if (_FB_Kind.y > 0)
+                float4 base = Read(_BaseMap, sampler_BaseMap, uv, covered);
+                float alpha = base.a;
+                if (_FB_Maps.y > 1)
+                    base.a = 1 - base.a;
+                base *= _BaseColor * VertexColor(index, w);
+                #ifdef FB_DETAIL
+                base.rgb *= detail;
+                #endif
+                #ifdef FB_GLASS
+                // see ReadGlass in FrameBoostRays.raytrace
+                p.albedoMetal = PackUnorm4(float4(sqrt(saturate(base.rgb)), _Thin > 0 ? 1 : 0));
+                p.normal = PackDirection(normal);
+                p.geoNormal = PackDirection(geo);
+                p.smoothness = (_Thin <= 0 && HitKind() == HIT_KIND_TRIANGLE_BACK_FACE ? 20 : 10) + clamp(_Ior, 1, 5);
+                p.more = asuint(float3(_ATDistance, saturate(_Smoothness), _Caustics));
+                return;
+                #endif
+                bool specular = _FB_Kind.y > 0;
+                float3 f0 = 0;
+                if (_FB_Maps.y > 1)
                 {
-                    float4 spec = _FB_Maps.y > 0 ? _SpecGlossMap.SampleLevel(sampler_BaseMap, uv, mip) : float4(_SpecColor.rgb, 1);
-                    smoothness *= _FB_Maps.w > 0 ? base.a : spec.a;
-                    // The rays only know metallic, so convert the specular colour to it.
-                    metallic = saturate((max(spec.r, max(spec.g, spec.b)) - 0.04) / 0.96);
-                    base.rgb = lerp(base.rgb, spec.rgb, metallic);
+                    // URP has a color here in one mode and only one number in the other
+                    float4 drawn = Read(_MetallicGlossMap, sampler_MetallicGlossMap, uv, covered);
+                    f0 = drawn.rgb;
+                    specular = drawn.g + drawn.b > 0;
+                    metallic = (drawn.r - 0.04) / 0.96;
+                    occlusion = drawn.a;
+                }
+                else if (specular)
+                {
+                    float4 spec = _FB_Maps.y > 0 ? Read(_SpecGlossMap, sampler_SpecGlossMap, uv, covered) : float4(_SpecColor.rgb, 1);
+                    f0 = spec.rgb;
+                    smoothness *= _FB_Maps.w > 0 ? alpha : spec.a;
                 }
                 else
                 {
-                    float4 gloss = _FB_Maps.y > 0 ? _MetallicGlossMap.SampleLevel(sampler_BaseMap, uv, mip) : float4(_Metallic, 0, 0, 1);
+                    float4 gloss = _FB_Maps.y > 0 ? Read(_MetallicGlossMap, sampler_MetallicGlossMap, uv, covered) : float4(_Metallic, 0, 0, 1);
                     metallic = gloss.r;
-                    smoothness *= _FB_Maps.w > 0 ? base.a : gloss.a;
+                    smoothness *= _FB_Maps.w > 0 ? alpha : gloss.a;
                 }
+                if (_FB_More.x > 0)
+                    occlusion = lerp(1, Read(_OcclusionMap, sampler_OcclusionMap, uv, covered).g, _OcclusionStrength);
+                uint flags = (uint)_FB_More.y;
                 float3 emission = _EmissionColor.rgb;
                 if (_FB_Maps.z > 0)
-                    emission *= _EmissionMap.SampleLevel(sampler_BaseMap, uv, mip).rgb;
+                    emission *= Read(_EmissionMap, sampler_EmissionMap, uv, covered).rgb;
                 if (_FB_Kind.x > 0)
                 {
                     emission = _FB_Kind.z == 3 ? 0 : _FB_Kind.z >= 2 ? base.rgb * (_FB_Kind.z == 2 ? base.a : 1) / max(Cover(base), 1e-4) : base.rgb;
-                    base.rgb = 0;
-                    metallic = smoothness = 0;
+                    base.rgb = f0 = 0;
+                    smoothness = 0;
+                    specular = true; // reflects nothing
+                    flags = NO_HIGHLIGHT | NO_REFLECTION;
                 }
                 p.albedoMetal = PackUnorm4(float4(sqrt(saturate(base.rgb)), metallic));
                 p.normal = PackDirection(normal);
                 p.geoNormal = PackDirection(geo);
                 p.smoothness = saturate(smoothness);
-                p.emission = emission;
+                #ifdef FB_COAT
+                float2 coat = Read(_ClearCoatMap, sampler_ClearCoatMap, uv, covered).rg * float2(_ClearCoatMask, _ClearCoatSmoothness);
+                p.smoothness = PackCoat(coat.x, coat.y, smoothness);
+                #endif
+                p.more = PackMore(emission, occlusion, flags | (specular ? SPECULAR : 0), f0);
             }
             ENDHLSL
         }

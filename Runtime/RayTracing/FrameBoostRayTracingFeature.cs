@@ -1,5 +1,5 @@
-// URP's builds leave out the shader variants that read ray traced shadows, ambient occlusion, bounce light and reflections. A renderer
-// with this feature keeps them. It does nothing else: FrameBoostCamera draws everything, and path tracing works without it.
+// Add this to your renderer if you want ray traced shadows, bounce light or reflections in a build. Setup does it for you.
+// It draws nothing. It only tells Unity to keep the shaders for them. Path tracing doesn't need it.
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -15,7 +15,7 @@ namespace FrameBoost
     public sealed class FrameBoostRayTracingFeature : ScriptableRendererFeature
     {
 #if UNITY_EDITOR
-        // Without the override URP's own "not used" wins.
+        // SelectIf alone is not enough, URP would still remove them
         [UnityEditor.ShaderKeywordFilter.SelectIf(true, keywordNames: "_MAIN_LIGHT_SHADOWS_SCREEN")]
         const bool Shadows = true;
         [UnityEditor.ShaderKeywordFilter.SelectIf(true, overridePriority: true, keywordNames: new[] { "", "_SCREEN_SPACE_OCCLUSION" })]

@@ -1,8 +1,9 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
-// The scene as the rays see it. URP's shaders can't be hit by rays, so every material gets a twin with our hit shader and the same
-// values, and every renderer is added with the twins.
+// Keeps the list of everything that the rays can hit: objects, materials and lights.
+// Every object goes in with the copies of its materials, see FrameBoostRayMaterial.cs.
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -15,8 +16,327 @@ namespace FrameBoost
 {
     sealed class FrameBoostRayScene : IDisposable
     {
-        // Instance masks, the same as in FrameBoostRays.raytrace.
-        internal const uint Visible = 1, CastsShadows = 2, OnlyIndirect = 4, CastsShadowsTwoSided = 8;
+        // same numbers as in FrameBoostRays.raytrace
+        internal const uint Visible = 1, CastsShadows = 2, OnlyIndirect = 4, CastsShadowsTwoSided = 8, GlassSeen = 16, GlassShadow = 32, StandIn = 64, NoRay = 128;
+
+        bool _glass;
+        // on: glass bends the light, off: it is only see-through
+        internal bool Glass
+        {
+            get => _glass;
+            set
+            {
+                if (_glass == value)
+                    return;
+                _glass = value;
+                foreach (var t in _twins)
+                    if (t.Key != null)
+                        Copy(t.Key, t.Value);
+                foreach (Entry e in _meshes)
+                    e.mesh = null; // so the copy is made again
+                foreach (Entry e in _characters)
+                    e.mesh = null;
+            }
+        }
+
+        internal bool HasGlass
+        {
+            get
+            {
+                foreach (Twin t in _twins.Values)
+                    if (t.glass)
+                        return true;
+                return false;
+            }
+        }
+
+        internal const int MaxFocus = 4;
+        internal int FocusCount { get; private set; }
+        internal readonly Vector4[] FocusAt = new Vector4[MaxFocus], FocusSize = new Vector4[MaxFocus];
+
+        // Finds the nearest glass objects that can focus the light of the sun.
+        internal void FindFocus(Vector3 eye)
+        {
+            FocusCount = 0;
+            bool any = false;
+            foreach (Twin t in _twins.Values)
+                any |= t.focuses;
+            if (!any)
+                return;
+            foreach (Entry e in _meshes)
+                Focus(e, eye);
+            foreach (Entry e in _characters)
+                Focus(e, eye);
+        }
+
+        void Focus(Entry e, Vector3 eye)
+        {
+            if ((e.mask & Visible) == 0 || (e.mask & (CastsShadows | CastsShadowsTwoSided)) == 0)
+                return;
+            bool focuses = false;
+            foreach (Material m in e.drawn)
+                focuses |= m != null && _twins.TryGetValue(m, out Twin t) && t.focuses;
+            if (!focuses)
+                return;
+            Bounds b = e.renderer.bounds;
+            Vector4 at = b.center, size = b.extents * 1.01f + Vector3.one * 0.001f;
+            at.w = b.SqrDistance(eye);
+            if (FocusCount == MaxFocus && FocusAt[MaxFocus - 1].w <= at.w)
+                return;
+            int i = FocusCount < MaxFocus ? FocusCount++ : MaxFocus - 1;
+            for (; i > 0 && FocusAt[i - 1].w > at.w; i--)
+                (FocusAt[i], FocusSize[i]) = (FocusAt[i - 1], FocusSize[i - 1]);
+            (FocusAt[i], FocusSize[i]) = (at, size);
+        }
+
+        internal const int MaxGlow = 128, GlowSize = 7;
+        internal int GlowCount { get; private set; }
+        internal readonly Vector4[] Glow = new Vector4[MaxGlow * GlowSize]; // read by _FB_Glow in FrameBoostRays.raytrace
+        readonly float[] _glowOrder = new float[MaxGlow];
+        readonly Vector4[] _found = new Vector4[MaxGlow * GlowSize];
+        internal const int GroupSize = 8;
+        internal readonly Vector4[] GlowGroup = new Vector4[MaxGlow / GroupSize * 2];
+        readonly int[] _place = new int[MaxGlow];
+
+        readonly Dictionary<(Mesh, int), List<Bounds>> _lamps = new();
+
+        // String lights are often one big mesh with a lot of air in between. This splits it into a box for each lamp.
+        // The mesh is on the graphics card, so the answer comes a few frames later.
+        // shortcut: we read each mesh only once. If a script changes the mesh later, the boxes stay the same.
+        List<Bounds> Lamps(Mesh mesh, int sub, float scale)
+        {
+            if (_lamps.TryGetValue((mesh, sub), out List<Bounds> lamps))
+                return lamps;
+            _lamps.Add((mesh, sub), lamps = new List<Bounds>());
+            int stream = mesh.GetVertexAttributeStream(VertexAttribute.Position), at = mesh.GetVertexAttributeOffset(VertexAttribute.Position);
+            SubMeshDescriptor part = mesh.GetSubMesh(sub);
+            if (stream < 0 || mesh.GetVertexAttributeFormat(VertexAttribute.Position) != VertexAttributeFormat.Float32
+                || part.topology != MeshTopology.Triangles || part.indexCount == 0)
+                return lamps;
+            int stride = mesh.GetVertexBufferStride(stream), wide = mesh.indexFormat == IndexFormat.UInt16 ? 2 : 4;
+            GraphicsBuffer indices = mesh.GetIndexBuffer(), vertices = mesh.GetVertexBuffer(stream);
+            AsyncGPUReadback.Request(indices, part.indexCount * wide, part.indexStart * wide, i =>
+            {
+                byte[] triangles = i.hasError ? null : i.GetData<byte>().ToArray();
+                indices.Dispose();
+                AsyncGPUReadback.Request(vertices, v =>
+                {
+                    if (triangles != null && !v.hasError)
+                        Split(triangles, wide, part.baseVertex, v.GetData<byte>(), stride, at, LampCell / Mathf.Max(scale, 1e-6f), lamps);
+                    vertices.Dispose();
+                });
+            });
+            return lamps;
+        }
+
+        const float LampCell = 0.5f; // in meters
+        const int MaxLamps = 1024;
+
+        // Puts every triangle into a cell of a grid. Each cell with triangles makes one box.
+        internal static void Split(byte[] triangles, int wide, int first, NativeArray<byte> vertices, int stride, int at, float cell, List<Bounds> lamps)
+        {
+            var cells = new Dictionary<Vector3Int, Bounds>();
+            for (int t = 0; t + 3 * wide <= triangles.Length; t += 3 * wide)
+            {
+                Vector3 a = Corner(0), b = Corner(1), c = Corner(2);
+                Vector3Int key = Vector3Int.FloorToInt((a + b + c) / (3 * cell));
+                if (!cells.TryGetValue(key, out Bounds box))
+                    box = new Bounds(a, Vector3.zero);
+                box.Encapsulate(a);
+                box.Encapsulate(b);
+                box.Encapsulate(c);
+                cells[key] = box;
+                if (cells.Count > MaxLamps)
+                    return; // this is a glowing landscape and not a lamp
+
+                Vector3 Corner(int n) => MemoryMarshal.Read<Vector3>(vertices.AsReadOnlySpan().Slice((first
+                    + (wide == 2 ? BitConverter.ToUInt16(triangles, t + n * 2) : BitConverter.ToInt32(triangles, t + n * 4))) * stride + at, 12));
+            }
+            lamps.AddRange(cells.Values);
+        }
+
+        // Finds the brightest glowing objects around the camera, so the rays can aim at them.
+        internal void FindGlow(Vector3 eye)
+        {
+            GlowCount = 0;
+            foreach (Entry e in _meshes)
+                if (e.glows)
+                    AddGlow(e, eye);
+            foreach (Entry e in _characters)
+                if (e.glows)
+                    AddGlow(e, eye);
+            GroupGlow();
+        }
+
+        // Brings lamps that are close to each other into the same group.
+        void GroupGlow()
+        {
+            for (int i = 0; i < GlowCount; i++)
+                _place[i] = i;
+            SortGlow(0, GlowCount);
+            for (int i = 0; i < GlowCount; i++)
+                Array.Copy(_found, _place[i] * GlowSize, Glow, i * GlowSize, GlowSize);
+            Array.Clear(Glow, GlowCount * GlowSize, Glow.Length - GlowCount * GlowSize); // the last group can have empty places
+            for (int first = 0; first < GlowCount; first += GroupSize)
+            {
+                int end = Mathf.Min(first + GroupSize, GlowCount);
+                Vector3 center = default;
+                float power = 0, size = 0, radius = 0;
+                for (int i = first; i < end; i++)
+                {
+                    Vector4 lamp = Glow[i * GlowSize];
+                    center += (Vector3)lamp * lamp.w;
+                    power += lamp.w;
+                }
+                center /= power;
+                for (int i = first; i < end; i++)
+                {
+                    Vector4 lamp = Glow[i * GlowSize];
+                    float away = ((Vector3)lamp - center).magnitude, lampSize = Glow[i * GlowSize + 2].w;
+                    size += (away * away + lampSize) * lamp.w / power;
+                    radius = Mathf.Max(radius, away + Mathf.Sqrt(lampSize));
+                }
+                GlowGroup[first / GroupSize * 2] = V(center, power);
+                GlowGroup[first / GroupSize * 2 + 1] = new Vector4(size, radius * 1.001f);
+            }
+        }
+
+        // Cuts the lamps in two halves where they are the furthest apart, again and again.
+        void SortGlow(int first, int count)
+        {
+            if (count <= GroupSize)
+                return;
+            Vector3 low = Vector3.positiveInfinity, high = Vector3.negativeInfinity;
+            for (int i = first; i < first + count; i++)
+            {
+                Vector3 at = _found[_place[i] * GlowSize];
+                low = Vector3.Min(low, at);
+                high = Vector3.Max(high, at);
+            }
+            Vector3 wide = high - low;
+            int axis = wide.x >= wide.y && wide.x >= wide.z ? 0 : wide.y >= wide.z ? 1 : 2;
+            for (int i = first; i < first + count; i++)
+                _glowOrder[i] = _found[_place[i] * GlowSize][axis];
+            Array.Sort(_glowOrder, _place, first, count);
+            int half = (count / GroupSize + 1) / 2 * GroupSize;
+            SortGlow(first, half);
+            SortGlow(first + half, count - half);
+        }
+
+        void AddGlow(Entry e, Vector3 eye)
+        {
+            if (e.renderer == null || e.mesh == null || (e.mask & (Visible | StandIn)) == 0)
+                return;
+            var r = e.renderer as MeshRenderer;
+            for (int i = 0; i < e.materials.Count; i++)
+            {
+                Material m = e.materials[i];
+                if (m == null || !_twins.TryGetValue(m, out Twin t) || t.glow <= 0)
+                    continue;
+                int sub = r == null ? 0 : Mathf.Min(r.subMeshStartIndex + i, e.mesh.subMeshCount - 1);
+                if (!AddGlow(t.glow, r == null ? e.renderer.bounds : e.mesh.GetSubMesh(sub).bounds, r == null ? Matrix4x4.identity : e.matrix,
+                    eye) && r != null)
+                    foreach (Bounds lamp in Lamps(e.mesh, sub, e.matrix.lossyScale.magnitude / Mathf.Sqrt(3)))
+                        AddGlow(t.glow, lamp, e.matrix, eye);
+            }
+        }
+
+        // Returns false if the object is too big to aim at.
+        bool AddGlow(float glow, Bounds b, Matrix4x4 place, Vector3 eye)
+        {
+            Vector3 at = place.MultiplyPoint3x4(b.center), x = place.GetColumn(0) * b.extents.x, y = place.GetColumn(1) * b.extents.y,
+                z = place.GetColumn(2) * b.extents.z;
+            float least = Mathf.Max(x.magnitude, Mathf.Max(y.magnitude, z.magnitude)) * 0.01f + 1e-4f; // flat things need a bit of thickness
+            if (x.magnitude < least) x = Vector3.Cross(y, z).normalized * least;
+            if (y.magnitude < least) y = Vector3.Cross(z, x).normalized * least;
+            if (z.magnitude < least) z = Vector3.Cross(x, y).normalized * least;
+            float volume = Vector3.Dot(x, Vector3.Cross(y, z));
+            if (volume == 0)
+                return true;
+            if (Mathf.Abs(volume) > 2.5f)
+                return false; // more than 20 cubic meters, most of that is air
+            Vector3 rowX = Vector3.Cross(y, z) / volume, rowY = Vector3.Cross(z, x) / volume, rowZ = Vector3.Cross(x, y) / volume, to = eye - at;
+            if (Mathf.Abs(Vector3.Dot(rowX, to)) < 1 && Mathf.Abs(Vector3.Dot(rowY, to)) < 1 && Mathf.Abs(Vector3.Dot(rowZ, to)) < 1)
+                return true; // we are inside of it, like in a sky dome, so aiming doesn't help
+            float size = x.sqrMagnitude + y.sqrMagnitude + z.sqrMagnitude;
+            float power = glow * 2 * (Vector3.Cross(x, y).magnitude + Vector3.Cross(y, z).magnitude + Vector3.Cross(z, x).magnitude),
+                order = power / (to.sqrMagnitude + size);
+            if (GlowCount == MaxGlow && _glowOrder[MaxGlow - 1] >= order)
+                return true;
+            int last = GlowCount < MaxGlow ? GlowCount++ : MaxGlow - 1, n = last;
+            while (n > 0 && _glowOrder[n - 1] < order)
+                n--;
+            Array.Copy(_glowOrder, n, _glowOrder, n + 1, last - n);
+            Array.Copy(_found, n * GlowSize, _found, (n + 1) * GlowSize, (last - n) * GlowSize);
+            _glowOrder[n] = order;
+            n *= GlowSize;
+            _found[n] = V(at, power);
+            _found[n + 1] = V(x, 1 / (24 * Mathf.Abs(volume)));
+            _found[n + 2] = V(y, size);
+            _found[n + 3] = z;
+            _found[n + 4] = V(rowX, -Vector3.Dot(rowX, at));
+            _found[n + 5] = V(rowY, -Vector3.Dot(rowY, at));
+            _found[n + 6] = V(rowZ, -Vector3.Dot(rowZ, at));
+            return true;
+        }
+
+        static Vector4 V(Vector3 v, float w) => new(v.x, v.y, v.z, w);
+
+        internal const int MaxInside = 31; // the shader only has 5 bits for this number
+        internal readonly Vector4[] Inside = new Vector4[(MaxInside + 1) * 2];
+        internal bool HasInside { get; private set; }
+        bool _toldInside;
+
+        // Every different setting gets a number. Materials with the same setting share it.
+        void NumberInside()
+        {
+            int count = 0;
+            foreach (Twin t in _twins.Values)
+            {
+                int i = 0;
+                if (t.through.w > 0 || t.scatter.sqrMagnitude > 0)
+                {
+                    for (i = 1; i <= count && !(Inside[i * 2].Equals(t.through) && Inside[i * 2 + 1].Equals(t.scatter)); i++) { }
+                    if (i > MaxInside)
+                    {
+                        if (!_toldInside)
+                            Debug.LogWarning($"FrameBoost: more than {MaxInside} different settings of light inside materials, the others look ordinary to the rays.");
+                        _toldInside = true;
+                        i = 0;
+                    }
+                    else if (i > count)
+                    {
+                        count = i;
+                        Inside[i * 2] = t.through;
+                        Inside[i * 2 + 1] = t.scatter;
+                    }
+                }
+                if (t.number == i)
+                    continue;
+                t.number = i;
+                Vector4 more = t.material.GetVector(s_more);
+                more.y = more.y % 16 + i * 16;
+                t.material.SetVector(s_more, more);
+            }
+            HasInside = count > 0;
+        }
+
+        internal bool HasCoat
+        {
+            get
+            {
+                foreach (Twin t in _twins.Values)
+                    if (t.coat)
+                        return true;
+                return false;
+            }
+        }
+
+        bool IsGlass(Material m) => _glass && m.HasFloat(s_ior);
+
+        internal int Layers = ~0; // rays ignore objects on all other layers
+        internal int OnlyForRays; // the camera can't see these, but reflections and bounce light can
+        internal bool Exists(int layer) => (Layers & 1 << layer) != 0;
 
         public bool TwoSidedShadows { get; private set; }
 
@@ -25,11 +345,11 @@ namespace FrameBoost
             TwoSidedShadows |= mode == ShadowCastingMode.TwoSided;
             return mode switch { ShadowCastingMode.Off => 0, ShadowCastingMode.TwoSided => CastsShadowsTwoSided, _ => CastsShadows };
         }
-        // Searching in every frame costs too much in big scenes. New objects at the top of the Hierarchy are found at once, children of others
-        // and lights up to 10 frames later.
+        // Looking for new objects in every frame is too slow in big scenes.
+        // Most new objects are found right away, but children of other objects and lights can take up to 10 frames.
         const int SearchEvery = 10;
-        // Checking everything about every object is slow in big scenes, so only about this many get their turn per frame. In very big scenes
-        // it is more, so that each one still gets a turn every SearchEvery frames. A job checks all of them for movement in every frame.
+        // We check about this many objects per frame. Big scenes check more, so that everybody gets a turn in time.
+        // Movement is different: a job checks that for all objects in every frame.
         const int ObjectsPerFrame = 256;
         const int MaxLights = 256;
         const int MaterialsPerFrame = 64;
@@ -37,6 +357,7 @@ namespace FrameBoost
         struct LightData
         {
             public Vector4 position, color, direction, attenuation, right;
+            public float indirect;
         }
 
         sealed class Entry
@@ -52,7 +373,7 @@ namespace FrameBoost
             public Matrix4x4 matrix;
             public Bounds bounds;
             public uint mask;
-            public bool hasBlock, dynamic, deforms;
+            public bool hasBlock, dynamic, deforms, mirrored, glows;
             public Skin skin;
         }
 
@@ -83,9 +404,9 @@ namespace FrameBoost
         readonly ComputeShader _compute;
         readonly int _skinKernel;
         readonly HashSet<Renderer> _known = new();
-        // _transforms and the two arrays below have the same order as _meshes.
+        // _transforms and the two arrays below have the same order as _meshes
         readonly List<Entry> _meshes = new(), _characters = new(), _now = new();
-        readonly List<Entry> _again = new(); // got their first new shape in the last frame, where AMD chips still see the old one
+        readonly List<Entry> _again = new(); // characters that just got their first pose, AMD cards need them a second time
         readonly TransformAccessArray _transforms = new(256);
         NativeArray<Matrix4x4> _last = new(256, Allocator.Persistent);
         NativeArray<bool> _moved = new(256, Allocator.Persistent);
@@ -97,12 +418,18 @@ namespace FrameBoost
         Light[] _lights = Array.Empty<Light>();
         float[] _lightOrder = Array.Empty<float>();
         GraphicsBuffer _lightBuffer;
-        Material _default;
+        // every combination of keywords that FrameBoostRayHit.shader gets from us
+        internal static readonly string[] s_kinds = { "", "FB_COAT", "FB_DETAIL", "FB_DETAIL FB_COAT", "FB_GLASS", "FB_TERRAIN" };
+        readonly Material[] _kinds = new Material[s_kinds.Length];
+        readonly Mesh _hidden;
         int _frame, _nextMaterial, _search, _roots;
 
         public RayTracingAccelerationStructure Structure => _structure;
         public GraphicsBuffer Lights => _lightBuffer;
         public int LightCount { get; private set; }
+        // The smallest Indirect Multiplier of all lights, but never more than 1.
+        public float LeastIndirectBaked { get; private set; }
+        public float LeastIndirect { get; private set; }
 
         internal interface IExtra : IDisposable
         {
@@ -111,15 +438,28 @@ namespace FrameBoost
         public int RendererCount => _known.Count;
         public int MaterialCount => _twins.Count;
 
-        public FrameBoostRayScene(Shader hitShader, ComputeShader compute)
+        public FrameBoostRayCookies Cookies { get; }
+        public int SunCookie { get; private set; }
+
+        public FrameBoostRayScene(Shader hitShader, ComputeShader compute, Material mix)
         {
+            Cookies = new FrameBoostRayCookies(mix, MaxLights + 1);
             _hitShader = hitShader;
             _compute = compute;
             _skinKernel = compute.FindKernel("Skin");
-            _default = new Material(hitShader) { hideFlags = HideFlags.HideAndDontSave };
             _structure = new RayTracingAccelerationStructure(new RayTracingAccelerationStructure.Settings(
                 RayTracingAccelerationStructure.ManagementMode.Manual, RayTracingAccelerationStructure.RayTracingModeMask.Everything, ~0));
-            _lightBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, MaxLights, 80);
+            // One triangle for each kind of material, and no ray can see them. So a ray program always gets the same kinds.
+            // AMD's driver needs that. If the kinds change, it takes the wrong version of the program.
+            _hidden = new Mesh { hideFlags = HideFlags.HideAndDontSave, vertices = new[] { Vector3.zero, Vector3.up, Vector3.right }, triangles = new[] { 0, 1, 2 } };
+            for (int i = 0; i < _kinds.Length; i++)
+            {
+                _kinds[i] = new Material(hitShader) { hideFlags = HideFlags.HideAndDontSave };
+                foreach (string keyword in s_kinds[i].Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    _kinds[i].EnableKeyword(keyword);
+                _structure.AddInstance(new RayTracingMeshInstanceConfig(_hidden, 0, _kinds[i]) { mask = NoRay }, Matrix4x4.identity);
+            }
+            _lightBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, MaxLights, 84);
             _extras.Add(new FrameBoostRayEffects(this));
 #if FRAMEBOOST_TERRAIN
             _extras.Add(new FrameBoostRayTerrain(this, hitShader));
@@ -140,15 +480,18 @@ namespace FrameBoost
             foreach (Twin t in _twins.Values)
                 t.Dispose();
             _twins.Clear();
-            Object.Destroy(_default);
             _structure.Dispose();
+            foreach (Material m in _kinds)
+                Object.Destroy(m);
+            Object.Destroy(_hidden);
             _lightBuffer.Dispose();
+            Cookies.Dispose();
         }
 
         public void Update(CommandBuffer cmd, Camera camera, Light sun)
         {
             _frame++;
-            // Before anything is added: when a mesh is destroyed, Unity gives the number of its instance to the next new one.
+            // Remove old objects before we add new ones. Unity can give the number of a deleted object to a new one.
             for (int i = _meshes.Count - 1; i >= 0; i--)
             {
                 if (!IsGone(_meshes[i]))
@@ -196,6 +539,7 @@ namespace FrameBoost
             foreach (IExtra e in _extras)
                 e.Update(camera, search);
             UpdateMaterials();
+            NumberInside();
             UpdateLights(cmd, sun, camera);
             cmd.BuildRayTracingAccelerationStructure(_structure);
         }
@@ -207,7 +551,8 @@ namespace FrameBoost
             var e = new Entry { renderer = r, filter = r.GetComponent<MeshFilter>(), lod = -1 };
             if (e.filter == null && r is not SkinnedMeshRenderer)
                 return;
-            for (LODGroup g = r.GetComponentInParent<LODGroup>(); g != null && e.lodGroup == null; g = g.transform.parent != null ? g.transform.parent.GetComponentInParent<LODGroup>() : null)
+            for (LODGroup g = r.GetComponentInParent<LODGroup>(); g != null && e.lodGroup == null; g = g.transform.parent != null
+                ? g.transform.parent.GetComponentInParent<LODGroup>() : null)
             {
                 LOD[] lods = g.GetLODs();
                 for (int i = 0; i < lods.Length && e.lodGroup == null; i++)
@@ -273,10 +618,12 @@ namespace FrameBoost
             Renderer r = e.renderer;
             var skinned = r as SkinnedMeshRenderer;
             uint mask = 0;
-            if (r.enabled && r.gameObject.activeInHierarchy && !r.forceRenderingOff && r.rayTracingMode != UnityEngine.Experimental.Rendering.RayTracingMode.Off && InLod(e, camera))
+            if (r.enabled && r.gameObject.activeInHierarchy && !r.forceRenderingOff
+                && r.rayTracingMode != UnityEngine.Experimental.Rendering.RayTracingMode.Off && Exists(r.gameObject.layer) && InLod(e, camera))
             {
-                if (r.shadowCastingMode != ShadowCastingMode.ShadowsOnly && (camera.cullingMask & 1 << r.gameObject.layer) != 0)
-                    mask |= Visible;
+                int layer = 1 << r.gameObject.layer;
+                if (r.shadowCastingMode != ShadowCastingMode.ShadowsOnly)
+                    mask |= (camera.cullingMask & layer) != 0 ? Visible : (OnlyForRays & layer) != 0 ? StandIn : 0;
                 mask |= ShadowMask(r.shadowCastingMode);
             }
             Mesh mesh = skinned != null ? skinned.sharedMesh : e.filter != null ? e.filter.sharedMesh : null;
@@ -305,7 +652,8 @@ namespace FrameBoost
                 e.deforms = true;
                 e.bounds = mesh.bounds;
             }
-            bool same = e.mesh == mesh && e.materials.Count == _list.Count && e.hasBlock == block && e.dynamic == dynamic;
+            bool mirrored = skinned != null && mesh.bindposeCount > 0 && Root(skinned).localToWorldMatrix.determinant < 0;
+            bool same = e.mesh == mesh && e.mirrored == mirrored && e.materials.Count == _list.Count && e.hasBlock == block && e.dynamic == dynamic;
             for (int i = 0; same && i < _list.Count; i++)
                 same = e.materials[i] == _list[i] && (_list[i] != null || e.materials[i] is null);
             if (!same || (e.handles.Count == 0 && skinned != null))
@@ -315,7 +663,8 @@ namespace FrameBoost
                 e.bounds = mesh.bounds;
                 e.dynamic = dynamic;
                 e.mask = mask;
-                e.matrix = r.localToWorldMatrix;
+                e.mirrored = mirrored;
+                e.matrix = Place(r);
                 e.hasBlock = block;
                 e.materials.Clear();
                 e.materials.AddRange(_list);
@@ -337,11 +686,26 @@ namespace FrameBoost
                     _structure.UpdateInstancePropertyBlock(h, _block);
             }
             e.mask = mask;
+            e.glows = false;
+            foreach (Material m in e.drawn)
+                e.glows |= m != null && _twins.TryGetValue(m, out Twin t) && t.glow > 0;
+        }
+
+        static Transform Root(SkinnedMeshRenderer r) => r.rootBone != null ? r.rootBone : r.transform;
+
+        // The vertices of a character belong to its root bone and have no scale in them.
+        // Renderer.localToWorldMatrix would be wrong here, unless the character has no bones.
+        static Matrix4x4 Place(Renderer r)
+        {
+            if (r is not SkinnedMeshRenderer s || s.sharedMesh == null || s.sharedMesh.bindposeCount == 0)
+                return r.localToWorldMatrix;
+            Transform root = Root(s);
+            return Matrix4x4.TRS(root.position, root.rotation, Vector3.one);
         }
 
         void Move(Entry e)
         {
-            Matrix4x4 matrix = e.renderer.localToWorldMatrix;
+            Matrix4x4 matrix = Place(e.renderer);
             if (e.matrix == matrix)
                 return;
             foreach (int h in e.handles)
@@ -355,14 +719,16 @@ namespace FrameBoost
                 return true;
             Vector3 scale = e.lodGroup.transform.lossyScale;
             float size = e.lodGroup.size * Mathf.Max(Mathf.Abs(scale.x), Mathf.Max(Mathf.Abs(scale.y), Mathf.Abs(scale.z)));
-            return e.lod == Lod(e.lodGroup.GetLODs(), size, e.lodGroup.transform.TransformPoint(e.lodGroup.localReferencePoint), camera, QualitySettings.lodBias);
+            return e.lod == Lod(e.lodGroup.GetLODs(), size, e.lodGroup.transform.TransformPoint(e.lodGroup.localReferencePoint), camera,
+                QualitySettings.lodBias);
         }
 
-        /// <summary>lods.Length: too small, not drawn at all.</summary>
+        // Returns the level of detail. lods.Length means too small to draw.
         internal static int Lod(LOD[] lods, float size, Vector3 at, Camera camera, float bias)
         {
             float distance = Vector3.Distance(at, camera.transform.position);
-            float height = camera.orthographic ? size / (2 * camera.orthographicSize) : size / Mathf.Max(1e-4f, 2 * distance * Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * 0.5f));
+            float height = camera.orthographic ? size / (2 * camera.orthographicSize)
+                : size / Mathf.Max(1e-4f, 2 * distance * Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * 0.5f));
             height *= bias;
             int lod = 0;
             while (lod < lods.Length && height < lods[lod].screenRelativeTransitionHeight)
@@ -371,30 +737,40 @@ namespace FrameBoost
         }
 
         static bool IsTransparent(Material m) => m.renderQueue >= (int)RenderQueue.Transparent;
-        static bool IsCutOut(Material m) => m.IsKeywordEnabled("_ALPHATEST_ON") || (m.HasProperty("_AlphaClip") && m.GetFloat("_AlphaClip") > 0) || (m.renderQueue >= (int)RenderQueue.AlphaTest && m.renderQueue < (int)RenderQueue.GeometryLast);
+        static bool IsCutOut(Material m) => m.IsKeywordEnabled("_ALPHATEST_ON") || (m.HasProperty("_AlphaClip") && m.GetFloat("_AlphaClip") > 0)
+            || (m.renderQueue >= (int)RenderQueue.AlphaTest && m.renderQueue < (int)RenderQueue.GeometryLast);
         static bool IsTwoSided(Material m) => m.HasProperty("_Cull") && m.GetFloat("_Cull") == (float)CullMode.Off;
+        bool OnlyBack(Material m) => m.HasProperty("_Cull") && m.GetFloat("_Cull") == (float)CullMode.Front && !IsGlass(m);
 
-        /// <summary>URP draws see-through things over the picture, so the camera's own rays must not find them. The others do.</summary>
-        static uint MaskFor(Material m, uint mask)
+        // The camera draws see-through things later, so its rays have to ignore them. All other rays see them.
+        uint MaskFor(Material m, uint mask)
         {
+            if (IsGlass(m))
+                return ((mask & Visible) != 0 ? GlassSeen : 0) | ((mask & StandIn) != 0 ? OnlyIndirect
+                    : 0) | ((mask & (CastsShadows | CastsShadowsTwoSided)) != 0 ? GlassShadow : 0);
             if (!IsTransparent(m))
                 return mask;
-            return ((mask & Visible) != 0 ? OnlyIndirect : 0) | (m.GetShaderPassEnabled("ShadowCaster") ? mask & (CastsShadows | CastsShadowsTwoSided) : 0);
+            return ((mask & (Visible | StandIn)) != 0 ? OnlyIndirect : 0) | (m.GetShaderPassEnabled("ShadowCaster")
+                ? mask & (CastsShadows | CastsShadowsTwoSided) : 0);
         }
 
-        internal RayTracingMeshInstanceConfig Config(Mesh mesh, int sub, Material m, uint mask, int layer, UnityEngine.Experimental.Rendering.RayTracingMode mode) => new(mesh, (uint)sub, TwinOf(m))
+        internal RayTracingMeshInstanceConfig Config(Mesh mesh, int sub, Material m, uint mask, int layer,
+            UnityEngine.Experimental.Rendering.RayTracingMode mode) => new(mesh, (uint)sub, TwinOf(m))
         {
             mask = MaskFor(m, mask),
             layer = layer,
             subMeshFlags = SubMesh(m),
-            enableTriangleCulling = !IsTwoSided(m),
+            enableTriangleCulling = !IsTwoSided(m) && !IsGlass(m),
+            frontTriangleCounterClockwise = OnlyBack(m),
             rayTracingMode = mode,
         };
 
-        static RayTracingSubMeshFlags SubMesh(Material m) =>
-            IsCutOut(m) || IsTransparent(m) ? RayTracingSubMeshFlags.Enabled : RayTracingSubMeshFlags.Enabled | RayTracingSubMeshFlags.ClosestHitOnly;
+        RayTracingSubMeshFlags SubMesh(Material m) =>
+            !IsGlass(m) && (IsCutOut(m) || IsTransparent(m)) ? RayTracingSubMeshFlags.Enabled
+                : RayTracingSubMeshFlags.Enabled | RayTracingSubMeshFlags.ClosestHitOnly;
 
-        internal static bool IsUsable(Mesh mesh, int sub, Material m) => m != null && mesh.GetTopology(sub) == MeshTopology.Triangles && mesh.GetSubMesh(sub).indexCount > 0;
+        internal static bool IsUsable(Mesh mesh, int sub, Material m) => m != null && mesh.GetTopology(sub) == MeshTopology.Triangles
+            && mesh.GetSubMesh(sub).indexCount > 0;
 
         void AddMesh(Entry e, MeshRenderer r, Mesh mesh)
         {
@@ -404,15 +780,18 @@ namespace FrameBoost
                 int sub = Mathf.Min(r.subMeshStartIndex + i, mesh.subMeshCount - 1);
                 if (!IsUsable(mesh, sub, m))
                     continue;
-                e.handles.Add(_structure.AddInstance(Config(mesh, sub, m, e.mask, r.gameObject.layer, e.dynamic ? UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry
-                    : e.deforms ? UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometryManualUpdate : UnityEngine.Experimental.Rendering.RayTracingMode.DynamicTransform), e.matrix));
+                e.handles.Add(_structure.AddInstance(Config(mesh, sub, m, e.mask, r.gameObject.layer, e.dynamic
+                    ? UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry
+                    : e.deforms ? UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometryManualUpdate
+                        : UnityEngine.Experimental.Rendering.RayTracingMode.DynamicTransform), e.matrix));
                 e.drawn.Add(m);
             }
         }
 
         static readonly VertexAttributeDescriptor[] s_skinLayout =
         {
-            new(VertexAttribute.Position), new(VertexAttribute.Normal), new(VertexAttribute.Tangent, VertexAttributeFormat.Float32, 4), new(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2),
+            new(VertexAttribute.Position), new(VertexAttribute.Normal), new(VertexAttribute.Tangent, VertexAttributeFormat.Float32, 4),
+                new(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2),
         };
 
         void AddSkinned(Entry e, SkinnedMeshRenderer r, Mesh mesh)
@@ -432,8 +811,10 @@ namespace FrameBoost
                 vertices = new GraphicsBuffer(GraphicsBuffer.Target.Raw | GraphicsBuffer.Target.Vertex, mesh.vertexCount, 48),
                 indices = mesh.GetIndexBuffer(),
                 source = mesh.GetVertexBuffer(stream),
-                layout = new Vector4Int { x = mesh.vertexCount, z = mesh.GetVertexBufferStride(stream), w = hasUv ? mesh.GetVertexAttributeOffset(VertexAttribute.TexCoord0) : 0 },
-                layout2 = new Vector4Int { x = mesh.HasVertexAttribute(VertexAttribute.Normal) ? 1 : 0, y = mesh.HasVertexAttribute(VertexAttribute.Tangent) ? 1 : 0, z = uv == VertexAttributeFormat.Float16 ? 1 : 0, w = hasUv ? 1 : 0 },
+                layout = new Vector4Int { x = mesh.vertexCount, z = mesh.GetVertexBufferStride(stream), w = hasUv
+                    ? mesh.GetVertexAttributeOffset(VertexAttribute.TexCoord0) : 0 },
+                layout2 = new Vector4Int { x = mesh.HasVertexAttribute(VertexAttribute.Normal) ? 1 : 0,
+                    y = mesh.HasVertexAttribute(VertexAttribute.Tangent) ? 1 : 0, z = uv == VertexAttributeFormat.Float16 ? 1 : 0, w = hasUv ? 1 : 0 },
             };
             for (int i = 0; i < e.materials.Count; i++)
             {
@@ -454,7 +835,8 @@ namespace FrameBoost
                     mask = MaskFor(m, e.mask),
                     layer = r.gameObject.layer,
                     subMeshFlags = SubMesh(m),
-                    enableTriangleCulling = !IsTwoSided(m),
+                    enableTriangleCulling = !IsTwoSided(m) && !IsGlass(m),
+                    frontTriangleCounterClockwise = OnlyBack(m) != e.mirrored, // a mirrored character has its triangles the wrong way around
                     rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry,
                 };
                 e.handles.Add(_structure.AddInstance(config, e.matrix));
@@ -510,16 +892,30 @@ namespace FrameBoost
             }
         }
 
-        static readonly int s_baseMap = Shader.PropertyToID("_BaseMap"), s_mainTex = Shader.PropertyToID("_MainTex"), s_baseColor = Shader.PropertyToID("_BaseColor"), s_bumpMap = Shader.PropertyToID("_BumpMap"), s_bumpScale = Shader.PropertyToID("_BumpScale");
-        static readonly int s_metallicMap = Shader.PropertyToID("_MetallicGlossMap"), s_specMap = Shader.PropertyToID("_SpecGlossMap"), s_specColor = Shader.PropertyToID("_SpecColor"), s_metallic = Shader.PropertyToID("_Metallic");
-        static readonly int s_smoothness = Shader.PropertyToID("_Smoothness"), s_smoothnessChannel = Shader.PropertyToID("_SmoothnessTextureChannel"), s_workflow = Shader.PropertyToID("_WorkflowMode");
-        static readonly int s_emissionMap = Shader.PropertyToID("_EmissionMap"), s_emissionColor = Shader.PropertyToID("_EmissionColor"), s_cutoff = Shader.PropertyToID("_Cutoff");
-        static readonly int s_maps = Shader.PropertyToID("_FB_Maps"), s_kind = Shader.PropertyToID("_FB_Kind");
+        static readonly int s_baseMap = Shader.PropertyToID("_BaseMap"), s_mainTex = Shader.PropertyToID("_MainTex"),
+            s_baseColor = Shader.PropertyToID("_BaseColor"), s_bumpMap = Shader.PropertyToID("_BumpMap"), s_bumpScale = Shader.PropertyToID("_BumpScale");
+        static readonly int s_metallicMap = Shader.PropertyToID("_MetallicGlossMap"), s_specMap = Shader.PropertyToID("_SpecGlossMap"),
+            s_specColor = Shader.PropertyToID("_SpecColor"), s_metallic = Shader.PropertyToID("_Metallic");
+        static readonly int s_smoothness = Shader.PropertyToID("_Smoothness"), s_workflow = Shader.PropertyToID("_WorkflowMode");
+        static readonly int s_emissionMap = Shader.PropertyToID("_EmissionMap"), s_emissionColor = Shader.PropertyToID("_EmissionColor"),
+            s_cutoff = Shader.PropertyToID("_Cutoff");
+        static readonly int s_ior = Shader.PropertyToID("_Ior"), s_thin = Shader.PropertyToID("_Thin"),
+            s_glassDepth = Shader.PropertyToID("_ATDistance"), s_caustics = Shader.PropertyToID("_Caustics");
+        static readonly int s_coat = Shader.PropertyToID("_ClearCoatMask"), s_coatSmoothness = Shader.PropertyToID("_ClearCoatSmoothness"),
+            s_coatMap = Shader.PropertyToID("_ClearCoatMap");
+        static readonly int s_maps = Shader.PropertyToID("_FB_Maps"), s_kind = Shader.PropertyToID("_FB_Kind"), s_more = Shader.PropertyToID("_FB_More");
+        static readonly int s_occlusionMap = Shader.PropertyToID("_OcclusionMap"), s_occlusionStrength = Shader.PropertyToID("_OcclusionStrength");
+
+        static readonly int s_detail = Shader.PropertyToID("_FB_Detail"), s_detailMask = Shader.PropertyToID("_DetailMask"),
+            s_detailMap = Shader.PropertyToID("_DetailAlbedoMap"), s_detailScale = Shader.PropertyToID("_DetailAlbedoMapScale");
+        static readonly int s_detailNormal = Shader.PropertyToID("_DetailNormalMap"),
+            s_detailNormalScale = Shader.PropertyToID("_DetailNormalMapScale"), s_parallaxMap = Shader.PropertyToID("_ParallaxMap"),
+            s_parallax = Shader.PropertyToID("_Parallax");
 
         static Texture Map(Material m, int id) => m.HasTexture(id) ? m.GetTexture(id) : null;
         static float Number(Material m, int id, float otherwise) => m.HasFloat(id) ? m.GetFloat(id) : otherwise;
 
-        // Material.mainTexture does the same, but logs an error for a shader without a texture.
+        // like Material.mainTexture, but without an error if there is no texture
         static int MainMap(Shader shader)
         {
             for (int i = 0; i < shader.GetPropertyCount(); i++)
@@ -528,7 +924,7 @@ namespace FrameBoost
             return s_mainTex;
         }
 
-        static void Copy(Material m, Twin copy)
+        void Copy(Material m, Twin copy)
         {
             Shader shader = m.shader;
             Material twin = copy.material;
@@ -553,21 +949,78 @@ namespace FrameBoost
             twin.SetFloat(s_metallic, Number(m, s_metallic, 0));
             twin.SetFloat(s_smoothness, Number(m, s_smoothness, 0));
             twin.SetFloat(s_cutoff, Number(m, s_cutoff, 0.5f));
-            // URP switches emission off with a keyword and leaves the colour as it was.
+            // URP turns emission off with a keyword, the color can still be there
             bool emits = m.HasColor(s_emissionColor) && m.IsKeywordEnabled("_EMISSION");
             Texture emission = emits ? Map(m, s_emissionMap) : null;
             if (emission != null)
                 twin.SetTexture(s_emissionMap, emission);
             twin.SetColor(s_emissionColor, emits ? m.GetColor(s_emissionColor) : Color.black);
-            twin.SetVector(s_maps, new Vector4(bump != null ? 1 : 0, gloss != null ? 1 : 0, emission != null ? 1 : 0, Number(m, s_smoothnessChannel, 0)));
+            twin.SetVector(s_maps, new Vector4(bump != null ? 1 : 0, gloss != null ? 1 : 0, emission != null ? 1 : 0,
+                m.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A") || m.IsKeywordEnabled("_GLOSSINESS_FROM_BASE_ALPHA") ? 1 : 0));
+            Texture occlusion = m.IsKeywordEnabled("_OCCLUSIONMAP") ? Map(m, s_occlusionMap) : null;
+            if (occlusion != null)
+                twin.SetTexture(s_occlusionMap, occlusion);
+            twin.SetFloat(s_occlusionStrength, Number(m, s_occlusionStrength, 1));
+            // same bits as in FrameBoostRays.hlsl
+            int switches = (m.IsKeywordEnabled("_SPECULARHIGHLIGHTS_OFF") ? 1 : 0) + (m.IsKeywordEnabled("_ENVIRONMENTREFLECTIONS_OFF") ? 2 : 0)
+                + (m.IsKeywordEnabled("_RECEIVE_SHADOWS_OFF") ? 4 : 0);
+            twin.SetVector(s_more, new Vector4(occlusion != null ? 1 : 0, switches + copy.number * 16, OnlyBack(m) ? 1 : 0));
             string name = shader.name;
-            bool unlit = name.Contains("Unlit") || name.StartsWith("Sprites/") || name.StartsWith("Legacy Shaders/Particles/") || m.GetTag("UniversalMaterialType", false) == "Unlit";
-            int seeThrough = !IsTransparent(m) ? 0 : Number(m, s_dstBlend, 0) == (float)BlendMode.One ? 2 : Number(m, s_srcBlend, 0) == (float)BlendMode.DstColor ? 3 : 1;
-            // Particles have their colours in the vertices, Lit ignores them.
+            bool unlit = name.Contains("Unlit") || name.StartsWith("Sprites/") || name.StartsWith("Legacy Shaders/Particles/")
+                || m.GetTag("UniversalMaterialType", false) == "Unlit";
+            int seeThrough = !IsTransparent(m) ? 0 : Number(m, s_dstBlend, 0) == (float)BlendMode.One ? 2
+                : Number(m, s_srcBlend, 0) == (float)BlendMode.DstColor ? 3 : 1;
+            // particles have their color in the mesh, URP's Lit ignores it
             twin.SetVector(s_kind, new Vector4(unlit ? 1 : 0, specular ? 1 : 0, seeThrough, name.Contains("Particles") || name.StartsWith("Sprites/") ? 1 : 0));
-            if (!name.StartsWith("Universal Render Pipeline/") || !urpNames)
+            CopyDetail(m, twin);
+            copy.glass = IsGlass(m);
+            copy.focuses = copy.glass && Number(m, s_caustics, 0) > 0 && Number(m, s_thin, 0) <= 0;
+            CoreUtils.SetKeyword(twin, "FB_GLASS", copy.glass);
+            copy.FindInside(copy.glass || unlit ? "" : m.GetTag(FrameBoostMaterial.Tag, false, ""));
+            bool coatMap = m.IsKeywordEnabled("_CLEARCOATMAP");
+            copy.coat = !copy.glass && !unlit && (coatMap || m.IsKeywordEnabled("_CLEARCOAT")) && Number(m, s_coat, 0) > 0;
+            CoreUtils.SetKeyword(twin, "FB_COAT", copy.coat);
+            if (copy.coat)
+            {
+                twin.SetTexture(s_coatMap, Or(coatMap ? Map(m, s_coatMap) : null, Texture2D.whiteTexture));
+                twin.SetFloat(s_coat, m.GetFloat(s_coat));
+                twin.SetFloat(s_coatSmoothness, Number(m, s_coatSmoothness, 1));
+            }
+            if (copy.glass)
+            {
+                CoreUtils.SetKeyword(twin, "FB_DETAIL", false);
+                twin.SetFloat(s_ior, m.GetFloat(s_ior));
+                twin.SetFloat(s_thin, Number(m, s_thin, 0));
+                twin.SetFloat(s_glassDepth, Number(m, s_glassDepth, 0.1f));
+                twin.SetFloat(s_caustics, copy.focuses ? 1 : 0);
+                twin.SetFloat(s_smoothness, Number(m, s_smoothness, 1));
+                return;
+            }
+            if (!Twin.IsUrps(shader) || !urpNames)
                 copy.Draw(m, unlit);
+            copy.FindGlow(unlit);
         }
+
+        // Only copy what the Inspector of URP's Lit has turned on.
+        static void CopyDetail(Material m, Material twin)
+        {
+            bool scaled = m.IsKeywordEnabled("_DETAIL_SCALED"), detail = scaled || m.IsKeywordEnabled("_DETAIL_MULX2");
+            Texture height = m.IsKeywordEnabled("_PARALLAXMAP") ? Map(m, s_parallaxMap) : null;
+            bool any = m.HasTexture(s_detailMap) && (detail || height != null);
+            CoreUtils.SetKeyword(twin, "FB_DETAIL", any);
+            if (!any)
+                return;
+            twin.SetTexture(s_detailMask, Or(Map(m, s_detailMask), Texture2D.whiteTexture));
+            twin.SetTexture(s_detailMap, Or(m.GetTexture(s_detailMap), Texture2D.linearGrayTexture));
+            twin.SetTextureScale(s_detailMap, m.GetTextureScale(s_detailMap));
+            twin.SetTextureOffset(s_detailMap, m.GetTextureOffset(s_detailMap));
+            twin.SetTexture(s_detailNormal, Or(Map(m, s_detailNormal), Texture2D.normalTexture));
+            twin.SetTexture(s_parallaxMap, Or(height, Texture2D.blackTexture));
+            twin.SetVector(s_detail, new Vector4(detail ? 1 : 0, scaled ? Number(m, s_detailScale, 1) : 1, Number(m, s_detailNormalScale, 1),
+                height != null ? Number(m, s_parallax, 0) : 0));
+        }
+
+        static Texture Or(Texture map, Texture otherwise) => map != null ? map : otherwise;
 
         static readonly int s_srcBlend = Shader.PropertyToID("_SrcBlend"), s_dstBlend = Shader.PropertyToID("_DstBlend");
 
@@ -577,25 +1030,33 @@ namespace FrameBoost
             return l.useColorTemperature && GraphicsSettings.lightsUseColorTemperature ? c * Mathf.CorrelatedColorTemperatureToRGB(l.colorTemperature) : c;
         }
 
+        public static float Indirect(Light l) => l != null ? Mathf.Max(0, l.bounceIntensity) : 1;
+
         void UpdateLights(CommandBuffer cmd, Light sun, Camera camera)
         {
             LightCount = 0;
+            Cookies.Begin();
+            SunCookie = Cookies.Add(sun, true, cmd);
+            LeastIndirectBaked = 1;
+            LeastIndirect = Mathf.Min(1, Indirect(sun));
             if (_lights.Length > MaxLights)
             {
                 if (_lightOrder.Length != _lights.Length)
                     _lightOrder = new float[_lights.Length];
                 Vector3 eye = camera.transform.position;
                 for (int i = 0; i < _lights.Length; i++)
-                    _lightOrder[i] = _lights[i] == null || !_lights[i].isActiveAndEnabled ? float.MaxValue : _lights[i].type == LightType.Directional ? float.MinValue : Vector3.Distance(_lights[i].transform.position, eye) - _lights[i].range;
+                    _lightOrder[i] = _lights[i] == null || !_lights[i].isActiveAndEnabled ? float.MaxValue
+                        : _lights[i].type == LightType.Directional ? float.MinValue : Vector3.Distance(_lights[i].transform.position, eye) - _lights[i].range;
                 Array.Sort(_lightOrder, _lights);
             }
-            bool quadratic = GraphicsSettings.TryGetRenderPipelineSettings(out UnityEngine.Rendering.Universal.URPLightFalloffSettings falloff) && falloff.lightFalloffMode == UnityEngine.Rendering.Universal.LightFalloffMode.Quadratic;
+            bool quadratic = GraphicsSettings.TryGetRenderPipelineSettings(out UnityEngine.Rendering.Universal.URPLightFalloffSettings falloff)
+                && falloff.lightFalloffMode == UnityEngine.Rendering.Universal.LightFalloffMode.Quadratic;
             foreach (Light l in _lights)
             {
                 if (l == null || l == sun || !l.isActiveAndEnabled || l.intensity <= 0 || LightCount == MaxLights)
                     continue;
                 Transform t = l.transform;
-                var d = new LightData { color = LightColor(l), attenuation = new Vector4(0, 0, 0, 1) };
+                var d = new LightData { color = LightColor(l), attenuation = new Vector4(0, 0, 0, 1), indirect = Indirect(l) };
                 d.color.w = l.shadows != LightShadows.None ? 1 : 0;
                 Vector3 back = -t.forward;
                 if (l.type == LightType.Directional)
@@ -606,11 +1067,12 @@ namespace FrameBoost
                     d.position.w = 1;
                     d.direction = back;
                     d.attenuation.x = 1f / Mathf.Max(0.0001f, l.range * l.range);
-                    d.attenuation.y = quadratic ? 1 / 0.36f : 0; // UniversalRenderPipelineCore.cs, GetPunctualLightDistanceAttenuation
+                    d.attenuation.y = quadratic ? 1 / 0.36f : 0; // same as GetPunctualLightDistanceAttenuation in UniversalRenderPipelineCore.cs
                     if (l.type == LightType.Spot)
                     {
-                        // As in UniversalRenderPipelineCore.cs, GetSpotAngleAttenuation.
-                        float outer = Mathf.Cos(Mathf.Deg2Rad * Mathf.Max(l.spotAngle, 2.6f) * 0.5f), inner = Mathf.Cos(Mathf.Deg2Rad * l.innerSpotAngle * 0.5f);
+                        // same as GetSpotAngleAttenuation in UniversalRenderPipelineCore.cs
+                        float outer = Mathf.Cos(Mathf.Deg2Rad * Mathf.Max(l.spotAngle, 2.6f) * 0.5f),
+                            inner = Mathf.Cos(Mathf.Deg2Rad * l.innerSpotAngle * 0.5f);
                         float scale = 1f / Mathf.Max(0.001f, inner - outer);
                         d.attenuation.z = scale;
                         d.attenuation.w = -outer * scale;
@@ -626,9 +1088,18 @@ namespace FrameBoost
                 }
                 else
                     continue;
+                if (l.type is not (LightType.Rectangle or LightType.Disc))
+                    d.right.w = Cookies.Add(l, false, cmd);
                 d.direction.w = l.bakingOutput.isBaked && l.bakingOutput.lightmapBakeType == LightmapBakeType.Baked ? 1 : 0;
+                LeastIndirect = Mathf.Min(LeastIndirect, d.indirect);
+                if (d.direction.w > 0)
+                    LeastIndirectBaked = Mathf.Min(LeastIndirectBaked, d.indirect);
                 _lightData[LightCount++] = d;
             }
+            Cookies.End(cmd);
+            // Don't remove this. With exactly one light, that light goes out after a while on an RTX 4090. A second black light fixes it.
+            if (LightCount == 1)
+                _lightData[LightCount++] = default;
             cmd.SetBufferData(_lightBuffer, _lightData, 0, 0, Mathf.Max(1, LightCount));
         }
     }

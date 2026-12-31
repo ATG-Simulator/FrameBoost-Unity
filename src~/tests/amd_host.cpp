@@ -1,13 +1,13 @@
-// Messages from the D3D12 debug layer count as failures. How to build and run it: Documentation~/TESTING.md.
+// Tests FrameBoostNrAmd.dll without Unity. Documentation~/TESTING.md says how to build it.
 //
-// amd_host.exe <dll> <folder with dlssnr-amd> <adapter index> <mode> [frames] [w h]
-//   refuse    not an RX 9000: it has to say why, and leave every frame as it is
-//   run       the network runs, the same input gives the same picture twice, intensity 0 gives the input back
-//   motion    a moving picture with its motion vectors looks like a still one, with reversed vectors it doesn't
-//   stress    size changes, 1 to 10 passes, extreme settings, close and open again
-//   quit      the process ends while the network is still being built (after [frames] frames)
-//   close     Close while it is being built returns soon, and Open works again
-//   control   a wrong barrier on purpose, the debug layer has to report it
+// amd_host.exe <dll> <folder with dlssnr-amd> <number of the graphics card> <mode> [frames] [w h]
+//   refuse    for all cards that are no RX 9000: it has to say why and leave the picture alone
+//   run       same input = same picture, and intensity 0 changes nothing
+//   motion    a moving picture has to look like a still one, with wrong motion it must not
+//   stress    new sizes, 1 to 10 passes, extreme settings, close and open again
+//   quit      the program ends while it is still loading
+//   close     closing while it loads has to be quick, and opening again has to work
+//   control   does something wrong on purpose, the test has to notice it
 #include "../src/fb_nr_amd_abi.h"
 #include <d3d12sdklayers.h>
 #include <dxgi1_6.h>
@@ -36,7 +36,7 @@ static float Half(uint16_t h)
     const float v = e == 31 ? (m ? NAN : INFINITY) : e ? std::ldexp(1024.f + m, e - 25) : std::ldexp((float)m, -24);
     return h & 0x8000 ? -v : v;
 }
-static uint16_t ToHalf(float v) // only right for small numbers
+static uint16_t ToHalf(float v) // only for small numbers
 {
     uint16_t s = v < 0 ? 0x8000 : 0;
     v = std::fabs(v);
@@ -85,7 +85,8 @@ struct Pixels { UINT w, h, channels; std::vector<uint16_t> v; };
 static void Transfer(ID3D12Resource* tex, Pixels& p, bool upload)
 {
     const UINT row = (p.w * p.channels * 2 + 255) & ~255u;
-    ID3D12Resource* buf = Make(upload ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_READBACK, Buf((UINT64)row * p.h), upload ? D3D12_RESOURCE_STATE_GENERIC_READ : D3D12_RESOURCE_STATE_COPY_DEST);
+    ID3D12Resource* buf = Make(upload ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_READBACK, Buf((UINT64)row * p.h), upload
+        ? D3D12_RESOURCE_STATE_GENERIC_READ : D3D12_RESOURCE_STATE_COPY_DEST);
     char* mem = nullptr;
     const D3D12_RANGE none{};
     if (upload)
@@ -99,7 +100,8 @@ static void Transfer(ID3D12Resource* tex, Pixels& p, bool upload)
     g_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a));
     g_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, a, nullptr, IID_PPV_ARGS(&l));
     D3D12_RESOURCE_BARRIER b{};
-    b.Transition = {tex, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON, upload ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_COPY_SOURCE};
+    b.Transition = {tex, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON, upload ? D3D12_RESOURCE_STATE_COPY_DEST
+        : D3D12_RESOURCE_STATE_COPY_SOURCE};
     l->ResourceBarrier(1, &b);
     D3D12_TEXTURE_COPY_LOCATION t{}, m{};
     t.pResource = tex; t.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -159,7 +161,7 @@ struct Scene
     void Motion(float right, float down)
     {
         Pixels m{rw, rh, 2, std::vector<uint16_t>((size_t)rw * rh * 2)};
-        for (size_t i = 0; i < m.v.size(); i += 2) { m.v[i] = ToHalf(right / w); m.v[i + 1] = ToHalf(down / h); } // like Unity: current - previous
+        for (size_t i = 0; i < m.v.size(); i += 2) { m.v[i] = ToHalf(right / w); m.v[i + 1] = ToHalf(down / h); } // like Unity: now minus before
         Transfer(motion, m, true);
     }
     int Frame(uint32_t index, Pixels* in = nullptr) { return Frame(index, Picture(w, h, (int)(index % 60) * 4), in); }
@@ -266,7 +268,8 @@ int wmain(int argc, wchar_t** argv)
             s.f.reset = 1;
             index = 6000; CHECK(s.Frame(index, &in) == kFbNrAmdRan); a = s.Read();
             index = 6060; CHECK(s.Frame(index) == kFbNrAmdRan); b = s.Read();
-            printf("     changed by at most %.4f, first pixels %.4f %.4f %.4f -> %.4f %.4f %.4f\n", Difference(in, a), Half(in.v[0]), Half(in.v[1]), Half(in.v[2]), Half(a.v[0]), Half(a.v[1]), Half(a.v[2]));
+            printf("     changed by at most %.4f, first pixels %.4f %.4f %.4f -> %.4f %.4f %.4f\n", Difference(in, a), Half(in.v[0]),
+                Half(in.v[1]), Half(in.v[2]), Half(a.v[0]), Half(a.v[1]), Half(a.v[2]));
             CHECK(Finite(a));
             CHECK(a.v != in.v);
             CHECK(a.v == b.v);
@@ -282,7 +285,7 @@ int wmain(int argc, wchar_t** argv)
         else if (mode == L"motion")
         {
             CHECK(WaitReady(s, index, 600) == kFbNrAmdRan);
-            // {movement x, y, vectors x, y}
+            // x and y of the picture, x and y of the motion
             const int cases[5][4] = {{0, 0, 0, 0}, {24, 0, 24, 0}, {24, 0, -24, 0}, {0, 12, 0, 12}, {0, 12, 0, -12}};
             Pixels out[5];
             for (int i = 0; i < 5; ++i)

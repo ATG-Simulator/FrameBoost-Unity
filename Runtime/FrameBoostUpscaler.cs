@@ -1,5 +1,5 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
-// URP calls RecordRenderGraph where its own upscalers run: before Motion Blur, Bloom and tone mapping.
+// Adds DLSS and FSR to URP's own list of upscalers. URP runs them before Motion Blur, Bloom and tone mapping.
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
@@ -11,14 +11,14 @@ namespace FrameBoost
 #endif
     static class RegisterFrameBoost
     {
-        // URP makes its list when the pipeline starts, so register as early as Unity's own upscalers do.
+        // URP reads its list at the very start, so we have to be early.
         static RegisterFrameBoost() => Register();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register() => UpscalerRegistry.Register<FrameBoostUpscaler>(FrameBoostUpscaler.Id, "FrameBoost");
     }
 
-    // URP has one instance for all cameras. Without a FrameBoostCamera (someone chose it in the URP asset) it does nothing.
+    // Does nothing if a camera has no FrameBoostCamera.
 #if UNITY_EDITOR
     [UpscalerSupportedBuildTarget(UnityEditor.BuildTarget.StandaloneWindows64, graphicsDeviceTypes = new[] { GraphicsDeviceType.Direct3D12 })]
 #endif
@@ -29,9 +29,9 @@ namespace FrameBoost
         public override string upscalerId => Id;
         public override string name => "FrameBoost";
         public override bool isTemporal => true;
-        public override bool supportsSharpening => true; // or URP sharpens a second time
+        public override bool supportsSharpening => true; // or URP sharpens the picture again
 
-        // URP warns every frame when a temporal upscaler has none. Ours is in the plugin.
+        // Empty, but URP logs a warning in every frame without it.
         sealed class Context : IUpscalerContext
         {
             public Vector2Int createdForDisplayResolution { get; set; }
@@ -46,8 +46,8 @@ namespace FrameBoost
         public override UpscalerResolutionInfo GetResolutionInfo(Vector2Int displayResolution, UpscalerOptions options) =>
             UpscalerResolutionInfo.Fixed(FrameBoostCamera.Rendering != null ? FrameBoostCamera.Rendering.RenderSize : displayResolution);
 
-        // Halton(2,3) with 8 * scale^2 steps, as the DLSS and FSR guides say, and at least 16 (DLSS guide). Starts at 1 because index 0
-        // is the corner.
+        // Moves the picture by less than a pixel, a bit different in every frame (Halton sequence). NVIDIA wants at least 16 steps.
+        // We start at 1, because 0 would be the corner of the pixel.
         public override void CalculateJitter(int frameIndex, float upscaleRatio, out Vector2 jitter, out bool allowScaling)
         {
             allowScaling = false;
@@ -56,7 +56,7 @@ namespace FrameBoost
             jitter = FrameBoostCamera.Rendering != null ? new Vector2(HaltonSequence.Get(i, 2) - 0.5f, HaltonSequence.Get(i, 3) - 0.5f) : Vector2.zero;
         }
 
-        // The formula from AMD's upscaler guide: log2(render / display) - 1.
+        // from AMD's guide: log2(render / display) - 1
         public override float CalculateMipBias(Vector2Int preUpscaleResolution, Vector2Int postUpscaleResolution) =>
             FrameBoostCamera.Rendering != null && FrameBoostRuntime.Settings.applyMipBias
                 ? Mathf.Log((float)preUpscaleResolution.x / postUpscaleResolution.x, 2f) - 1f

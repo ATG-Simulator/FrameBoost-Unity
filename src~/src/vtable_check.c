@@ -1,4 +1,4 @@
-/* Fails the build if the v-table slots in fb_dxgi.cpp are wrong. Compiled by build.bat but not linked. */
+/* build.bat compiles this to check the numbers in fb_dxgi.cpp. If one is wrong, the build stops. */
 #define CINTERFACE
 #define COBJMACROS
 #include <stddef.h>

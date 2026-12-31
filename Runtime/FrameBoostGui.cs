@@ -1,6 +1,6 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
-// IMGUI calls OnGUI several times per frame (layout, input, repaint) and wants the same controls each time. So a widget always
-// makes the same GUILayout calls, draws only on Repaint, and returns the new value without applying it.
+// The buttons and sliders of the menu.
+// Unity calls OnGUI several times per frame and wants the same controls every time, so every control always does its GUILayout call.
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -21,7 +21,7 @@ namespace FrameBoost
         public static readonly Color Warn = Hex(0xFFB020);
         public static readonly Color Bad = Hex(0xFF5468);
 
-        /// <summary>1 = the size at 1080p.</summary>
+        /// <summary>1 at 1080p.</summary>
         public float Scale { get; private set; }
         public GUISkin Skin { get; private set; }
 
@@ -71,7 +71,7 @@ namespace FrameBoost
             SmallDimRight = MakeText(12, TextDim);
             SmallDimRight.alignment = TextAnchor.MiddleRight;
             SmallWrap = MakeText(12, Text);
-            SmallWrap.wordWrap = true; // needs its own style, IMGUI measures the wrapping during layout
+            SmallWrap.wordWrap = true; // Unity needs its own style for text with line breaks
             Big = MakeText(34, Text, FontStyle.Bold);
             BigUnit = MakeText(13, TextDim);
             SectionTitle = MakeText(11, TextDim, FontStyle.Bold);
@@ -102,7 +102,7 @@ namespace FrameBoost
             Field.padding = new RectOffset(Px(10), Px(10), Px(6), Px(6));
             Field.fixedHeight = Px(30);
 
-            // IMGUI finds the thumb by its name in the skin, so change it in place.
+            // IMGUI finds this one by name, so we change the original.
             Skin.verticalScrollbar.normal.background = Rounded(Hex(0x000000, 0f), 3);
             Skin.verticalScrollbar.fixedWidth = Px(6);
             Skin.verticalScrollbar.border = Border(3);
@@ -143,13 +143,12 @@ namespace FrameBoost
             };
         }
 
-        // Corner radius plus one pixel, this part of Rounded() is not stretched.
+        // the round corner plus one pixel, this part doesn't stretch
         RectOffset Border(int radius)
         {
             int b = Px(radius) + 1;
             return new RectOffset(b, b, b, b);
         }
-
 
         public Texture2D Rounded(Color fill, float radius, Color border = default, float borderWidth = 0f)
         {
@@ -158,7 +157,7 @@ namespace FrameBoost
             if (_rounded.TryGetValue(key, out Texture2D cached) && cached != null)
                 return cached;
 
-            // d is the distance to the edge, negative inside. 0.5 - d gives a soft edge one pixel wide.
+            // d = distance to the edge, negative inside. This gives a soft edge.
             int size = r * 2 + 4;
             float bw = borderWidth * Scale;
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
@@ -219,13 +218,12 @@ namespace FrameBoost
         {
             if (!_anim.TryGetValue(id, out float v))
                 v = target;
-            // OnGUI runs several times per frame, move only once.
+            // OnGUI runs several times per frame, but we want to move only once.
             if (Event.current == null || Event.current.type == EventType.Repaint)
                 v = Mathf.MoveTowards(v, target, Time.unscaledDeltaTime * 8f);
             _anim[id] = v;
             return v;
         }
-
 
         public void Section(string title)
         {
@@ -239,8 +237,11 @@ namespace FrameBoost
             GUILayout.BeginHorizontal();
             GUILayout.BeginVertical();
             GUILayout.Label(label, GUI.enabled ? Label : LabelDim);
+            bool now = GUI.enabled;
+            GUI.enabled = prevEnabled; // gray text that says why you can't click it
             if (!string.IsNullOrEmpty(hint))
                 GUILayout.Label(hint, Note);
+            GUI.enabled = now;
             GUILayout.EndVertical();
             GUILayout.FlexibleSpace();
             Rect r = GUILayoutUtility.GetRect(Px(44), Px(24), GUILayout.Width(Px(44)), GUILayout.Height(Px(24)));
@@ -314,7 +315,9 @@ namespace FrameBoost
             GUILayout.BeginHorizontal();
             GUILayout.Label(label, GUI.enabled ? Label : LabelDim);
             GUILayout.FlexibleSpace();
+            GUI.enabled = prevEnabled;
             GUILayout.Label(format(value), SmallDim);
+            GUI.enabled = prevEnabled && enabled;
             GUILayout.EndHorizontal();
 
             Rect r = GUILayoutUtility.GetRect(0, Px(22), GUILayout.ExpandWidth(true), GUILayout.Height(Px(22)));
@@ -327,7 +330,7 @@ namespace FrameBoost
             var thumbStyle = new GUIStyle { fixedWidth = thumb, fixedHeight = thumb };
             var k = new Rect(r.x + t * (r.width - thumb), r.center.y - thumb * 0.5f, thumb, thumb);
             Fill(k, Text, 9);
-            // Only change the value when the user moves the slider. Otherwise opening a tab would round values set by a script.
+            // Only take the new value if the user moved the slider. Or it would round numbers that a script has set.
             bool changedBefore = GUI.changed;
             GUI.changed = false;
             float v = GUI.HorizontalSlider(r, value, min, max, sliderStyle, thumbStyle);
@@ -360,7 +363,7 @@ namespace FrameBoost
             GUILayout.BeginHorizontal();
             GUILayout.Label(key, SmallDim, GUILayout.Width(Px(150)));
             Color prev = SmallWrap.normal.textColor;
-            SmallWrap.normal.textColor = valueColor ?? Text; // read when the label is drawn, so this is safe
+            SmallWrap.normal.textColor = valueColor ?? Text;
             GUILayout.Label(string.IsNullOrEmpty(value) ? "—" : value, SmallWrap);
             SmallWrap.normal.textColor = prev;
             GUILayout.EndHorizontal();
@@ -374,7 +377,7 @@ namespace FrameBoost
             Note.normal.textColor = prev;
         }
 
-        /// <summary>Width at 1080p, 0 = fit the text.</summary>
+        /// <summary>width: in pixels at 1080p, 0 = as wide as the text</summary>
         public bool Button(string text, float width = 0f)
         {
             var content = new GUIContent(text);

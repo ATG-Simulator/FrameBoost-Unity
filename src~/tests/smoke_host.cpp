@@ -1,7 +1,5 @@
-// Run it in a folder without the NVIDIA and AMD DLLs, because it expects them to be missing. How to build it:
-// Documentation~/TESTING.md.
-//
-// smoke_host.exe [path to GfxPluginFrameBoost.dll], returns 0 when everything passed.
+// Tests the start of the plugin. Run it in a folder without NVIDIA's and AMD's DLLs, they have to be missing here.
+// Documentation~/TESTING.md says how to build it. Returns 0 if everything is fine.
 #include "fb.h"
 #include <cstdio>
 #include <string>

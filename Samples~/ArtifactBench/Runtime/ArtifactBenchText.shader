@@ -1,4 +1,4 @@
-// Text that geometry can hide. Unity's own text shader draws on top of everything.
+// Unity's own text shader draws over everything. This one can be hidden by other objects.
 Shader "FrameBoost/Samples/ArtifactBenchText"
 {
     Properties

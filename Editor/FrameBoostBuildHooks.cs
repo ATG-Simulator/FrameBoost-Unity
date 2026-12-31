@@ -1,5 +1,5 @@
-// The plugin reads FrameBoost.boot.cfg when the game starts (LoadStartupConfig in fb_util.cpp). A player's own choice in
-// %LOCALAPPDATA%\FrameBoost\<exe>.cfg wins over it.
+// Writes FrameBoost.boot.cfg into the build. The plugin reads this file when the game starts.
+// If the player picks something else in the menu, that wins. It is saved in %LOCALAPPDATA%\FrameBoost\<exe>.cfg.
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -48,7 +48,7 @@ namespace FrameBoost.Editor
                 return;
             }
 
-            // Unity can reuse the list of preloaded plugins from an older build. It is in this file, except in compressed builds.
+            // Unity sometimes reuses this file from an older build. Then our plugin is missing in it and doesn't load at startup.
             string managers = Path.Combine(Path.GetDirectoryName(outputPath) ?? "", exeName + "_Data", "globalgamemanagers");
             if (File.Exists(managers) && !Encoding.ASCII.GetString(File.ReadAllBytes(managers)).Contains(Path.GetFileNameWithoutExtension(PluginFileName)) &&
                 FrameBoostSetup.FindPluginImporter() is { isPreloaded: true })
@@ -63,7 +63,7 @@ namespace FrameBoost.Editor
             cfg.AppendLine("ffx=" + (s.enableFsr ? 1 : 0));
             cfg.AppendLine("allow_ota=" + (s.allowOta ? 1 : 0));
             cfg.AppendLine("verbose_log=" + (s.verboseLog ? 1 : 0));
-            // Streamline wants a project id because FrameBoost has no NVIDIA application id.
+            // NVIDIA asks for a project id, so we use Unity's.
             cfg.AppendLine("project_id=" + PlayerSettings.productGUID.ToString("D"));
             cfg.AppendLine("engine_version=" + Application.unityVersion);
 
@@ -85,15 +85,18 @@ namespace FrameBoost.Editor
             AddDlss5ForAmd(pluginDir, s.dlss5ForAmd);
 
             string[] NotBuilt(string[] files) => files.Where(f => !File.Exists(Path.Combine(pluginDir, f))).ToArray();
-            string[] missing = NotBuilt(FrameBoostSetup.RuntimeFiles), nvidia = NotBuilt(FrameBoostSetup.NvidiaFiles), rays = NotBuilt(FrameBoostSetup.NvidiaRayFiles);
+            string[] missing = NotBuilt(FrameBoostSetup.RuntimeFiles), nvidia = NotBuilt(FrameBoostSetup.NvidiaFiles),
+                rays = NotBuilt(FrameBoostSetup.NvidiaRayFiles);
             if (missing.Length > 0)
                 Debug.LogWarning("[FrameBoost] Files missing from the build: " + string.Join(", ", missing) + ". Reinstall the package.");
             if (nvidia.Length == FrameBoostSetup.NvidiaFiles.Length)
                 Debug.Log("[FrameBoost] This build has FSR only: NVIDIA's files were removed from the package (see README.md).");
             else if (nvidia.Length > 0)
-                Debug.LogWarning("[FrameBoost] NVIDIA files missing from the build: " + string.Join(", ", nvidia) + ". README.md explains how to put them back.");
+                Debug.LogWarning("[FrameBoost] NVIDIA files missing from the build: " + string.Join(", ", nvidia)
+                    + ". README.md explains how to put them back.");
             else if (rays.Length > 0 && FrameBoostRayTracingSetup.IsOn)
-                Debug.LogWarning("[FrameBoost] No DLSS Ray Reconstruction in this build, files missing: " + string.Join(", ", rays) + ". README.md explains how to put them back.");
+                Debug.LogWarning("[FrameBoost] No DLSS Ray Reconstruction in this build, files missing: " + string.Join(", ", rays)
+                    + ". README.md explains how to put them back.");
         }
 
         static void AddDlss5ForAmd(string pluginDir, bool wanted)

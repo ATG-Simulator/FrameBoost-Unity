@@ -93,7 +93,7 @@ namespace FrameBoost.Samples
             if (_tourStation >= 0) TourUpdate(dt);
         }
 
-        // The offset depends only on _camTime and starts at zero, so every run looks the same.
+        // Only depends on the time, so every run looks the same.
         void ApplyCamera()
         {
             if (benchCamera == null || stations == null || stations.Length == 0) return;
@@ -132,7 +132,6 @@ namespace FrameBoost.Samples
             }
             benchCamera.transform.SetPositionAndRotation(pos, rot);
         }
-
 
         public void StartTour()
         {
@@ -183,7 +182,6 @@ namespace FrameBoost.Samples
             if (_quitAfterTour) Application.Quit();
         }
 
-
         void OnGUI()
         {
             Event e = Event.current;
@@ -194,7 +192,8 @@ namespace FrameBoost.Samples
             }
             if (!showOverlay || e.type != EventType.Repaint || stations == null || stations.Length == 0) return;
 
-            _box ??= new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, wordWrap = true, richText = true, fontSize = 13, normal = { textColor = Color.white } };
+            _box ??= new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, wordWrap = true, richText = true, fontSize = 13,
+                normal = { textColor = Color.white } };
             ArtifactBenchStation s = stations[_index];
             string tour = _tourStation >= 0 ? $"   <color=#ffcc44>TOUR {_tourStation + 1}/{stations.Length}</color>" : "";
             string text =

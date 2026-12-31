@@ -9,8 +9,7 @@ using UnityEngine.Rendering.Universal;
 
 namespace FrameBoost.Editor
 {
-    // Unity removes a variant when all strippers agree. This one disagrees when a variant has one of our keywords and URP would keep the
-    // same variant without it.
+    // Unity throws away shader variants that it thinks nobody uses. Ray tracing needs some of them, so we keep those.
     sealed class FrameBoostRayTracingStripper : IShaderVariantStripper, IShaderVariantStripperScope
     {
         const string Screen = "_MAIN_LIGHT_SHADOWS_SCREEN";
@@ -19,7 +18,7 @@ namespace FrameBoost.Editor
 
         IShaderVariantStripper[] _others;
 
-        // Not in CanRemoveVariant: if no other stripper is active, a yes from there would remove every variant.
+        // Don't move this check into CanRemoveVariant. If we are the only stripper, that would remove every variant.
         public bool active => EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64 && FrameBoostRayTracingSetup.IsOn;
 
         public void BeforeShaderStripping(Shader shader)
@@ -39,18 +38,21 @@ namespace FrameBoost.Editor
 
         public bool CanRemoveVariant(Shader shader, ShaderSnippetData pass, ShaderCompilerData variant)
         {
-            // FrameBoostRayMaterial.cs draws the materials of other shaders with their Meta pass.
-            if (pass.passType == PassType.Meta && !shader.name.StartsWith("Universal Render Pipeline/"))
+            // For shaders that aren't from URP we draw the material with one of its own passes, see FrameBoostRayMaterial.cs.
+            if (pass.passType == PassType.Meta && !Twin.IsUrps(shader))
                 return variant.shaderKeywordSet.IsEnabled(new ShaderKeyword("EDITOR_VISUALIZATION"));
             ShaderKeywordSet set = variant.shaderKeywordSet;
             bool Has(string name) => shader.keywordSpace.FindKeyword(name).isValid && set.IsEnabled(shader.keywordSpace.FindKeyword(name));
+            if (!Twin.IsUrps(shader) && shader.FindPassTagValue((int)pass.pass.SubshaderIndex, (int)pass.pass.PassIndex,
+                Twin.LightMode).name == Twin.SurfacePass && !Twin.CameraKeywords.Any(Has))
+                return false;
             bool shadows = Has(Screen);
             string[] ours = s_keywords.Where(Has).ToArray();
             if (!shadows && ours.Length == 0)
                 return true;
             if (ours.Contains(s_keywords[0]) && ours.Contains(s_keywords[1]))
                 return true;
-            // The set is a reference to the variant itself, so every change is taken back at the end.
+            // This is the real variant and not a copy, so put everything back.
             foreach (string name in ours)
                 set.Disable(new ShaderKeyword(shader, name));
             if (shadows)

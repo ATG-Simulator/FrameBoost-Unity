@@ -11,7 +11,7 @@ using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 using Random = System.Random;
 
-#pragma warning disable UAL0010, UAL0013 // Unity 6.7: static values are kept between Play sessions; every Build() sets them all again
+#pragma warning disable UAL0010, UAL0013 // Build() sets all of these again
 
 namespace FrameBoost.Samples
 {
@@ -39,7 +39,8 @@ namespace FrameBoost.Samples
                 }
 
             string[] asm = AssetDatabase.FindAssets("FrameBoost.Samples.ArtifactBench t:AssemblyDefinitionAsset");
-            string runtimeAsmdef = Array.Find(Array.ConvertAll(asm, g => AssetDatabase.GUIDToAssetPath(g)), p => p.EndsWith("/Runtime/FrameBoost.Samples.ArtifactBench.asmdef"));
+            string runtimeAsmdef = Array.Find(Array.ConvertAll(asm, g => AssetDatabase.GUIDToAssetPath(g)),
+                p => p.EndsWith("/Runtime/FrameBoost.Samples.ArtifactBench.asmdef"));
             s_root = Path.GetDirectoryName(Path.GetDirectoryName(runtimeAsmdef)).Replace('\\', '/');
             s_gen = s_root + "/Generated";
             foreach (string sub in new[] { "", "/Textures", "/Materials", "/Meshes" })
@@ -133,13 +134,15 @@ namespace FrameBoost.Samples
                 for (int k = 0; k < 12; k++)
                 {
                     float d = 0.2f * Mathf.Pow(0.6f, k);
-                    Prim(PrimitiveType.Cylinder, $"Pole {d * 1000f:F1}mm", bay, new Vector3(-8f + k * 1.45f, 3f, 5f), Vector3.zero, new Vector3(d, 3f, d), mWire);
+                    Prim(PrimitiveType.Cylinder, $"Pole {d * 1000f:F1}mm", bay, new Vector3(-8f + k * 1.45f, 3f, 5f), Vector3.zero,
+                        new Vector3(d, 3f, d), mWire);
                 }
                 Label(bay, "poles 200 mm -> 0.7 mm", new Vector3(3f, 0.7f, 4.5f), 0.08f);
                 for (int k = 0; k < 6; k++)
                 {
                     float d = 0.04f * Mathf.Pow(0.7f, k);
-                    Prim(PrimitiveType.Cylinder, $"Wire {d * 1000f:F1}mm", bay, new Vector3(0f, 9.5f + k * 0.6f, 12f), new Vector3(0f, 0f, 90f), new Vector3(d, 20f, d), mWire);
+                    Prim(PrimitiveType.Cylinder, $"Wire {d * 1000f:F1}mm", bay, new Vector3(0f, 9.5f + k * 0.6f, 12f), new Vector3(0f, 0f, 90f),
+                        new Vector3(d, 20f, d), mWire);
                 }
                 Transform tower = Group("Lattice tower", bay, new Vector3(10f, 0f, 7f));
                 for (int leg = 0; leg < 4; leg++)
@@ -149,12 +152,15 @@ namespace FrameBoost.Samples
                 }
                 for (int k = 0; k < 12; k++)
                 {
-                    Prim(PrimitiveType.Cube, "Brace", tower, new Vector3(0f, 0.5f + k, -0.6f), new Vector3(0f, 0f, k % 2 == 0 ? 45f : -45f), new Vector3(0.02f, 1.7f, 0.02f), mWire);
-                    Prim(PrimitiveType.Cube, "Brace", tower, new Vector3(-0.6f, 0.5f + k, 0f), new Vector3(k % 2 == 0 ? 45f : -45f, 0f, 0f), new Vector3(0.02f, 1.7f, 0.02f), mWire);
+                    Prim(PrimitiveType.Cube, "Brace", tower, new Vector3(0f, 0.5f + k, -0.6f), new Vector3(0f, 0f, k % 2 == 0 ? 45f : -45f),
+                        new Vector3(0.02f, 1.7f, 0.02f), mWire);
+                    Prim(PrimitiveType.Cube, "Brace", tower, new Vector3(-0.6f, 0.5f + k, 0f), new Vector3(k % 2 == 0 ? 45f : -45f, 0f, 0f),
+                        new Vector3(0.02f, 1.7f, 0.02f), mWire);
                 }
                 Material mChain = Mat("ChainLink", Color.white, chain, new Vector2(6f, 2f), mode: 1, smoothness: 0.6f, metallic: 0.8f);
                 Prim(PrimitiveType.Quad, "Chain-link fence (front)", bay, new Vector3(-4f, 1.5f, 1f), Vector3.zero, new Vector3(9f, 3f, 1f), mChain);
-                Prim(PrimitiveType.Quad, "Chain-link fence (back)", bay, new Vector3(-4f, 1.5f, 1f), new Vector3(0f, 180f, 0f), new Vector3(9f, 3f, 1f), mChain);
+                Prim(PrimitiveType.Quad, "Chain-link fence (back)", bay, new Vector3(-4f, 1.5f, 1f), new Vector3(0f, 180f, 0f),
+                    new Vector3(9f, 3f, 1f), mChain);
                 stations.Add(Station(benchGo, "Thin geometry", "Poles, wires and braces thinner than a pixel: broken or vanishing lines, stair-stepping, " +
                     "shimmer when (nearly) still, flicker of the chain-link fence (alpha test). Try Drift and PanSlow.",
                     new Vector3(x, 1.7f, -7f), new Vector3(x, 4f, 8f), ArtifactBench.CameraMotion.Drift, 15f));
@@ -180,13 +186,16 @@ namespace FrameBoost.Samples
                     for (int col = 0; col < 6; col++)
                     {
                         float smooth = 0.75f + 0.05f * col, metal = row % 2;
-                        Material m = Mat($"Sphere_r{row}_s{smooth:F2}", row < 2 ? Gray(0.9f) : new Color(0.9f, 0.7f, 0.3f), smoothness: smooth, metallic: metal);
-                        Prim(PrimitiveType.Sphere, $"Sphere s{smooth:F2} m{metal}", bay, new Vector3(-9f + col * 0.9f, 0.4f + row * 0.9f, 4f), Vector3.zero, Vector3.one * 0.7f, m);
+                        Material m = Mat($"Sphere_r{row}_s{smooth:F2}", row < 2 ? Gray(0.9f) : new Color(0.9f, 0.7f, 0.3f), smoothness: smooth,
+                            metallic: metal);
+                        Prim(PrimitiveType.Sphere, $"Sphere s{smooth:F2} m{metal}", bay, new Vector3(-9f + col * 0.9f, 0.4f + row * 0.9f, 4f),
+                            Vector3.zero, Vector3.one * 0.7f, m);
                     }
                 Material mBumps = Mat("GlossyBumps", Gray(0.7f), smoothness: 0.95f, metallic: 0.9f, normal: bumps, tiling: new Vector2(3f, 1.5f));
                 Prim(PrimitiveType.Quad, "Glossy bump plate", bay, new Vector3(3f, 2f, 6f), Vector3.zero, new Vector3(8f, 4f, 1f), mBumps);
                 Prim(PrimitiveType.Cube, "Glossy bump floor", bay, new Vector3(3f, 0.02f, 2f), Vector3.zero, new Vector3(8f, 0.04f, 4f), mBumps);
-                var cap = Prim(PrimitiveType.Capsule, "Spinning chrome capsule", bay, new Vector3(9.5f, 1.5f, 4f), new Vector3(0f, 0f, 30f), new Vector3(0.8f, 1.2f, 0.8f), mMetal);
+                var cap = Prim(PrimitiveType.Capsule, "Spinning chrome capsule", bay, new Vector3(9.5f, 1.5f, 4f), new Vector3(0f, 0f, 30f),
+                    new Vector3(0.8f, 1.2f, 0.8f), mMetal);
                 Motion(cap, ArtifactBenchMotion.Kind.Spin, Vector3.up, 25f, 0f);
                 var lamp = new GameObject("Orbiting point light");
                 lamp.transform.SetParent(bay, false);
@@ -209,7 +218,8 @@ namespace FrameBoost.Samples
                 Motion(fan.gameObject, ArtifactBenchMotion.Kind.Spin, Vector3.forward, 540f, 0f);
                 Prim(PrimitiveType.Cylinder, "Hub", fan, Vector3.zero, new Vector3(90f, 0f, 0f), new Vector3(0.3f, 0.1f, 0.3f), mMetal);
                 for (int b = 0; b < 4; b++)
-                    Prim(PrimitiveType.Cube, "Blade", fan, Quaternion.Euler(0f, 0f, b * 90f) * new Vector3(0f, 0.8f, 0f), new Vector3(0f, 0f, b * 90f), new Vector3(0.18f, 1.4f, 0.02f), mBright);
+                    Prim(PrimitiveType.Cube, "Blade", fan, Quaternion.Euler(0f, 0f, b * 90f) * new Vector3(0f, 0.8f, 0f),
+                        new Vector3(0f, 0f, b * 90f), new Vector3(0.18f, 1.4f, 0.02f), mBright);
                 Transform wheel = Group("Wagon wheel", bay, new Vector3(-3f, 3.2f, 8f));
                 Motion(wheel.gameObject, ArtifactBenchMotion.Kind.Spin, Vector3.forward, 120f, 0f);
                 for (int s = 0; s < 24; s++)
@@ -227,7 +237,8 @@ namespace FrameBoost.Samples
                 Prim(PrimitiveType.Sphere, "Bob", pend, new Vector3(0f, -5.2f, 0f), Vector3.zero, Vector3.one * 0.6f, mMetal);
                 var orbiter = Prim(PrimitiveType.Sphere, "Fast orbiter", bay, new Vector3(-3f, 3.2f, 7.5f), Vector3.zero, Vector3.one * 0.25f, mBright);
                 Motion(orbiter, ArtifactBenchMotion.Kind.Orbit, Vector3.forward, 1.5f, 1.7f);
-                stations.Add(Station(benchGo, "Motion and ghosting", "Trails behind the fan blades, spokes and orbiter; the lower slider has NO object motion " +
+                stations.Add(Station(benchGo, "Motion and ghosting",
+                    "Trails behind the fan blades, spokes and orbiter; the lower slider has NO object motion " +
                     "vectors and should ghost (control), the upper one should not. Try Strafe and PanFast for camera motion.",
                     new Vector3(x, 3f, -6f), new Vector3(x, 3.5f, 8f), ArtifactBench.CameraMotion.Still, 14f));
             }
@@ -239,20 +250,23 @@ namespace FrameBoost.Samples
                 Material mGlass = Mat("Glass", new Color(0.6f, 0.8f, 1f, 0.25f), mode: 3, smoothness: 0.95f);
                 Material mTint = Mat("TintedFade", new Color(1f, 0.3f, 0.2f, 0.4f), mode: 2);
                 Prim(PrimitiveType.Quad, "Glass pane", bay, new Vector3(-6f, 2.5f, 8f), Vector3.zero, new Vector3(4f, 5f, 1f), mGlass);
-                var slidingGlass = Prim(PrimitiveType.Quad, "Sliding tinted pane", bay, new Vector3(-1f, 2.5f, 9f), Vector3.zero, new Vector3(2.5f, 4f, 1f), mTint);
+                var slidingGlass = Prim(PrimitiveType.Quad, "Sliding tinted pane", bay, new Vector3(-1f, 2.5f, 9f), Vector3.zero,
+                    new Vector3(2.5f, 4f, 1f), mTint);
                 Motion(slidingGlass, ArtifactBenchMotion.Kind.Oscillate, Vector3.right, 0.2f, 3f);
                 Material mSpark = ParticleMat("Sparks", puff, additive: true);
                 Material mSmoke = ParticleMat("Smoke", puff, additive: false);
                 Particles(bay, "Sparks (no motion vectors)", new Vector3(-8f, 0.5f, 5f), mSpark, 300f, 1.2f, 6f, 0.06f, 1f, 15f, new Color(1f, 0.6f, 0.2f));
                 Particles(bay, "Smoke", new Vector3(-3.5f, 0.3f, 5f), mSmoke, 25f, 5f, 0.9f, 1.4f, -0.05f, 20f, new Color(0.6f, 0.6f, 0.6f, 0.5f));
                 Material mScreen = Mat("ScrollingScreen", Color.white, gratings, emission: Color.white * 0.8f, emissionTex: gratings);
-                var screen = Prim(PrimitiveType.Quad, "Scrolling screen (UV animation)", bay, new Vector3(5f, 3f, 8f), Vector3.zero, new Vector3(4.8f, 2.7f, 1f), mScreen);
+                var screen = Prim(PrimitiveType.Quad, "Scrolling screen (UV animation)", bay, new Vector3(5f, 3f, 8f), Vector3.zero,
+                    new Vector3(4.8f, 2.7f, 1f), mScreen);
                 Motion(screen, ArtifactBenchMotion.Kind.ScrollUV, new Vector3(1f, 0f, 0f), 0.05f, 0f);
                 Label(bay, "texture scrolls, geometry still: no motion vectors", new Vector3(5f, 4.6f, 7.9f), 0.07f);
                 Material mBlink = Mat("Blink", Color.black, emission: new Color(0.2f, 1f, 0.3f));
                 for (int k = 0; k < 4; k++)
                 {
-                    var b = NoShadow(Prim(PrimitiveType.Cube, "Blinking light", bay, new Vector3(9.5f, 1f + k * 1.2f, 8f), Vector3.zero, Vector3.one * 0.35f, mBlink));
+                    var b = NoShadow(Prim(PrimitiveType.Cube, "Blinking light", bay, new Vector3(9.5f, 1f + k * 1.2f, 8f), Vector3.zero,
+                        Vector3.one * 0.35f, mBlink));
                     Motion(b, ArtifactBenchMotion.Kind.Blink, Vector3.up, 1f + k, 6f);
                 }
                 stations.Add(Station(benchGo, "Transparency and particles", "Smearing / trails of sparks and smoke (no motion vectors, no reactive mask), " +
@@ -297,19 +311,22 @@ namespace FrameBoost.Samples
                 Material mFirefly = Mat("Firefly", Color.black, emission: new Color(1f, 0.85f, 0.4f) * 30f);
                 for (int k = 0; k < 80; k++)
                 {
-                    var f = NoShadow(Prim(PrimitiveType.Sphere, "Firefly", bay, new Vector3(-10f + 20f * (float)rng.NextDouble(), 0.5f + 7f * (float)rng.NextDouble(), 3f + 9f * (float)rng.NextDouble()),
+                    var f = NoShadow(Prim(PrimitiveType.Sphere, "Firefly", bay,
+                        new Vector3(-10f + 20f * (float)rng.NextDouble(), 0.5f + 7f * (float)rng.NextDouble(), 3f + 9f * (float)rng.NextDouble()),
                         Vector3.zero, Vector3.one * (0.01f + 0.03f * (float)rng.NextDouble()), mFirefly));
                     if (k % 3 == 0) Motion(f, ArtifactBenchMotion.Kind.Orbit, Vector3.up, 0.1f + 0.2f * (float)rng.NextDouble(), 0.3f).phase = k;
                 }
                 Material mNeonA = Mat("NeonCyan", Color.black, emission: new Color(0.1f, 0.9f, 1f) * 8f);
                 Material mNeonB = Mat("NeonMagenta", Color.black, emission: new Color(1f, 0.1f, 0.8f) * 8f);
                 for (int k = 0; k < 6; k++)
-                    NoShadow(Prim(PrimitiveType.Cube, "Neon strip", bay, new Vector3(-9f + k * 0.35f, 3f, 11f), new Vector3(0f, 0f, 20f), new Vector3(0.02f + 0.01f * k, 5f, 0.02f), k % 2 == 0 ? mNeonA : mNeonB));
-                var neonSpin = NoShadow(Prim(PrimitiveType.Cube, "Spinning neon bar", bay, new Vector3(6f, 4f, 10f), Vector3.zero, new Vector3(0.04f, 4f, 0.04f), mNeonB));
+                    NoShadow(Prim(PrimitiveType.Cube, "Neon strip", bay, new Vector3(-9f + k * 0.35f, 3f, 11f), new Vector3(0f, 0f, 20f),
+                        new Vector3(0.02f + 0.01f * k, 5f, 0.02f), k % 2 == 0 ? mNeonA : mNeonB));
+                var neonSpin = NoShadow(Prim(PrimitiveType.Cube, "Spinning neon bar", bay, new Vector3(6f, 4f, 10f), Vector3.zero,
+                    new Vector3(0.04f, 4f, 0.04f), mNeonB));
                 Motion(neonSpin, ArtifactBenchMotion.Kind.Spin, Vector3.forward, 90f, 0f);
                 Material mGradient = Mat("DarkGradient", Color.white, gradient);
                 Prim(PrimitiveType.Quad, "Dark gradient (banding)", bay, new Vector3(0f, 1f, 13.7f), Vector3.zero, new Vector3(16f, 1.6f, 1f), mGradient);
-                Label(bay, "0 -> 25% grey, 8-bit sRGB", new Vector3(0f, 2f, 13.6f), 0.07f, Gray(0.6f));
+                Label(bay, "0 -> 25% gray, 8-bit sRGB", new Vector3(0f, 2f, 13.6f), 0.07f, Gray(0.6f));
                 stations.Add(Station(benchGo, "HDR and emissive", "Sub-pixel very bright fireflies popping in and out (flicker), thin neon strips " +
                     "breaking up, trails on the spinning neon bar, banding or noise in the dark gradient, exposure / tone changes.",
                     new Vector3(x, 2.5f, -5f), new Vector3(x, 3f, 8f), ArtifactBench.CameraMotion.Drift, 12f));
@@ -319,15 +336,18 @@ namespace FrameBoost.Samples
                 Transform bay = Bay(9, "Depth and sky", null, out float x);
                 float[] far = { 300f, 800f, 2000f };
                 for (int k = 0; k < far.Length; k++)
-                    Prim(PrimitiveType.Cube, $"Far block {far[k]} m", bay, new Vector3(-30f + k * 30f, far[k] * 0.02f, far[k]), new Vector3(0f, 30f, 0f), Vector3.one * far[k] * 0.04f, mWall);
+                    Prim(PrimitiveType.Cube, $"Far block {far[k]} m", bay, new Vector3(-30f + k * 30f, far[k] * 0.02f, far[k]),
+                        new Vector3(0f, 30f, 0f), Vector3.one * far[k] * 0.04f, mWall);
                 for (int k = 0; k < 7; k++)
-                    Prim(PrimitiveType.Cylinder, "Antenna", bay, new Vector3(-12f + k * 4f, 10f, 20f + k * 6f), Vector3.zero, new Vector3(0.05f, 10f, 0.05f), mWire);
+                    Prim(PrimitiveType.Cylinder, "Antenna", bay, new Vector3(-12f + k * 4f, 10f, 20f + k * 6f), Vector3.zero,
+                        new Vector3(0.05f, 10f, 0.05f), mWire);
                 for (int k = 0; k < 6; k++)
                 {
                     Prim(PrimitiveType.Cylinder, "Trunk", bay, new Vector3(-10f + k * 4f, 2f, 30f), Vector3.zero, new Vector3(0.15f, 2f, 0.15f), mWire);
                     Prim(PrimitiveType.Sphere, "Crown", bay, new Vector3(-10f + k * 4f, 5f, 30f), Vector3.zero, Vector3.one * 2.4f, mDark);
                 }
-                Prim(PrimitiveType.Cube, "Near-plane block", bay, new Vector3(-0.9f, 1.2f, -6.3f), new Vector3(0f, 20f, 0f), new Vector3(0.6f, 0.6f, 0.6f), mBright);
+                Prim(PrimitiveType.Cube, "Near-plane block", bay, new Vector3(-0.9f, 1.2f, -6.3f), new Vector3(0f, 20f, 0f),
+                    new Vector3(0.6f, 0.6f, 0.6f), mBright);
                 stations.Add(Station(benchGo, "Depth and sky", "Silhouettes of antennas and trees against the sky, far blocks at 300 / 800 / 2000 m " +
                     "(depth precision, jitter at distance), the block 0.5 m from the camera (near plane), sky edges while panning.",
                     new Vector3(x, 1.7f, -7f), new Vector3(x, 6f, 30f), ArtifactBench.CameraMotion.PanSlow, 30f));
@@ -336,7 +356,7 @@ namespace FrameBoost.Samples
             bench.stations = stations.ToArray();
 
             var lighting = new LightingSettings { name = "ArtifactBench_Lighting", bakedGI = false };
-#if !UNITY_6000_7_OR_NEWER // deprecated in 6000.7, where it is already off by default
+#if !UNITY_6000_7_OR_NEWER // already off in 6000.7
             lighting.realtimeGI = false;
 #endif
             SaveAsset(lighting, s_gen + "/ArtifactBench.lighting");
@@ -346,7 +366,6 @@ namespace FrameBoost.Samples
             EditorSceneManager.SaveScene(scene, scenePath);
             return scenePath;
         }
-
 
         static string ToDisk(string assetPath) => Path.Combine(Path.GetDirectoryName(Application.dataPath), assetPath);
         static Color Gray(float v) => new Color(v, v, v, 1f);
@@ -466,7 +485,7 @@ namespace FrameBoost.Samples
             Motion(go, ArtifactBenchMotion.Kind.Particles, Vector3.up, 0f, 0f);
         }
 
-        // URP Lit. mode: 0 opaque, 1 cutout, 2 fade, 3 transparent (highlights stay bright).
+        // mode: 0 = solid, 1 = with holes, 2 = fade, 3 = see-through with bright highlights
         static Material Mat(string name, Color color, Texture2D tex = null, Vector2? tiling = null, int mode = 0, float smoothness = 0.35f,
             float metallic = 0f, Color? emission = null, Texture2D emissionTex = null, Texture2D normal = null)
         {
@@ -478,7 +497,8 @@ namespace FrameBoost.Samples
             m.SetFloat("_AlphaClip", mode == 1 ? 1f : 0f);
             m.SetFloat("_Surface", mode >= 2 ? 1f : 0f);
             m.SetFloat("_BlendModePreserveSpecular", mode == 3 ? 1f : 0f);
-            m.globalIlluminationFlags = emission.HasValue ? MaterialGlobalIlluminationFlags.RealtimeDirectEmission : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+            m.globalIlluminationFlags = emission.HasValue ? MaterialGlobalIlluminationFlags.RealtimeDirectEmission
+                : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
             if (emission.HasValue) m.SetColor("_EmissionColor", emission.Value);
             if (emissionTex != null) m.SetTexture("_EmissionMap", emissionTex);
             if (normal != null) m.SetTexture("_BumpMap", normal);
@@ -534,9 +554,10 @@ namespace FrameBoost.Samples
         static Texture2D GrassTexture()
         {
             var rng = new Random(7);
-            var blades = new List<Vector4>(); // x centre, width, height, bend
+            var blades = new List<Vector4>(); // x, width, height, bend
             for (int k = 0; k < 14; k++)
-                blades.Add(new Vector4(20f + 216f * (float)rng.NextDouble(), 4f + 6f * (float)rng.NextDouble(), 140f + 110f * (float)rng.NextDouble(), -40f + 80f * (float)rng.NextDouble()));
+                blades.Add(new Vector4(20f + 216f * (float)rng.NextDouble(), 4f + 6f * (float)rng.NextDouble(), 140f
+                    + 110f * (float)rng.NextDouble(), -40f + 80f * (float)rng.NextDouble()));
             return Tex("grass", 256, false, (x, y) =>
             {
                 foreach (Vector4 b in blades)
@@ -555,7 +576,7 @@ namespace FrameBoost.Samples
         {
             const int n = 512;
             var rng = new Random(3);
-            var waves = new List<Vector4>(); // a, b (cycles per tile), amplitude, phase
+            var waves = new List<Vector4>(); // two frequencies, strength, phase
             for (int k = 0; k < 10; k++)
             {
                 int a = rng.Next(-48, 49), b = rng.Next(-48, 49);

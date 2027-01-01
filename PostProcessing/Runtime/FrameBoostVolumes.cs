@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering.PostProcessing;
 
-#pragma warning disable UAL0010, UAL0013 // Unity 6.7: these static values are kept between Play sessions on purpose
+#pragma warning disable UAL0010, UAL0013 // static values stay when Play mode starts again
 
 namespace FrameBoost.PostProcessing
 {
@@ -12,14 +12,14 @@ namespace FrameBoost.PostProcessing
         static readonly HashSet<FrameBoostCamera> s_added = new HashSet<FrameBoostCamera>();
         static Camera[] s_cameras = new Camera[8];
 
-        /// <summary>False for a FrameBoostCamera that was placed by hand.</summary>
+        /// <summary>False for a FrameBoostCamera that was added by hand.</summary>
         public static bool IsManagedByStack(FrameBoostCamera cam) => cam != null && s_added.Contains(cam);
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Install()
         {
-            FrameBoostRuntime.BeforeCameras -= Update; // or we would be subscribed twice when domain reload is off
+            FrameBoostRuntime.BeforeCameras -= Update; // avoids subscribing twice when domain reload is off
             FrameBoostRuntime.BeforeCameras += Update;
         }
 

@@ -1,5 +1,5 @@
-// Order in a frame (see InstallPlayerLoop):
-//   OnFrameStart, scripts and physics, OnSimulationEnd, OnPrepareCameras, cameras render, OnRenderEnd, Present.
+// Settings and public API.
+// Frame order: OnFrameStart, scripts, OnSimulationEnd, OnPrepareCameras, camera rendering, OnUiDrawn, OnRenderEnd, Present.
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -7,17 +7,15 @@ using UnityEngine.LowLevel;
 using UnityEngine.PlayerLoop;
 using UnityEngine.Rendering;
 
-#pragma warning disable UAL0010, UAL0013 // Unity 6.7: these static values are kept between Play sessions on purpose
+#pragma warning disable UAL0010, UAL0013 // static values stay when Play mode starts again
 #if !(UNITY_STANDALONE_WIN || UNITY_EDITOR)
-#pragma warning disable CS0067, CS0169, CS0414, CS0649 // only the Windows code uses these
+#pragma warning disable CS0067, CS0169, CS0414, CS0649 // some fields are only used on Windows
 #endif
 
 namespace FrameBoost
 {
     /// <summary>
-    /// Call <see cref="FrameBoostRuntime.Apply"/> after a change. What really runs also depends on the PC, see
-    /// <see cref="FrameBoostRuntime.EffectiveUpscaler"/>.
-    /// The [Range] values are the slider limits in the menu and the panel.
+    /// All settings. Call <see cref="FrameBoostRuntime.Apply"/> after you change one. The [Range] values are the slider limits in the menu and the panel.
     /// </summary>
     [Serializable]
     public class FrameBoostSettings
@@ -25,16 +23,16 @@ namespace FrameBoost
         public bool autoUpscaler = true;
         public Upscaler upscaler = Upscaler.DLSS;      // used when autoUpscaler is false
         public UpscaleQuality quality = UpscaleQuality.Quality;
-        public DLSSPreset dlssPreset = DLSSPreset.L; // Default is mostly K, which leaves thin trails behind moving edges
+        public DLSSPreset dlssPreset = DLSSPreset.L; // K is NVIDIA's default but ghosts on thin moving edges
         [Range(0, 1)] public float fsrSharpness = 0.3f; // 0 = off
         public bool frameGeneration = false;
-        [Range(2, 6)] public int frameGenMultiplier = 2; // DLSS: limited to what the card can do. FSR: always 2x
+        [Range(2, 6)] public int frameGenMultiplier = 2; // DLSS: limited by the graphics card, FSR: always 2x
         public bool frameGenDynamic = false;
-        [Range(0, 480)] public float frameGenDynamicTargetFps = 0f; // 0 = display refresh rate
+        [Range(0, 480)] public float frameGenDynamicTargetFps = 0f; // 0 = refresh rate of the display
         public ReflexMode reflex = ReflexMode.On;
-        [Range(0, 360)] public float frameLimitFps = 0f; // 0 = unlimited
+        [Range(0, 360)] public float frameLimitFps = 0f; // 0 = no limit
         public bool dlss5 = true;
-        [Range(0, 2)] public float dlss5Intensity = 1f;  // for the DLSS 5 values below, -1 = the model's own default
+        [Range(0, 2)] public float dlss5Intensity = 1f;  // -1 = DLSS 5's own default, for all values below
         [Range(-1, 8)] public int dlss5Style = -1;
         [Range(-1, 4)] public float dlss5LocalStructure = -1f;
         [Range(-1, 4)] public float dlss5LocalTone = -1f;
@@ -42,16 +40,16 @@ namespace FrameBoost
         [Range(0, 8)] public int dlss5Preset = 0;        // needs a restart
         [Range(1, 10)] public int dlss5Passes = 1;
         [Range(-1, 2)] public float dlss5GlobalTone = -1f;
-        [Range(-1, 1)] public int dlss5AutoMask = -1;    // -1 default, 0 off, 1 on
+        [Range(-1, 1)] public int dlss5AutoMask = -1;    // -1 = default, 0 = off, 1 = on
         public bool applyMipBias = true;
-        [Range(-1, 1)] public int hdrInputOverride = -1; // -1 auto, 0 LDR, 1 HDR
+        [Range(-1, 1)] public int hdrInputOverride = -1; // -1 = auto, 0 = LDR, 1 = HDR
         public bool autoExposure = false;
         public bool debugView = false;
 
         public FrameBoostSettings Clone() => (FrameBoostSettings)MemberwiseClone();
     }
 
-    /// <summary>Settings, availability checks and the frame markers. Main thread only.</summary>
+    /// <summary>Public API. Main thread only.</summary>
     public static class FrameBoostRuntime
     {
         const string PrefsKey = "FrameBoost.Settings";
@@ -64,27 +62,25 @@ namespace FrameBoost
         static CommandBuffer s_markerCmd;
         static int s_startupProvider = (int)FrameGenProvider.Auto;
         static int s_startupStreamline = 1, s_startupFfx = 1, s_startupOta, s_startupVerbose;
-        static int s_savedProvider = -1; // -1 = not changed in this session
+        static int s_savedProvider = -1; // -1 = not changed yet
 
-        /// <summary>Call <see cref="Apply"/> after a change. Don't keep a reference, <see cref="ResetToDefaults"/> creates a new object.</summary>
+        /// <summary>The active settings. Don't cache the reference, <see cref="ResetToDefaults"/> replaces the object.</summary>
         public static FrameBoostSettings Settings { get; private set; } = new FrameBoostSettings();
         public static NativeCaps Caps => s_caps;
-        /// <summary>For CommandBuffer.IssuePluginEventAndData. Zero without the plugin.</summary>
+        /// <summary>For CommandBuffer.IssuePluginEventAndData. Zero if the plugin isn't loaded.</summary>
         public static IntPtr RenderEventFunc => s_renderEvent;
         public static uint FrameIndex => s_frameIndex;
 
-        /// <summary>
-        /// Set this to false in menus, loading screens and cut-scenes to pause frame generation. NVIDIA's DLSS-G guide asks for it.
-        /// </summary>
+        /// <summary>Set to false in menus, loading screens and cutscenes to pause Frame Generation.</summary>
         public static bool GameplayFrames { get; set; } = true;
 
-        /// <summary>One line from the native plugin. Level: 0 info, 1 warning, 2 error.</summary>
+        /// <summary>Raised for every plugin message. Level: 0 = info, 1 = warning, 2 = error.</summary>
         public static event Action<int, string> NativeLog;
-        /// <summary>The last 200 plugin messages, starting with "I ", "W " or "E ".</summary>
+        /// <summary>The last 200 messages, prefixed with "I ", "W " or "E ".</summary>
         public static readonly List<string> RecentLog = new List<string>();
 
         static bool s_resetRequested;
-        /// <summary>Call this after a camera cut or a teleport, or the old picture smears into the new one.</summary>
+        /// <summary>Call after a camera cut or teleport. Otherwise the previous frames smear into the new one.</summary>
         public static void RequestHistoryReset() => s_resetRequested = true;
         internal static bool ConsumeReset()
         {
@@ -93,7 +89,7 @@ namespace FrameBoost
             return r;
         }
 
-        // In the Editor this follows the build target, so Play mode shows what the other platforms get.
+        // In the Editor this checks the build target, so Play mode behaves like the selected platform.
         internal static bool OnWindows =>
 #if UNITY_STANDALONE_WIN
             Application.platform is RuntimePlatform.WindowsPlayer or RuntimePlatform.WindowsEditor;
@@ -104,13 +100,10 @@ namespace FrameBoost
         public static bool NativeReady => s_nativeLoaded && s_caps.isD3D12 != 0;
         public static bool IsEditor => s_caps.isEditor != 0;
         public static SwapchainKind Swapchain => (SwapchainKind)s_caps.swapchainKind;
-        /// <summary>
-        /// DLSS, Reflex and DLSS 5 need this. It is false when the plugin was loaded after Unity made its swap chain
-        /// ("Load on startup" is off).
-        /// </summary>
+        /// <summary>True if NVIDIA Streamline owns the swap chain, which DLSS, Reflex and DLSS 5 require. Needs "Load on startup" on the plugin.</summary>
         public static bool StreamlineOwnsPresent => Swapchain == SwapchainKind.Streamline || Swapchain == SwapchainKind.StreamlineOverFSR;
 
-        // 0 in the *Support fields means supported (sl::Result).
+        // 0 means supported
         public static bool DlssAvailable => NativeReady && s_caps.dlssSupport == 0 && StreamlineOwnsPresent;
         public static bool FsrAvailable => NativeReady && s_caps.ffxLoaded != 0;
         public static bool DlssgAvailable => NativeReady && s_caps.fgProviderActive == (int)FrameGenProvider.DLSSG;
@@ -119,11 +112,11 @@ namespace FrameBoost
         public static bool ReflexAvailable => NativeReady && s_caps.vendorId == 0x10DE && s_caps.reflexSupport == 0 && StreamlineOwnsPresent;
         public static bool Dlss5Available => Dlss5OnAmd || (NativeReady && StreamlineOwnsPresent && (s_caps.dlssNrSupport == 0 || s_caps.dlssNrBridge != 0));
         /// <summary>
-        /// DLSS 5 on a Radeon RX 9000. Experimental, not tested on a real card yet. Turns false when the card can't run it;
-        /// <see cref="NativeCaps.DlssNrAmdText"/> says why.
+        /// DLSS 5 on a Radeon RX 9000. Experimental.
+        /// If false, <see cref="NativeCaps.DlssNrAmdText"/> has the reason.
         /// </summary>
         public static bool Dlss5OnAmd => NativeReady && s_caps.dlssNrAmdState != 0;
-        /// <summary>Rendered plus generated frames: 2 means 2x. 1 without frame generation.</summary>
+        /// <summary>2 = one generated frame per rendered frame, 1 = no Frame Generation.</summary>
         public static int MaxFrameGenMultiplier => DlssgAvailable ? Mathf.Max(2, s_caps.dlssgMaxFramesToGenerate + 1) : FsrFrameGenAvailable ? 2 : 1;
 
         public static FrameGenProvider StartupProvider => (FrameGenProvider)s_startupProvider;
@@ -174,15 +167,15 @@ namespace FrameBoost
                 Debug.LogWarning("[FrameBoost] GfxPluginFrameBoost.dll not available: " + e.Message);
                 return;
             }
-            s_caps.structSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeCaps>(); // FB_GetCaps refuses a wrong size
+            s_caps.structSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeCaps>(); // checked by the plugin
             RefreshCaps();
             s_markerCmd = new CommandBuffer { name = "FrameBoost markers" };
             InstallPlayerLoop();
-            Apply(); // again, now that the capabilities are known
+            Apply(); // send again, now that the hardware support is known
             Application.quitting += () => PlayerPrefs.Save();
         }
 
-        // FromJsonOverwrite leaves fields alone that an older save doesn't have, so new settings start with their default.
+        // Fields missing from older saves keep their default.
         static void LoadSettings()
         {
             string json = PlayerPrefs.GetString(PrefsKey, "");
@@ -206,7 +199,7 @@ namespace FrameBoost
             Apply();
         }
 
-        /// <summary>Checks the values, sends them to the plugin and saves them. Does nothing on other platforms than Windows.</summary>
+        /// <summary>Validates, applies and saves the settings. Only does something on Windows.</summary>
         public static void Apply()
         {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
@@ -231,7 +224,7 @@ namespace FrameBoost
         static bool s_lastHdr;
         static int s_gameTargetFrameRate = int.MinValue;
 
-        // Reflex limits the frame rate, but only on NVIDIA cards. Without it we use Application.targetFrameRate, which Unity ignores while VSync is on.
+        // Reflex has a frame limiter, but only on NVIDIA. Everywhere else use Unity's, which needs VSync off.
         static void ApplyFrameLimitFallback()
         {
             bool useFallback = OnWindows && Settings.frameLimitFps > 0f && !ReflexAvailable;
@@ -284,7 +277,7 @@ namespace FrameBoost
         }
 #endif
 
-        /// <summary>Saves the frame generation provider for the next start.</summary>
+        /// <summary>Saves the Frame Generation type for the next start.</summary>
         public static void SetStartupProvider(FrameGenProvider provider)
         {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
@@ -307,7 +300,7 @@ namespace FrameBoost
             return display;
         }
 
-        /// <summary>Raised every frame right before the cameras render.</summary>
+        /// <summary>Raised every frame, right before the cameras render.</summary>
         public static event Action BeforeCameras;
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
@@ -342,18 +335,18 @@ namespace FrameBoost
             PlayerLoopSystem root = PlayerLoop.GetCurrentPlayerLoop();
             Insert(ref root, typeof(Initialization), new PlayerLoopSystem { type = typeof(FrameStart), updateDelegate = OnFrameStart }, before: null);
             Insert(ref root, typeof(PostLateUpdate), new PlayerLoopSystem { type = typeof(SimulationEnd), updateDelegate = OnSimulationEnd }, before: null);
-            // Before any OnPreCull, so the order of the components on the camera doesn't matter.
+            // has to run before any OnPreCull, whatever the order of the components on the camera
             Insert(ref root, typeof(PostLateUpdate), new PlayerLoopSystem { type = typeof(PrepareCameras), updateDelegate = OnPrepareCameras },
                 before: typeof(PostLateUpdate.FinishFrameRendering));
             Insert(ref root, typeof(PostLateUpdate), new PlayerLoopSystem { type = typeof(UiDrawn), updateDelegate = OnUiDrawn },
                 before: typeof(PostLateUpdate.PlayerSendFrameComplete));
-            // The render end marker has to come before Present.
+            // has to run before Present
             Insert(ref root, typeof(PostLateUpdate), new PlayerLoopSystem { type = typeof(RenderEnd), updateDelegate = OnRenderEnd },
                 before: typeof(PostLateUpdate.PresentAfterDraw));
             PlayerLoop.SetPlayerLoop(root);
         }
 
-        // before == null: first in the phase. Type not found: last.
+        // before == null inserts it first, an unknown type last
         static void Insert(ref PlayerLoopSystem root, Type phase, PlayerLoopSystem system, Type before)
         {
             for (int i = 0; i < root.subSystemList.Length; i++)
@@ -426,7 +419,7 @@ namespace FrameBoost
             s_frameGenOnNative = generating;
         }
 
-        // For OnDisable: the plugin must let go of the camera's textures before they are released.
+        // The plugin has to release our textures before we destroy them.
         internal static void FrameGenerationOffNow()
         {
             if (!s_frameGenOnNative || s_renderEvent == IntPtr.Zero)

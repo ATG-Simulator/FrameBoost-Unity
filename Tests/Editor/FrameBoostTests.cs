@@ -7,7 +7,7 @@ namespace FrameBoost.Editor.Tests
 {
     public class FrameBoostTests
     {
-        // Same numbers as the static_asserts in src~/src/fb.h.
+        // Same sizes as the static_asserts in src~/src/fb.h.
         [Test]
         public void StructsMatchTheNativePlugin()
         {

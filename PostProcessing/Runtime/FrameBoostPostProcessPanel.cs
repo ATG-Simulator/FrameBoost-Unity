@@ -1,5 +1,5 @@
-// Changes to an effect go to the volume's runtime copy of the profile, never to the profile asset. As in FrameBoostMenu, they wait
-// until the window is drawn.
+// In-game panel for Post Processing v2. Edits the volume's runtime copy of the profile, never the asset.
+// Changes are queued and applied after the window is drawn, as in FrameBoostMenu.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -8,9 +8,9 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.Rendering.PostProcessing;
 
-#pragma warning disable UAL0010, UAL0013 // Unity 6.7: these static values are kept between Play sessions on purpose
+#pragma warning disable UAL0010, UAL0013 // static values stay when Play mode starts again
 #if !(UNITY_STANDALONE_WIN || UNITY_EDITOR)
-#pragma warning disable CS0169 // only the Windows code uses these
+#pragma warning disable CS0169 // only used on Windows
 #endif
 
 namespace FrameBoost.PostProcessing
@@ -33,7 +33,7 @@ namespace FrameBoost.PostProcessing
         static readonly Dictionary<Type, FieldInfo[]> s_fields = new Dictionary<Type, FieldInfo[]>();
         static readonly FieldInfo[] s_settingFields = typeof(FrameBoostSettings).GetFields(BindingFlags.Public | BindingFlags.Instance)
             .OrderBy(f => f.MetadataToken).ToArray();
-        // Changes that make the history useless. Same ones as in FrameBoostMenu.
+        // These settings reset the history, same as in FrameBoostMenu.
         static readonly HashSet<string> s_resetHistory = new HashSet<string>
             { "autoUpscaler", "upscaler", "quality", "dlssPreset", "dlss5", "hdrInputOverride", "autoExposure" };
         static readonly List<PostProcessVolume> s_tmp = new List<PostProcessVolume>();
@@ -84,7 +84,7 @@ namespace FrameBoost.PostProcessing
         public bool Visible { get => false; set { } }
 #endif
 
-        /// <summary>0 Layers, 1 Volumes, 2 Blend.</summary>
+        /// <summary>0 = Layers, 1 = Volumes, 2 = Blend</summary>
         public int Tab
         {
             get => _tab;
@@ -149,12 +149,12 @@ namespace FrameBoost.PostProcessing
         }
 
 
-        /// <summary>The runtime copy if there is one, otherwise the asset. Don't change it.</summary>
+        /// <summary>The runtime copy if there is one, otherwise the asset. Read only.</summary>
         public static PostProcessProfile ProfileOf(PostProcessVolume v) => v == null ? null : v.HasInstantiatedProfile() ? v.profile : v.sharedProfile;
 
         public static PostProcessEffectSettings AddEffect(PostProcessVolume v, Type type)
         {
-            PostProcessProfile p = v.profile; // this makes the runtime copy
+            PostProcessProfile p = v.profile; // creates the runtime copy
             return p.HasSettings(type) ? p.settings.First(s => s.GetType() == type) : p.AddSettings(type);
         }
 
@@ -167,7 +167,7 @@ namespace FrameBoost.PostProcessing
 
         public static void SetVolumeEnabled(PostProcessVolume v, bool on) => v.enabled = on;
 
-        /// <summary>A null value only changes the override tick.</summary>
+        /// <summary>If value is null, only the override state changes.</summary>
         public static bool SetParameter(PostProcessVolume v, Type effectType, string field, bool overrideState, object value)
         {
             PostProcessEffectSettings e = v.profile.settings.FirstOrDefault(s => s.GetType() == effectType);
@@ -209,9 +209,7 @@ namespace FrameBoost.PostProcessing
             s_panelVolumes.Clear();
         }
 
-        /// <summary>
-        /// Sets a field of <see cref="FrameBoostSettings"/> by name and saves it. False if there is no such field or the type is wrong.
-        /// </summary>
+        /// <summary>Sets a field of <see cref="FrameBoostSettings"/> by name and applies it. Returns false if the name or type is wrong.</summary>
         public static bool SetSetting(string field, object value)
         {
             FieldInfo f = typeof(FrameBoostSettings).GetField(field);

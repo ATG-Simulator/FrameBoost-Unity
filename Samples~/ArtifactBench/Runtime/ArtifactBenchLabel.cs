@@ -3,7 +3,7 @@ using UnityEngine;
 namespace FrameBoost.Samples
 {
     /// <summary>
-    /// A dynamic font replaces its texture when it needs new letters. Our label material is not the font's own, so it has to follow.
+    /// Dynamic fonts replace their texture when they need new letters. The labels use their own material, so it has to be updated.
     /// </summary>
     [ExecuteAlways]
     [RequireComponent(typeof(TextMesh))]

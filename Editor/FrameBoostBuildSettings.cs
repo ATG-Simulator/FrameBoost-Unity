@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using UnityEngine;
 
-#pragma warning disable UAL0010, UAL0013 // Unity 6.7: these static values are kept between Play sessions on purpose
+#pragma warning disable UAL0010, UAL0013 // static values stay when Play mode starts again
 
 namespace FrameBoost.Editor
 {

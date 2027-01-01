@@ -1,5 +1,5 @@
-// A fix that changes project settings or reimports something calls GUIUtility.ExitGUI(), because the rest of that OnGUI
-// call would work with old data.
+// Fixes that change project settings or reimport assets call GUIUtility.ExitGUI(), because the rest of that OnGUI call would
+// work with outdated data.
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
@@ -163,7 +163,7 @@ namespace FrameBoost.Editor
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Scene", EditorStyles.boldLabel);
             Camera main = Camera.main;
-            // With Post Processing v2 the volume effect switches FrameBoost on, so look for the effect and not for the component.
+            // With Post Processing v2 the volume effect turns FrameBoost on, so check for the effect instead of the component.
             if (main != null && HasPostProcessLayer(main))
             {
                 Check(StackHasFrameBoostEffect(), "Post Processing stack has the FrameBoost effect",
@@ -223,7 +223,7 @@ namespace FrameBoost.Editor
                 EditorGUILayout.LabelField(help, EditorStyles.wordWrappedMiniLabel);
         }
 
-        // By name, because Post Processing v2 may not be installed.
+        // by name, because Post Processing v2 may not be installed
         static bool HasPostProcessLayer(Camera cam) =>
             cam.GetComponents<MonoBehaviour>().Any(b => b != null && b.GetType().FullName == "UnityEngine.Rendering.PostProcessing.PostProcessLayer");
 

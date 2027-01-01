@@ -1,5 +1,5 @@
-// The network belongs to NVIDIA and isn't in the package, so DLSSNR-AMD's converter takes it from your own nvngx_dlssnr.dll. The
-// result is kept in Library/FrameBoost/dlss5-amd until that file changes.
+// DLSS 5 on AMD needs the network from NVIDIA's DLL, which can't be redistributed. It's extracted from the project's own
+// nvngx_dlssnr.dll and cached in Library/FrameBoost/dlss5-amd until that file changes.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -15,7 +15,7 @@ namespace FrameBoost.Editor
         public const string EngineFile = "FrameBoostNrAmd.dll";
         public const string DataFolder = "dlssnr-amd";
         internal const string Converter = "dlssnr_extract_model.exe";
-        // The first one is faster, but only version 310.9.16 has it. Same order as in src~/amd/fb_nr_amd.cpp.
+        // The first one is faster but only exists in 310.9.16. Keep the order in sync with src~/amd/fb_nr_amd.cpp.
         static readonly string[] Models = { "CC_SMALL_FP8.bin", "CC_SILVER_AARDWOLD.bin" };
         internal static string CacheFolder = "Library/FrameBoost/dlss5-amd";
 
@@ -30,7 +30,7 @@ namespace FrameBoost.Editor
                 Directory.Delete(data, true);
         }
 
-        /// <summary>Returns null when it worked, otherwise the reason.</summary>
+        /// <summary>Returns null on success, otherwise the error message.</summary>
         public static string AddToBuild(string dlss5File, string pluginDir)
         {
             string package = PackageFolder;
@@ -44,7 +44,7 @@ namespace FrameBoost.Editor
                 Copy(file, to + file.Substring(from.Length));
             string model = Models.First(m => File.Exists(Path.Combine(CacheFolder, m)));
             Copy(Path.Combine(CacheFolder, model), Path.Combine(to, model));
-            Copy(Path.Combine(package, EngineFile), Path.Combine(pluginDir, EngineFile)); // last, the plugin checks for it first
+            Copy(Path.Combine(package, EngineFile), Path.Combine(pluginDir, EngineFile)); // last, because the plugin checks for this file first
             return null;
         }
 
@@ -87,7 +87,7 @@ namespace FrameBoost.Editor
         {
             Directory.CreateDirectory(Path.GetDirectoryName(to));
             File.Copy(from, to, true);
-            File.SetAttributes(to, FileAttributes.Normal); // files in Unity's package cache are read-only
+            File.SetAttributes(to, FileAttributes.Normal); // files in the package cache are read-only
         }
     }
 }

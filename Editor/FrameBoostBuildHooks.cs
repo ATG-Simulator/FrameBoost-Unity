@@ -1,5 +1,5 @@
-// The plugin reads FrameBoost.boot.cfg when the game starts (LoadStartupConfig in fb_util.cpp). A player's own choice in
-// %LOCALAPPDATA%\FrameBoost\<exe>.cfg wins over it.
+// Writes FrameBoost.boot.cfg into the build. The plugin reads it at startup.
+// %LOCALAPPDATA%\FrameBoost\<exe>.cfg, written by the in-game menu, overrides it.
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -53,7 +53,7 @@ namespace FrameBoost.Editor
             cfg.AppendLine("ffx=" + (s.enableFsr ? 1 : 0));
             cfg.AppendLine("allow_ota=" + (s.allowOta ? 1 : 0));
             cfg.AppendLine("verbose_log=" + (s.verboseLog ? 1 : 0));
-            // Streamline wants a project id because FrameBoost has no NVIDIA application id.
+            // Streamline requires a project id, Unity's works
             cfg.AppendLine("project_id=" + PlayerSettings.productGUID.ToString("D"));
             cfg.AppendLine("engine_version=" + Application.unityVersion);
 

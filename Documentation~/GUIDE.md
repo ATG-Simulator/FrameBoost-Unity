@@ -1,162 +1,139 @@
-# User guide
+# Guide
 
-How to use FrameBoost after you have installed it. For installing, see the [README](../README.md).
+Covers the menu, Post Processing v2, every setting and the scripting API. For installation see the [README](../README.md#install).
 
-- [In-game menu](#in-game-menu)
+- [The menu](#the-menu)
 - [Post Processing v2](#post-processing-v2)
+- [Settings](#settings)
 - [Scripting](#scripting)
-- [Rules for your scene](#rules-for-your-scene)
-- [Files FrameBoost writes](#files-frameboost-writes)
-- [Problems and fixes](#problems-and-fixes)
+- [Scene requirements](#scene-requirements)
+- [Files written by FrameBoost](#files-written-by-frameboost)
+- [Messages](#messages)
 
-## In-game menu
+## The menu
 
-Add it with **Tools > FrameBoost > Add Menu to Scene** and press **Shift+F10** in Play mode or in your game. The layout follows
-ReShade's overlay.
+Add it with **Tools > FrameBoost > Add Menu to Scene**, then open it with **Shift+F10** in Play mode or in a build.
 
-| Tab | What is in it |
+| Tab | Contents |
 |---|---|
-| **Home** | Presets, and one row per feature with a switch and its settings: Upscaling, DLSS 5, Frame Generation, Reflex and frame limit |
-| **Statistics** | Frame rate, frame-time graph, which upscaler is running, render and output size, graphics card, versions, last error |
-| **Log** | The plugin's log, and **Copy diagnostics** for bug reports |
-| **Settings** | Keys, size of the menu, cursor unlock, upscaler input, auto exposure, debug overlay, reset, defaults |
+| Home | presets, plus one row per feature: Upscaling, DLSS 5, Frame Generation, Reflex + frame limit |
+| Statistics | frame rate, frame time graph, active upscaler, resolutions, graphics card, versions, last error |
+| Log | plugin log and **Copy diagnostics** |
+| Settings | hotkeys, menu size, cursor unlock, upscaler input, auto exposure, debug view, reset and defaults |
 
-The settings on the Home tab:
+Each row on **Home** has a switch. Click the row to expand its settings.
 
-- **Upscaling:** Auto, DLSS, FSR or Off. Quality modes: DLAA / Native AA, Quality, Balanced, Performance, Ultra Performance. DLSS model
-  preset, FSR sharpness and texture LOD bias.
-- **Frame Generation:** the multiplier (up to what the graphics card reports), Dynamic Multi Frame Generation where supported, and which
-  kind to use: Auto, DLSS, FSR or Off. If you change the kind, restart the game, because it is set up together with the game window.
-  DLSS Frame Generation needs Reflex, so FrameBoost switches Reflex on with it. FSR Frame Generation does not need it.
-- **Reflex and frame limit:** Reflex Off, On or On + Boost, a frame limit and VSync. Reflex cannot be off while DLSS Frame Generation is on. The frame limit works on all cards: with Reflex on NVIDIA, with Unity's own limit on others.
+DLSS Frame Generation needs Reflex, so you can't turn Reflex off while it's running. Switching the Frame Generation type (Auto, DLSS, FSR, Off) requires a restart, because it's tied to the swap chain.
 
-Options on the `FrameBoostMenu` component: `toggleKey` and `toggleModifiers`, keys for the next and previous preset (none by
-default), `startVisible`, `uiScale`, `unlockCursorWhileOpen`, `persistAcrossScenes`. The keys work with the Input Manager and with the
-Input System package.
+The **FrameBoostMenu** component has these options: `toggleKey`, `toggleModifiers`, hotkeys for the next and previous preset (unassigned by default), `startVisible`, `uiScale`, `unlockCursorWhileOpen` and `persistAcrossScenes`. Both the old Input Manager and the Input System work.
 
 ## Post Processing v2
 
-This part is only active when the package `com.unity.postprocessing` is installed.
+Only available if the `com.unity.postprocessing` package is installed.
 
-To switch FrameBoost on, use **Tools > FrameBoost > Add FrameBoost to Post Processing Profiles in Scene**, or add the effect
-yourself: **Add effect > FrameBoost > FrameBoost**. FrameBoost then runs on a camera while an active volume with this effect reaches
-it. You do not need to add a component to the camera.
+Turn FrameBoost on with **Tools > FrameBoost > Add FrameBoost to Post Processing Profiles in Scene**, or add the effect to a profile yourself with **Add effect > FrameBoost > FrameBoost**. FrameBoost then runs on every camera that an active volume with this effect reaches. The camera doesn't need a component.
 
-The effect is only an on/off switch. FrameBoost's settings are always in one place, `FrameBoostRuntime.Settings`, and the menu, the panel
-and your code all change the same values.
+The effect is only an on/off switch. All settings are in `FrameBoostRuntime.Settings`, no matter whether they are changed in the menu, in the panel or from a script.
 
-There is also a panel. Add it with **Tools > FrameBoost > Add Post Processing Panel to Scene** and press **Shift+F11** in the game. It
-shows the whole Post Processing setup: cameras, volumes, every effect and the final blended values. You can try out changes there.
-They affect the running game only, never your profile files. FrameBoost's own settings are saved.
+**Tools > FrameBoost > Add Post Processing Panel to Scene** adds a second in-game panel, opened with **Shift+F11**. It shows cameras, volumes, all effects and the final blended values, and lets you change them while the game runs. Changes to effects are temporary and never touch your profile assets. Changes to FrameBoost's own settings are saved.
+
+## Settings
+
+Settings can be changed in the menu or from a script. The table uses the script names.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `autoUpscaler` | `true` | DLSS on NVIDIA RTX cards, FSR on everything else |
+| `upscaler` | `DLSS` | `Off`, `DLSS` or `FSR`. Only read when `autoUpscaler` is false |
+| `quality` | `Quality` | `NativeAA` (best image, called DLAA with DLSS), `Quality`, `Balanced`, `Performance`, `UltraPerformance` (fastest) |
+| `dlssPreset` | `L` | DLSS model: `Default` (NVIDIA's choice), `J`, `K`, `L` or `M` |
+| `fsrSharpness` | `0.3` | 0 to 1, 0 is off. FSR only |
+| `frameGeneration` | `false` | inserts generated frames. With DLSS it also turns on `reflex` |
+| `frameGenMultiplier` | `2` | 2 to 6 with DLSS, depending on the card. FSR is always 2 |
+| `frameGenDynamic` | `false` | DLSS adjusts the multiplier to reach the target frame rate |
+| `frameGenDynamicTargetFps` | `0` | target frame rate. 0 uses the display's refresh rate |
+| `reflex` | `On` | `Off`, `On` or `Boost`. Lowers input latency, NVIDIA only |
+| `frameLimitFps` | `0` | 0 is no limit. Uses Reflex on NVIDIA cards and Unity's limiter on others, which needs VSync off |
+| `applyMipBias` | `true` | keeps textures sharp while upscaling |
+| `hdrInputOverride` | `-1` | upscaler input: -1 automatic, 0 LDR, 1 HDR. Use 1 if your post-processing has no tone mapping |
+| `autoExposure` | `false` | lets the upscaler estimate the exposure itself |
+| `debugView` | `false` | AMD's debug views |
+| `dlss5` | `true` | only has an effect if [`nvngx_dlssnr.dll`](../README.md#dlss-5-optional) is in the build. On AMD it needs an [RX 9000 card](../README.md#dlss-5-on-amd-rx-9000-cards) |
+
+`dlss5Intensity`, `dlss5Style`, `dlss5LocalStructure`, `dlss5LocalTone`, `dlss5SkinStructure`, `dlss5Preset`, `dlss5Passes`, `dlss5GlobalTone` and `dlss5AutoMask` control the look of DLSS 5. NVIDIA hasn't documented them, so expect to experiment. The cost scales with the number of passes.
 
 ## Scripting
-
-Namespace `FrameBoost`, assembly `FrameBoost.Runtime`.
 
 ```csharp
 using FrameBoost;
 
-// Change settings, then call Apply() to use and save them.
+// Change settings, then call Apply.
 FrameBoostSettings s = FrameBoostRuntime.Settings;
-s.autoUpscaler = true;                       // DLSS when available, else FSR
 s.quality = UpscaleQuality.Balanced;
 s.frameGeneration = true;
 FrameBoostRuntime.Apply();
 
-// Tell FrameBoost what your game is doing.
-FrameBoostRuntime.GameplayFrames = !pauseMenuOpen;   // pauses Frame Generation in menus and loading screens
-FrameBoostRuntime.RequestHistoryReset();             // call this on camera cuts and teleports
+// Pause Frame Generation in menus and loading screens.
+FrameBoostRuntime.GameplayFrames = false;
 
-// What is really running.
-Upscaler up = FrameBoostRuntime.EffectiveUpscaler;   // Off, DLSS or FSR
-bool fg = FrameBoostRuntime.EffectiveFrameGeneration;
+// Call after a camera cut or teleport.
+FrameBoostRuntime.RequestHistoryReset();
+
+// The upscaler that is actually running.
+Upscaler now = FrameBoostRuntime.EffectiveUpscaler;
 ```
 
-### `FrameBoostSettings`
+`Apply` also saves the settings as JSON to PlayerPrefs, under `FrameBoost.Settings`. If you use assembly definitions, reference `FrameBoost.Runtime`.
 
-Saved as JSON in PlayerPrefs under `FrameBoost.Settings`.
+Other members of `FrameBoostRuntime`:
 
-| Field | Default | Meaning |
-|---|---|---|
-| `autoUpscaler` | `true` | DLSS when available, otherwise FSR |
-| `upscaler` | `DLSS` | used when `autoUpscaler` is false: `Off`, `DLSS`, `FSR` |
-| `quality` | `Quality` | `NativeAA` (DLAA / Native AA), `Quality`, `Balanced`, `Performance`, `UltraPerformance` |
-| `dlssPreset` | `L` | DLSS model: `Default` (NVIDIA chooses), `J`, `K`, `L`, `M` |
-| `fsrSharpness` | `0.3` | 0 to 1 |
-| `frameGeneration` | `false` | Frame Generation switch. With DLSS, it also switches `reflex` on |
-| `frameGenMultiplier` | `2` | 2 to 6 for DLSS, limited to what the card supports. FSR is always 2 |
-| `frameGenDynamic`, `frameGenDynamicTargetFps` | `false`, `0` | DLSS Dynamic Multi Frame Generation and its target (0 = display refresh rate) |
-| `reflex` | `On` | `Off`, `On`, `Boost` |
-| `frameLimitFps` | `0` | 0 = no limit |
-| `applyMipBias` | `true` | keeps textures sharp while upscaling |
-| `hdrInputOverride` | `-1` | -1 automatic, 0 LDR, 1 HDR upscaler input. Choose 1 if your Post Processing has no tone mapping |
-| `autoExposure` | `false` | let the upscaler work out the exposure |
-| `debugView` | `false` | AMD's debug views |
-| `dlss5` | `true` | DLSS 5, only when your own [`nvngx_dlssnr.dll`](../README.md#dlss-5-optional) is in the build. NVIDIA cards, and [AMD RX 9000 cards](../README.md#dlss-5-on-amd-rx-9000-cards) (not tested yet) |
-| `dlss5Intensity`, `dlss5Style`, `dlss5LocalStructure`, `dlss5LocalTone`, `dlss5SkinStructure`, `dlss5Preset`, `dlss5Passes`, `dlss5GlobalTone`, `dlss5AutoMask` | model's defaults | DLSS 5 controls. NVIDIA has not published what they do in detail. Every extra pass costs about the same time again |
-
-### `FrameBoostRuntime`
-
-| Member | What it does |
+| Name | Description |
 |---|---|
-| `Settings`, `Apply()`, `ResetToDefaults()` | the settings; use and save them; restore the defaults |
-| `GameplayFrames` | set to false in menus and loading screens to pause Frame Generation |
-| `RequestHistoryReset()` | tells the upscaler that the next frame is a cut |
-| `NativeReady`, `IsEditor`, `Caps` | the plugin runs on Direct3D 12; running in the Editor; raw details |
-| `DlssAvailable`, `FsrAvailable`, `DlssgAvailable`, `FsrFrameGenAvailable`, `FrameGenAvailable`, `ReflexAvailable`, `Dlss5Available`, `Dlss5OnAmd` | what works on this computer right now |
-| `EffectiveUpscaler`, `EffectiveFrameGeneration`, `MaxFrameGenMultiplier` | what is really used |
-| `StartupProvider`, `PendingProvider`, `RestartRequired`, `SetStartupProvider(p)` | which Frame Generation this start uses, and the next one |
-| `NativeLog` (event), `RecentLog` | log lines (0 info, 1 warning, 2 error) |
+| `ResetToDefaults()` | restores the default settings |
+| `DlssAvailable`, `FsrAvailable`, `FrameGenAvailable`, `ReflexAvailable`, `Dlss5Available` | whether the feature works on this PC |
+| `DlssgAvailable`, `FsrFrameGenAvailable`, `Dlss5OnAmd` | the same, for one specific type |
+| `EffectiveUpscaler`, `EffectiveFrameGeneration` | what is active right now |
+| `MaxFrameGenMultiplier` | highest multiplier supported on this card |
+| `StartupProvider`, `PendingProvider` | the Frame Generation type of this start and of the next one |
+| `SetStartupProvider(p)`, `RestartRequired` | change the type for the next start, and check whether a change is waiting |
+| `NativeReady`, `IsEditor`, `Caps` | whether the plugin runs on Direct3D 12, whether it runs in the Editor, and the raw capabilities |
+| `RecentLog`, `NativeLog` | recent messages, and an event for new ones (0 = info, 1 = warning, 2 = error) |
 
-### `FrameBoostPresets`
+`FrameBoostPresets` manages the menu's presets: `Save(name)`, `Load(name)`, `Delete(name)`, `Cycle(step)`, `Names`, `Active` and `IsModified`.
 
-`Save(name)`, `Load(name)`, `Delete(name)`, `Cycle(step)`, `Names`, `Active` and `IsModified`: the same presets as in the menu.
+The API compiles on every platform. Outside of Windows `EffectiveUpscaler` is `Off`, every `...Available` property is false, `Apply` does nothing and `GetRenderSize` returns the size you pass in. The exception is `FrameBoostNative`, which only exists in the Editor and in Windows builds.
 
-### Other platforms
+## Scene requirements
 
-Everything in this chapter compiles on every platform. Outside of Windows, `EffectiveUpscaler` is `Off`, all `...Available` values are false, `Apply()` does nothing and
-`GetRenderSize()` returns the size that you give it. `FrameBoostNative`, the direct way into the DLL, exists only in the Editor and in Windows builds.
+- One full-screen camera. If several cameras have FrameBoost, the first one is used. Split screen, render textures and VR aren't supported.
+- No TAA in Post Processing v2. FXAA, SMAA and no anti-aliasing are fine. FrameBoost disables MSAA on its own.
+- **Directly to Camera Target** is off on the Post Process Layer, otherwise FrameBoost's output is discarded.
+- FrameBoost is the last image effect on the camera. With another one after it, DLSS Frame Generation can't detect the UI and its edges flicker more.
+- Moving objects use **Motion Vectors: Per Object Motion**.
+- A custom projection matrix is replaced while upscaling. Physical cameras work.
 
-## Rules for your scene
+UI from Canvas (Screen Space - Overlay), UI Toolkit and IMGUI is drawn after upscaling at full resolution, so it stays sharp.
 
-- Use one full-screen camera. If several cameras have FrameBoost, only the first one uses it. Split screen, rendering to a texture and VR
-  are not supported.
-- That camera has no MSAA. FrameBoost switches it off while it is active.
-- Don't use TAA in Post Processing v2. No anti-aliasing, FXAA and SMAA are fine there.
-- Leave **Directly to Camera Target** off on the Post Process Layer. It throws away FrameBoost's image.
-- Moving objects need **Motion Vectors: Per Object Motion** on their renderer. Without it they can leave trails.
-- Particles and see-through objects can leave faint trails, because they have no motion vectors.
-- If you set your own projection matrix on the camera, it is replaced while upscaling. Physical cameras work.
-- UI stays sharp. Canvas (Screen Space - Overlay), UI Toolkit and IMGUI are drawn after FrameBoost, at full resolution.
-- FrameBoost has to be the last image effect on the camera. If another one comes after it, DLSS Frame Generation does not know where your UI is, and the edges of panels and buttons flicker more.
+## Files written by FrameBoost
 
-## Files FrameBoost writes
-
-| File | What it is |
+| File | Contents |
 |---|---|
-| `<Game>_Data/Plugins/x86_64/FrameBoost.boot.cfg` | start-up defaults, written by the build. You choose them in Setup. |
-| `%LOCALAPPDATA%\FrameBoost\<game>.cfg` | the player's choice of Frame Generation |
-| `%LOCALAPPDATA%\FrameBoost\<game>.log` | the log of the last run |
-| `ProjectSettings/FrameBoostBuildSettings.json` | the build defaults from the Setup window |
+| `%LOCALAPPDATA%\FrameBoost\<game>.log` | log of the last run |
+| `%LOCALAPPDATA%\FrameBoost\<game>.cfg` | the player's Frame Generation type |
+| `<Game>_Data/Plugins/x86_64/FrameBoost.boot.cfg` | build defaults from Setup |
+| `ProjectSettings/FrameBoostBuildSettings.json` | the same, stored in your project |
 
-## Problems and fixes
+## Messages
 
-Start with **Log > Copy diagnostics** in the menu.
-
-| Problem | Likely reason |
+| Message | What to do |
 |---|---|
-| "FrameBoost runs on Windows (x64) only" | You are in Play mode while another platform is chosen in **File > Build Profiles**. Choose Windows. |
-| "The native plugin was not loaded" | The build is not Windows x86_64. |
-| "Direct3D 12 is not the active graphics API" | Direct3D12 is not first in **Player Settings > Graphics APIs for Windows**. Setup can fix this. |
-| DLSS is not available | The menu shows the reason: no NVIDIA RTX card, the driver is too old, or NVIDIA's files were [removed](../README.md#can-i-remove-the-nvidia-files). |
-| Frame Generation is not available | It is set to Off for this start (change it and restart), or Windows' "Hardware-accelerated GPU scheduling" is off. |
-| Frame Generation is on, but nothing is generated | The game window does not have the focus. NVIDIA switches DLSS Frame Generation off then. |
-| DLSS and FSR are missing on some computers only | The [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) is not installed there. |
-| Nothing happens on a camera with Post Processing v2 | No active volume with the FrameBoost effect reaches the camera. The panel (Shift+F11) shows which volumes do. |
-| Build error: several plugins with the same name | The same file is in the project twice. FrameBoost already contains NVIDIA's DLSS and Reflex files, so remove the other copy. |
+| "FrameBoost runs on Windows (x64) only" | Choose Windows in **File > Build Profiles**. |
+| "The native plugin GfxPluginFrameBoost.dll was not loaded" | Build for 64-bit Windows. |
+| "Direct3D 12 is not the active graphics API" | Open Setup, which can fix this. |
+| DLSS is not available | The menu shows the reason: no RTX card, an old driver, or NVIDIA's files were [removed](../README.md#removing-the-nvidia-files). |
+| Nothing happens on a camera with Post Processing v2 | No active volume with the FrameBoost effect reaches it. The panel (**Shift+F11**) shows which ones do. |
+| Build error: several plugins with the same name | The same DLL is in your project twice. FrameBoost already includes NVIDIA's DLSS and Reflex files, so remove the other copies. |
 
-You can ignore these messages. They come from NVIDIA's Streamline and appeared in our tests while everything worked:
+`Invalid backbuffer resource extent`, `unsupported alignment`, `Frame rate over 100.00ms`, `Couldn't lock the mutex on async present` and `Out of order frame` come from NVIDIA's code when Frame Generation starts or stops. They're harmless.
 
-- `Feature 'kFeatureDLSS_NR' was not loaded`: Streamline itself does not run DLSS 5 here. FrameBoost runs it in its own way if you added `nvngx_dlssnr.dll`.
-- `Invalid backbuffer resource extent`, `unsupported alignment`, `Frame rate over 100.00ms`, `Couldn't lock the mutex on async present`,
-  `Out of order frame`: they can appear when DLSS Frame Generation starts or stops.
+`Feature 'kFeatureDLSS_NR' was not loaded` is harmless too. FrameBoost runs DLSS 5 without Streamline.

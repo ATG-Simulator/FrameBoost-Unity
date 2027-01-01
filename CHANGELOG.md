@@ -1,40 +1,54 @@
 # Changelog
 
+## Unreleased
+
+- Rewrote the documentation and code comments. No code changes.
+
 ## 1.1.0
 
-- **New:** cleaner UI with DLSS Frame Generation. FrameBoost now tells DLSS where your UI is, so the edges of panels and buttons flicker much less over a moving picture. It works with Canvas,
-  UI Toolkit and IMGUI, and you do not have to change anything.
-- **Fixed:** changing the DLSS quality while the game was running could log the error `0xbad00005`, and the upscaling was missing for a frame.
-- **Changed:** AMD's files are now from FSR SDK 2.4.0.
+### Added
+
+- DLSS Frame Generation gets a UI mask, so the edges of panels and buttons flicker much less on generated frames. Works with Canvas, UI Toolkit and IMGUI without any setup.
+
+### Changed
+
+- Updated AMD's files to FSR SDK 2.4.0.
+
+### Fixed
+
+- Changing the DLSS quality while the game was running could log error `0xbad00005` and drop upscaling for a frame.
 
 ## 1.0.4
 
-- **Fixed:** the frame limit did nothing on AMD cards, and the menu showed Reflex there as if it worked.
-- **Fixed:** DLSS Frame Generation adds no pictures without Reflex. FrameBoost now switches Reflex on with it, also when a script switches it on. The menu does not let you switch Reflex off
-  as long as DLSS Frame Generation is on.
-- **Changed:** DLSS starts with model L. It leaves fewer trails behind moving things than NVIDIA's own choice, and it is a bit slower. Players who have already started your game keep the
-  model they have. To go back, choose **Default** in the menu, or set `dlssPreset` to `Default` in a script.
-- All licences are in one file now, [LICENSE](LICENSE).
+### Changed
+
+- DLSS model L is the default. It ghosts less than NVIDIA's default but is slightly slower. Saved settings keep their model. To go back, choose **Default** in the menu or set `dlssPreset` to `Default`.
+- DLSS Frame Generation turns Reflex on automatically, also when it's enabled from a script. Reflex can't be turned off in the menu while it's running.
+- All licenses are now in one file, [LICENSE](LICENSE).
+
+### Fixed
+
+- The frame limit had no effect on AMD cards, and the menu showed Reflex as available there.
+- DLSS Frame Generation generated no frames when Reflex was off.
 
 ## 1.0.3
 
-- **Projects for several platforms:** FrameBoost can stay installed when you build for Android, iOS, the web, Linux, macOS or a console. Those builds no longer contain its
-  shaders and its code for Windows. Before, they contained both, and the camera tried to start there.
-- In Play mode, FrameBoost is off while another platform than Windows is chosen in Build Profiles. You see what the other platform gets.
-- Setup shows a build target that is not Windows as a hint, not as an error.
-- The README and the guide now say that DLSS Frame Generation needs Reflex, and in which order to switch them on.
+- FrameBoost can stay installed when you build for Android, iOS, the web, Linux, macOS or consoles. Its shaders and Windows code are no longer included in those builds, and the camera no longer tries to start there.
+- In Play mode, FrameBoost is off while a platform other than Windows is selected in Build Profiles.
+- Setup shows a non-Windows build target as a hint instead of an error.
+- Documented that DLSS Frame Generation requires Reflex.
 
 ## 1.0.2
 
-- DLSS: bright shapes on a dark background are no longer drawn too thin on HDR cameras without Post Processing v2.
-- DLSS 5: thin bright lamps keep more of their light and glow. They lose up to 4 % now, before it was up to 20 %.
-- DLSS 5: dark areas keep their brightness and colour.
-- DLSS Frame Generation: it stays off for a moment when the window size changes, as NVIDIA's guide asks. Before, it came back too early.
+- DLSS: bright details on dark backgrounds keep their shape on HDR cameras without Post Processing v2.
+- DLSS 5: thin bright lamps lose up to 4 % of their light instead of up to 20 %.
+- DLSS 5: dark areas keep their brightness and color.
+- DLSS Frame Generation stays off for a moment after the window is resized, as NVIDIA requires. It used to come back too early.
 
 ## 1.0.1
 
-- The version for the Built-in Render Pipeline now has its own branch, `BiRP`. Install it with this address: `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`
-- Nothing has changed in the code.
+- The Built-in Render Pipeline version now has its own branch, `BiRP`. Install it from `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`
+- No code changes.
 
 ## 1.0.0
 
@@ -42,9 +56,9 @@ First public release.
 
 - AMD FSR upscaling and Frame Generation
 - NVIDIA DLSS, DLAA, DLSS Frame Generation and Reflex
-- DLSS 5 (experimental), with an `nvngx_dlssnr.dll` that you add yourself
-- DLSS 5 on AMD Radeon RX 9000 cards (experimental, not tested on such a card yet), with DLSSNR-AMD by mochizuki0323
-- Works with Mono, IL2CPP and CoreCLR builds
+- DLSS 5 (experimental), with an `nvngx_dlssnr.dll` you provide
+- DLSS 5 on AMD Radeon RX 9000 cards (experimental, untested on that hardware) using DLSSNR-AMD by mochizuki0323
+- Mono, IL2CPP and CoreCLR builds
 - Setup window that checks your project
 - In-game menu, and an optional Post Processing v2 panel
 - "Artifact Bench" sample scene

@@ -4,18 +4,18 @@ using UnityEngine.Rendering.PostProcessing;
 namespace FrameBoost.PostProcessing
 {
     /// <summary>
-    /// An on/off switch: FrameBoost runs on every camera that an active volume with this effect reaches. All other values are in
-    /// <see cref="FrameBoostRuntime.Settings"/>.
+    /// On/off switch for Post Processing v2 volumes. FrameBoost runs on every camera that an active volume with this effect reaches.
+    /// All other settings are in <see cref="FrameBoostRuntime.Settings"/>.
     /// </summary>
     [Serializable]
     [PostProcess(typeof(FrameBoostEffectRenderer), PostProcessEvent.AfterStack, "FrameBoost/FrameBoost", false)]
     public sealed class FrameBoostEffect : PostProcessEffectSettings
     {
-        /// <summary>False, so Post Processing v2 blends the effect but never tries to draw it.</summary>
+        /// <summary>False, so that Post Processing v2 blends this effect but doesn't render it.</summary>
         public override bool IsEnabledAndSupported(PostProcessRenderContext context) => false;
     }
 
-    /// <summary>The PostProcess attribute needs a renderer. This one is never called.</summary>
+    /// <summary>Required by the PostProcess attribute, never called.</summary>
     public sealed class FrameBoostEffectRenderer : PostProcessEffectRenderer<FrameBoostEffect>
     {
         public override void Render(PostProcessRenderContext context) { }

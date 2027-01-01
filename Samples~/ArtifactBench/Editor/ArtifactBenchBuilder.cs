@@ -9,7 +9,7 @@ using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 using Random = System.Random;
 
-#pragma warning disable UAL0010, UAL0013 // Unity 6.7: static values are kept between Play sessions; every Build() sets them all again
+#pragma warning disable UAL0010, UAL0013 // set again by every Build()
 
 namespace FrameBoost.Samples
 {
@@ -333,7 +333,7 @@ namespace FrameBoost.Samples
             bench.stations = stations.ToArray();
 
             var lighting = new LightingSettings { name = "ArtifactBench_Lighting", bakedGI = false };
-#if !UNITY_6000_7_OR_NEWER // deprecated in 6000.7, where it is already off by default
+#if !UNITY_6000_7_OR_NEWER // deprecated in 6000.7, where it's off by default
             lighting.realtimeGI = false;
 #endif
             SaveAsset(lighting, s_gen + "/ArtifactBench.lighting");
@@ -462,7 +462,7 @@ namespace FrameBoost.Samples
             go.GetComponent<ParticleSystemRenderer>().sharedMaterial = mat;
         }
 
-        // Standard shader. mode: 0 opaque, 1 cutout, 2 fade, 3 transparent. Sets the same things as StandardShaderGUI.
+        // For the Standard shader, sets the same values as StandardShaderGUI. mode: 0 = opaque, 1 = cutout, 2 = fade, 3 = transparent
         static Material Mat(string name, Color color, Texture2D tex = null, Vector2? tiling = null, int mode = 0, float smoothness = 0.35f,
             float metallic = 0f, Color? emission = null, Texture2D emissionTex = null, Texture2D normal = null)
         {
@@ -545,7 +545,7 @@ namespace FrameBoost.Samples
         static Texture2D GrassTexture()
         {
             var rng = new Random(7);
-            var blades = new List<Vector4>(); // x centre, width, height, bend
+            var blades = new List<Vector4>(); // center x, width, height, bend
             for (int k = 0; k < 14; k++)
                 blades.Add(new Vector4(20f + 216f * (float)rng.NextDouble(), 4f + 6f * (float)rng.NextDouble(), 140f + 110f * (float)rng.NextDouble(), -40f + 80f * (float)rng.NextDouble()));
             return Tex("grass", 256, false, (x, y) =>

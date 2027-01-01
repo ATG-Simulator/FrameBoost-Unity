@@ -1,13 +1,13 @@
-// Messages from the D3D12 debug layer count as failures. How to build and run it: Documentation~/TESTING.md.
+// Tests FrameBoostNrAmd.dll without Unity. Build steps are in Documentation~/TESTING.md.
 //
-// amd_host.exe <dll> <folder with dlssnr-amd> <adapter index> <mode> [frames] [w h]
-//   refuse    not an RX 9000: it has to say why, and leave every frame as it is
-//   run       the network runs, the same input gives the same picture twice, intensity 0 gives the input back
-//   motion    a moving picture with its motion vectors looks like a still one, with reversed vectors it doesn't
-//   stress    size changes, 1 to 10 passes, extreme settings, close and open again
-//   quit      the process ends while the network is still being built (after [frames] frames)
-//   close     Close while it is being built returns soon, and Open works again
-//   control   a wrong barrier on purpose, the debug layer has to report it
+// amd_host.exe <dll> <folder with dlssnr-amd> <GPU index> <mode> [frames] [w h]
+//   refuse    for cards other than the RX 9000 series: has to give a reason and leave the image unchanged
+//   run       same input gives the same output, and intensity 0 changes nothing
+//   motion    a moving image has to match a still one, and must not match with wrong motion vectors
+//   stress    resizing, 1 to 10 passes, extreme settings, close and reopen
+//   quit      exit while it's still loading
+//   close     closing while it loads has to be quick, and reopening has to work
+//   control   feeds it wrong input on purpose, the test has to notice
 #include "../src/fb_nr_amd_abi.h"
 #include <d3d12sdklayers.h>
 #include <dxgi1_6.h>
@@ -36,7 +36,7 @@ static float Half(uint16_t h)
     const float v = e == 31 ? (m ? NAN : INFINITY) : e ? std::ldexp(1024.f + m, e - 25) : std::ldexp((float)m, -24);
     return h & 0x8000 ? -v : v;
 }
-static uint16_t ToHalf(float v) // only right for small numbers
+static uint16_t ToHalf(float v) // only for small numbers
 {
     uint16_t s = v < 0 ? 0x8000 : 0;
     v = std::fabs(v);
@@ -159,7 +159,7 @@ struct Scene
     void Motion(float right, float down)
     {
         Pixels m{rw, rh, 2, std::vector<uint16_t>((size_t)rw * rh * 2)};
-        for (size_t i = 0; i < m.v.size(); i += 2) { m.v[i] = ToHalf(right / w); m.v[i + 1] = ToHalf(down / h); } // like Unity: current - previous
+        for (size_t i = 0; i < m.v.size(); i += 2) { m.v[i] = ToHalf(right / w); m.v[i + 1] = ToHalf(down / h); } // like Unity: current minus previous
         Transfer(motion, m, true);
     }
     int Frame(uint32_t index, Pixels* in = nullptr) { return Frame(index, Picture(w, h, (int)(index % 60) * 4), in); }
@@ -282,7 +282,7 @@ int wmain(int argc, wchar_t** argv)
         else if (mode == L"motion")
         {
             CHECK(WaitReady(s, index, 600) == kFbNrAmdRan);
-            // {movement x, y, vectors x, y}
+            // image x and y, motion x and y
             const int cases[5][4] = {{0, 0, 0, 0}, {24, 0, 24, 0}, {24, 0, -24, 0}, {0, 12, 0, 12}, {0, 12, 0, -12}};
             Pixels out[5];
             for (int i = 0; i < 5; ++i)

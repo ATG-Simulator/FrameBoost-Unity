@@ -1,5 +1,5 @@
-// The FB_ functions run on Unity's main thread, OnRenderEvent and Present on its render thread. State::lock guards the
-// settings and the caps, which both threads use.
+// The FB_ functions run on Unity's main thread, OnRenderEvent and Present on the render thread.
+// Both use the settings and the caps, so take State::lock first.
 #pragma once
 
 #define WIN32_LEAN_AND_MEAN
@@ -20,62 +20,61 @@
 
 namespace fb
 {
-// Everything from here to Caps has a copy in Runtime/FrameBoostNative.cs, same fields in the same order. Change both together.
+// Everything from here to Caps is mirrored in Runtime/FrameBoostNative.cs. Same fields, same order. Always change both files.
 enum Upscaler : int32_t { kUpscalerOff = 0, kUpscalerDLSS = 1, kUpscalerFSR = 2 };
 enum Quality : int32_t { kQualityNativeAA = 0, kQualityQuality = 1, kQualityBalanced = 2, kQualityPerformance = 3, kQualityUltraPerformance = 4 };
 enum FGProvider : int32_t { kFGProviderOff = 0, kFGProviderAuto = 1, kFGProviderDLSSG = 2, kFGProviderFSR = 3 };
 enum SwapchainKind : int32_t { kSwapNone = 0, kSwapNative = 1, kSwapStreamline = 2, kSwapFFX = 3, kSwapStreamlineOverFFX = 4 };
 
-// Sent by FB_SetSettings. The render thread copies them for every event, so a change may already apply to a frame that
-// started before it. What has to fit one exact frame is in Frame::flags.
+// Set by FB_SetSettings. Can change while a frame is in flight, so anything tied to one frame is in Frame.
 struct Settings
 {
     int32_t upscaler;
     int32_t quality;
     int32_t dlssPreset;          // sl::DLSSPreset, 0 = default
     float   sharpness;           // FSR only, 0 = off
-    int32_t frameGeneration;     // the frame itself decides with kFrameGenerateFrames
+    int32_t frameGeneration;     // kFrameGenerateFrames decides for each frame
     int32_t framesToGenerate;    // 1 = 2x, 2 = 3x and so on
     int32_t fgDynamic;
-    float   fgDynamicTargetFps;  // 0 = display refresh rate
-    int32_t reflexMode;          // 0 off, 1 on, 2 on + boost
-    float   frameLimitFps;       // 0 = unlimited
+    float   fgDynamicTargetFps;  // 0 = refresh rate of the display
+    int32_t reflexMode;          // 0 = off, 1 = on, 2 = on + boost
+    float   frameLimitFps;       // 0 = no limit
     int32_t dlss5;
-    int32_t hdr;                 // the upscaler input is linear HDR. FSR frame generation looks at the back buffer format instead
+    int32_t hdr;                 // only for upscaling
     int32_t autoExposure;
     int32_t debugView;
-    // DLSS 5 (nvngx_bridge.cpp). Negative = the model's default.
-    float   dlss5Intensity;      // 0 = the upscaled picture, 1 = the model's default
+    // DLSS 5, below 0 = default
+    float   dlss5Intensity;      // 0 = no change, 1 = default
     int32_t dlss5Style;
     float   dlss5LocalStructure;
     float   dlss5LocalTone;
-    float   dlss5SkinStructure;  // -1 = follow local structure
+    float   dlss5SkinStructure;  // -1 = same as local structure
     int32_t dlss5Preset;         // read when DLSS 5 starts
-    int32_t dlss5Passes;         // 1..10, each pass works on the result of the one before
+    int32_t dlss5Passes;         // 1 to 10, each pass runs on the result of the previous one
     float   dlss5GlobalTone;
-    int32_t dlss5AutoMask;       // -1 default, 0 off, 1 on
+    int32_t dlss5AutoMask;       // -1 = default, 0 = off, 1 = on
 };
 static_assert(sizeof(Settings) == 92,"Settings layout: update NativeSettings in FrameBoostNative.cs");
 
-// All textures are stored top-down like the back buffer and are in D3D12_RESOURCE_STATE_COMMON between events.
+// All textures are top row first, and in D3D12_RESOURCE_STATE_COMMON between events.
 struct Frame
 {
     uint32_t frameIndex;         // from FB_BeginFrame
-    uint32_t flags;              // FrameFlags
+    uint32_t flags;              // see FrameFlags
     void*    color;              // render size
-    void*    depth;              // render size, R32_FLOAT, raw depth
-    void*    motion;             // render size, RG16_FLOAT, as Unity writes them
+    void*    depth;              // render size, R32_FLOAT
+    void*    motion;             // render size, RG16_FLOAT
     void*    output;             // output size, needs UAV
-    void*    hudless;            // output size, the picture without UI. Only for 8-bit back buffers, otherwise null
-    void*    exposure;           // 1x1, R32_FLOAT, what the tone mapper multiplies the colour with
-    void*    dlss5;              // as output, the picture DLSS 5 changes. C# fills it between the two events. null without DLSS 5
+    void*    hudless;            // output size, the image without UI. 8-bit back buffers only, otherwise null
+    void*    exposure;           // 1x1, R32_FLOAT, always 1
+    void*    dlss5;              // output size, the image that DLSS 5 modifies. null without DLSS 5
     uint32_t renderWidth, renderHeight, outputWidth, outputHeight;
-    float    jitterX, jitterY;   // in pixels, y down, as in the FSR docs
-    float    mvScaleX, mvScaleY; // motion vector * scale = where the pixel was, in UV units
+    float    jitterX, jitterY;   // in pixels, y goes down
+    float    mvScaleX, mvScaleY; // motion * scale = where the pixel was before, in UV
     float    frameTimeMs;
-    float    cameraNear, cameraFar, cameraFovY, cameraAspect; // cameraFovY in radians
+    float    cameraNear, cameraFar, cameraFovY, cameraAspect; // field of view in radians
     float    preExposure;        // always 1
-    float    viewToClip[16];     // the matrices are for row vectors, as Streamline wants them, and without jitter
+    float    viewToClip[16];     // row vectors, no jitter
     float    clipToView[16];
     float    clipToPrevClip[16]; // identity after a reset
     float    prevClipToClip[16];
@@ -85,7 +84,7 @@ struct Frame
 };
 static_assert(sizeof(Frame) == 440, "Frame layout: update NativeFrame in FrameBoostNative.cs");
 
-// Decided on the main thread for exactly this frame. By the time the event runs, the main thread may be a frame ahead.
+// Set on the main thread, for one specific frame.
 enum FrameFlags : uint32_t
 {
     kFrameReset = 1u << 0,
@@ -94,7 +93,7 @@ enum FrameFlags : uint32_t
     kFrameGenerateFrames = 1u << 3,
 };
 
-// What FB_GetCaps returns. -1 means not tried or not asked yet; UnityPluginLoad sets that.
+// -1 = not tried or not queried yet
 struct Caps
 {
     int32_t structSize;
@@ -111,10 +110,10 @@ struct Caps
     int32_t dlssgSupport;
     int32_t reflexSupport;
     int32_t dlssNrSupport;
-    int32_t dlssgMaxFramesToGenerate; // refreshed every 30 presents
+    int32_t dlssgMaxFramesToGenerate; // updated every 30 frames
     int32_t dlssgDynamicSupported;
     int32_t dlssgVsyncSupported;
-    int32_t dlssgStatus;            // sl::DLSSGStatus bits
+    int32_t dlssgStatus;            // bits of sl::DLSSGStatus
     uint32_t dlssgFramesPresented;
     int32_t reflexLowLatencyAvailable;
     uint32_t slVersion[3];
@@ -124,17 +123,17 @@ struct Caps
     int32_t ffxLoaded;
     int32_t ffxUpscalerReady;
     int32_t ffxFgReady;
-    int32_t fgPresenting;           // FSR: switched on. DLSS-G: more frames presented than rendered
+    int32_t fgPresenting;           // FSR: 1 = turned on. DLSS: 1 = generated frames are being presented
     int32_t backbufferFormat;       // DXGI_FORMAT
     uint32_t backbufferWidth, backbufferHeight;
     int32_t lastEvaluateOk;
     uint32_t evaluateFailures;
     char    ffxUpscalerVersion[64];
     char    ffxFgVersion[64];
-    char    adapterName[128];       // the texts are UTF-8 and end with a zero
+    char    adapterName[128];       // all strings are UTF-8
     char    lastError[256];
-    int32_t dlssNrBridge;           // nvngx_dlssnr.dll and the bridge were found
-    int32_t dlssNrLastResult;       // NGX result, 1 = ok
+    int32_t dlssNrBridge;           // 1 = nvngx_dlssnr.dll was found
+    int32_t dlssNrLastResult;       // 1 = ok
     uint32_t dlssNrEvaluations;
     int32_t dlssNrAmdState;         // FbNrAmdState, 0 = can't run
     char    dlssNrAmdText[256];
@@ -143,16 +142,16 @@ static_assert(sizeof(Caps) == 948, "Caps layout: update NativeCaps in FrameBoost
 
 enum LogLevel { kLogInfo = 0, kLogWarn = 1, kLogError = 2 };
 void Log(LogLevel level, const char* fmt, ...);          // thread safe
-void ReportError(const char* fmt, ...);                  // also stored in Caps::lastError
+void ReportError(const char* fmt, ...);                  // also sets Caps::lastError
 std::wstring PluginDirectory();
 std::wstring UserDataDirectory();
 std::string  ExeBaseName();   // UTF-8
 std::wstring ExeBaseNameW();
-bool VerifySignature(const std::wstring& path, const wchar_t* expectedSigner); // Authenticode, plus the signer's name
+bool VerifySignature(const std::wstring& path, const wchar_t* expectedSigner); // checks the signature and the signer
 HMODULE LoadRuntimeDll(const std::wstring& fileName);
 
-// Read once at start: FrameBoost.boot.cfg next to the DLL (written by the build), then the player's own <exe>.cfg.
-// Lines of key=value, # starts a comment.
+// Startup config. First FrameBoost.boot.cfg next to the DLL, then the player's file.
+// One key=value per line, lines starting with # are ignored.
 struct StartupConfig
 {
     int32_t fgProvider = kFGProviderAuto;
@@ -160,7 +159,7 @@ struct StartupConfig
     bool    ffx = true;
     bool    allowOTA = false;
     bool    verboseLog = false;
-    std::string projectId;              // NGX needs one when there is no NVIDIA application id. The build writes the product GUID
+    std::string projectId;              // required by NVIDIA, the build writes Unity's project id
     std::string engineVersion = "6000";
 };
 StartupConfig& Startup();
@@ -169,11 +168,11 @@ bool SaveUserConfig(int32_t fgProvider, bool streamline, bool ffx, bool allowOTA
 
 struct State
 {
-    std::mutex lock;                         // caps and settings, and device/queue while they are being set
+    std::mutex lock;                         // guards caps and settings
     IUnityInterfaces* unity = nullptr;
     IUnityGraphics* graphics = nullptr;
-    IUnityGraphicsD3D12v7* d3d12 = nullptr;  // null while there is no device
-    ID3D12Device* device = nullptr;          // Unity's, we hold no reference
+    IUnityGraphicsD3D12v7* d3d12 = nullptr;  // null if there is no device
+    ID3D12Device* device = nullptr;          // owned by Unity, don't release
     ID3D12CommandQueue* queue = nullptr;     // same
     Caps caps{};
     Settings settings{};
@@ -187,7 +186,7 @@ State& G();
 void QueuePresentFrame(uint32_t frameIndex);
 uint32_t TakePresentFrame();
 
-bool InstallFactoryHooks();              // only in players, before the device exists
+bool InstallFactoryHooks();              // builds only, before Unity creates the window
 void RemoveFactoryHooks();
 
 bool SL_Load();
@@ -196,21 +195,21 @@ void SL_OnDevice(ID3D12Device* device);
 HRESULT SL_UpgradeFactory(IDXGIFactory** factory);       // replaces *factory with Streamline's
 HRESULT SL_UpgradeSwapChain(IDXGISwapChain** swapChain);
 bool SL_DLSSGAvailable();
-void SL_BeginFrame(uint32_t frameIndex); // main thread, waits for Reflex
-void SL_Marker(int marker, uint32_t frameIndex);         // a sl::PCLMarker
-bool SL_ApplySettings(const Settings& s);                // main thread. False when Streamline wasn't ready yet
+void SL_BeginFrame(uint32_t frameIndex); // main thread, Reflex sleeps in here
+void SL_Marker(int marker, uint32_t frameIndex);         // sl::PCLMarker
+bool SL_ApplySettings(const Settings& s);                // main thread, returns false if Streamline isn't ready yet
 bool SL_OptimalRenderSize(int quality, uint32_t outW, uint32_t outH, uint32_t* rw, uint32_t* rh);
 bool SL_Ready();
-// These record into our own command list on the render thread.
+// These record into our own command list, on the render thread.
 bool SL_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s);
 bool SL_EvaluateNR(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s);
 bool NR_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s);
 void NR_Probe();
-// fb_nr.cpp, DLSS 5 on an AMD card. Render thread, except NRAmd_Probe.
+// DLSS 5 on AMD cards, in fb_nr.cpp. Render thread, except for NRAmd_Probe.
 void NRAmd_Probe();
 bool NRAmd_Active();
-void NRAmd_Run(const Frame& f, const Settings& s); // changes f.dlss5 in place and submits to Unity's queue itself
-void NRAmd_Close();                      // before the device goes away
+void NRAmd_Run(const Frame& f, const Settings& s); // modifies f.dlss5
+void NRAmd_Close();                      // call before the device is destroyed
 void SL_TagFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s);
 void SL_FrameGenerationOff();
 void SL_OnPresent(bool before);
@@ -227,7 +226,7 @@ void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, c
 void FFX_OnSwapChainReleased();
 void FFX_FrameGenerationOff();
 void FFX_Shutdown();
-void FFX_PresentLock(bool lock);         // needed around the FSR swap chain's Present (frame-interpolation-api.md, "Thread safety")
+void FFX_PresentLock(bool lock);         // AMD requires this lock around Present
 
 void OnPresent(bool before);
 }

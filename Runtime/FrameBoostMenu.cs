@@ -1,6 +1,5 @@
-// IMGUI runs OnGUI once for the layout and once more for the event itself, and throws "Getting control X's position in a group
-// with only Y controls" when the two differ. A click must not change what is drawn until the window is finished, so every
-// change goes into _deferred and OnGUI runs that list at the end.
+// The in-game menu. OnGUI runs several times per frame and IMGUI throws if the controls change in between,
+// so clicks are queued in _deferred and applied at the very end.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -8,7 +7,7 @@ using UnityEngine;
 
 namespace FrameBoost
 {
-    /// <summary>The keys are read from IMGUI events, so they work with the old Input Manager and with the Input System package.</summary>
+    /// <summary>The in-game menu. Works with the old Input Manager and the Input System.</summary>
     [AddComponentMenu("Rendering/FrameBoost Menu")]
     [DisallowMultipleComponent]
     public sealed class FrameBoostMenu : MonoBehaviour
@@ -39,7 +38,7 @@ namespace FrameBoost
         static readonly string[] s_tabs = { "Home", "Statistics", "Log", "Settings" };
         static readonly string[] s_slResults =
         {
-            // Order as in sl_result.h, Streamline 2.14.1.
+            // NVIDIA Streamline error names, same order as in sl_result.h
             "eOk", "eErrorIO", "eErrorDriverOutOfDate", "eErrorOSOutOfDate", "eErrorOSDisabledHWS", "eErrorDeviceNotCreated",
             "eErrorNoSupportedAdapterFound", "eErrorAdapterNotSupported", "eErrorNoPlugins", "eErrorVulkanAPI", "eErrorDXGIAPI",
             "eErrorD3DAPI", "eErrorNRDAPI", "eErrorNVAPI", "eErrorReflexAPI", "eErrorNGXFailed", "eErrorJSONParsing",
@@ -76,7 +75,7 @@ namespace FrameBoost
         bool _dirty;
         readonly List<Action<FrameBoostSettings>> _deferred = new List<Action<FrameBoostSettings>>();
 
-        // Upscaling, DLSS 5, Frame Generation, Reflex
+        // expanded sections: Upscaling, DLSS 5, Frame Generation, Reflex
         readonly bool[] _expanded = { true, false, false, false };
         bool _naming, _focusName, _confirmDelete;
         string _newName = "";
@@ -174,7 +173,7 @@ namespace FrameBoost
             if (!_visible || e.type == EventType.Used)
                 return;
 
-            // In steps of 0.05, because every new scale rebuilds the skin.
+            // Steps of 0.05, because every new size regenerates all menu textures.
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 3f) * uiScale;
             _gui.Build(Mathf.Round(scale * 20f) / 20f);
 
@@ -210,7 +209,7 @@ namespace FrameBoost
 
         bool HandleKey(Event e)
         {
-            EventModifiers mods = e.modifiers & HotkeyModifiers; // F-keys also set EventModifiers.FunctionKey
+            EventModifiers mods = e.modifiers & HotkeyModifiers; // F-keys also set EventModifiers.FunctionKey, ignore that
             if (_capture != Bind.None)
             {
                 if (IsModifierKey(e.keyCode))
@@ -359,7 +358,7 @@ namespace FrameBoost
             GUILayout.EndVertical();
         }
 
-        // structSize is 0 when the plugin was never loaded.
+        // structSize is 0 if the plugin was never loaded
         void DrawNotReady(NativeCaps caps)
         {
             FrameBoostGui g = _gui;
@@ -598,7 +597,7 @@ namespace FrameBoost
                     int np = g.Segmented(p, new[] { "Default", "J", "K", "L", "M" }, null, FrameBoostGui.Nvidia);
                     if (np != p)
                     {
-                        // J..M are 10..13.
+                        // J to M are 10 to 13
                         Defer(st => { st.dlssPreset = np == 0 ? DLSSPreset.Default : (DLSSPreset)(9 + np); }, true);
                     }
                     g.NoteText(PresetHint(s.dlssPreset));
@@ -646,7 +645,7 @@ namespace FrameBoost
             g.NoteText(amd == "" ? "Optional and experimental. Runs after DLSS or FSR on the upscaled image. Needs your own nvngx_dlssnr.dll."
                 : "Needs a Radeon RX 9000. It was never tested on one. If it doesn't run, %LOCALAPPDATA%\\FrameBoost\\dlss5_amd.txt says why.");
 
-            // NVIDIA doesn't document the ranges of these.
+            // NVIDIA doesn't document the valid range, these limits are ours.
             bool on = FrameBoostRuntime.Dlss5Available;
             float intensity = g.Slider("Intensity", s.dlss5Intensity, 0f, 2f, v => v.ToString("0.00"), on, 0.05f);
             if (!Mathf.Approximately(intensity, s.dlss5Intensity))
@@ -1082,7 +1081,7 @@ namespace FrameBoost
 
         static int PresetIndex(DLSSPreset p) => p == DLSSPreset.Default ? 0 : Mathf.Clamp((int)p - 9, 1, 4);
 
-        // From sl_dlss.h, Streamline 2.14.1.
+        // descriptions from NVIDIA's sl_dlss.h
         static string PresetHint(DLSSPreset p)
         {
             switch (p)

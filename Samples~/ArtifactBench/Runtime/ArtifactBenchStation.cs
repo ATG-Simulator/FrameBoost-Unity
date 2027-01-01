@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace FrameBoost.Samples
 {
-    /// <summary>Its transform is the camera position.</summary>
+    /// <summary>The camera is placed at this transform.</summary>
     [AddComponentMenu("FrameBoost/Samples/Artifact Bench Station")]
     public sealed class ArtifactBenchStation : MonoBehaviour
     {

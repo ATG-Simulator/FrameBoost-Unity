@@ -1,8 +1,6 @@
-// We use "manual hooking" (docs/ProgrammingGuideManualHooking.md in the SDK): Streamline hooks nothing by itself, we hand it the
-// device and the swap chain. slInit must come before any swap chain, so SL_Load runs from UnityPluginLoad.
-//
-// Streamline doesn't put back the command list state after an evaluate (section 7.0 there). Our lists only record barriers or
-// another Streamline evaluate after it, so nothing is lost.
+// DLSS, DLSS Frame Generation and Reflex, through NVIDIA Streamline.
+// The .md files mentioned below are from Streamline's docs folder. The integration is what NVIDIA calls "manual hooking".
+// slInit has to run before there is a swap chain, so UnityPluginLoad calls SL_Load.
 #include "fb.h"
 
 #include "wintrust_compat.h"
@@ -54,7 +52,7 @@ const sl::ViewportHandle& Viewport()
     return v;
 }
 
-// The render thread works on a frame the main thread started earlier, so we keep the last few tokens.
+// The render thread runs behind the main thread, so keep the tokens of the last few frames.
 constexpr uint32_t kTokenRing = 64;
 sl::FrameToken* g_tokens[kTokenRing] = {};
 uint32_t g_tokenIndex[kTokenRing] = {};
@@ -67,7 +65,7 @@ sl::FrameToken* Token(uint32_t frameIndex)
     return g_tokens[slot] && g_tokenIndex[slot] == frameIndex ? g_tokens[slot] : nullptr;
 }
 
-// Used on the render thread. SL_BeforeSwapChainChange also writes here, from the thread that resizes.
+// render thread, but SL_BeforeSwapChainChange writes here too
 sl::DLSSOptions g_dlssOptions;
 bool g_dlssOptionsValid = false;
 sl::DLSSGOptions g_dlssgOptions;
@@ -112,7 +110,7 @@ void CopyVersion(uint32_t out[3], const sl::Version& v)
     out[2] = v.build;
 }
 
-// C# already sends the matrices transposed (FrameBoostCamera.WriteTransposed), so just copy.
+// already transposed in C#
 sl::float4x4 ToFloat4x4(const float m[16])
 {
     sl::float4x4 r;
@@ -134,8 +132,7 @@ sl::DLSSMode ToDLSSMode(int32_t quality)
     }
 }
 
-// `state` is the state when Streamline reads the texture. That is Present for eValidUntilPresent
-// (ProgrammingGuideDLSS_G.md 5.2).
+// state: the resource state at the time Streamline reads the texture
 sl::Resource MakeResource(void* native, D3D12_RESOURCE_STATES state)
 {
     sl::Resource r(sl::ResourceType::eTex2d, native, static_cast<uint32_t>(state));
@@ -178,13 +175,13 @@ void SetConstants(const Frame& f, sl::FrameToken& token)
     c.reset = (f.flags & kFrameReset) ? sl::Boolean::eTrue : sl::Boolean::eFalse;
     c.orthographicProjection = sl::Boolean::eFalse;
     c.motionVectorsDilated = sl::Boolean::eFalse;
-    c.motionVectorsJittered = sl::Boolean::eFalse; // Unity renders them without jitter
+    c.motionVectorsJittered = sl::Boolean::eFalse; // Unity's motion vectors don't include jitter
     sl::Result r = p_slSetConstants(c, token, Viewport());
     if (r != sl::Result::eOk)
         Log(kLogWarn, "slSetConstants failed (%d)", static_cast<int>(r));
 }
 
-// Once per frame. DLSS, DLSS 5 and DLSS-G share the constants, whoever runs first sets them.
+// Once per frame. Shared by DLSS, DLSS 5 and Frame Generation.
 uint32_t g_constantsFrame = UINT32_MAX;
 void EnsureConstants(const Frame& f, sl::FrameToken& token)
 {
@@ -225,7 +222,7 @@ bool SL_Load()
         return false;
     G().caps.slLoaded = 1;
 
-    // static, because Streamline keeps these pointers.
+    // static, because Streamline keeps these pointers
     static std::wstring pluginPath;
     static std::wstring logPath;
     static const wchar_t* pluginPaths[1];
@@ -246,13 +243,13 @@ bool SL_Load()
     pref.numPathsToPlugins = 1;
     pref.pathToLogsAndData = logPath.c_str();
     pref.logMessageCallback = &OnSLLog;
-    // slSetTagForFrame needs eUseFrameBasedResourceTagging. For eDisableCLStateTracking see the top of the file.
+    // After an evaluate we only record barriers or another evaluate, so Streamline doesn't have to restore the command list state.
     pref.flags = sl::PreferenceFlags::eDisableCLStateTracking | sl::PreferenceFlags::eUseManualHooking | sl::PreferenceFlags::eUseFrameBasedResourceTagging;
     if (cfg.allowOTA)
         pref.flags |= sl::PreferenceFlags::eAllowOTA | sl::PreferenceFlags::eLoadDownloadedPlugins;
     pref.featuresToLoad = features.data();
     pref.numFeaturesToLoad = static_cast<uint32_t>(features.size());
-    pref.applicationId = 0; // we have none, NVIDIA accepts engine + version + project id instead
+    pref.applicationId = 0; // none assigned, NVIDIA also accepts engine + version + project id
     pref.engine = sl::EngineType::eUnity;
     pref.engineVersion = cfg.engineVersion.c_str();
     pref.projectId = cfg.projectId.empty() ? nullptr : cfg.projectId.c_str();
@@ -335,7 +332,7 @@ void SL_OnDevice(ID3D12Device* device)
         FeatureProc(sl::kFeatureReflex, p_slReflexGetState, "slReflexGetState");
         FeatureProc(sl::kFeatureReflex, p_slReflexSleep, "slReflexSleep");
         if (p_slReflexSetOptions)
-            p_slReflexSetOptions(sl::ReflexOptions{}); // has to be called at least once (ProgrammingGuideReflex.md 4.0)
+            p_slReflexSetOptions(sl::ReflexOptions{}); // Reflex needs this call at least once
         sl::ReflexState rs;
         if (p_slReflexGetState && p_slReflexGetState(rs) == sl::Result::eOk)
             caps.reflexLowLatencyAvailable = rs.lowLatencyAvailable ? 1 : 0;
@@ -365,7 +362,7 @@ bool SL_DLSSGAvailable()
     return g_deviceSet && g_dlssg;
 }
 
-// False when the plugin was loaded after Unity made its swap chain. Then nothing of Streamline can run (fb_plugin.cpp reports it).
+// Returns false if the plugin was loaded too late. No NVIDIA feature works then.
 bool SL_Ready()
 {
     return g_deviceSet && (G().caps.swapchainKind == kSwapStreamline || G().caps.swapchainKind == kSwapStreamlineOverFFX);
@@ -383,7 +380,7 @@ void SL_BeginFrame(uint32_t frameIndex)
         g_tokens[frameIndex % kTokenRing] = token;
         g_tokenIndex[frameIndex % kTokenRing] = frameIndex;
     }
-    // Both must be called even when Reflex is off (ProgrammingGuideReflex.md 4.0).
+    // NVIDIA requires both calls, even with Reflex off.
     if (p_slReflexSleep)
         p_slReflexSleep(*token);
     if (p_slPCLSetMarker)
@@ -448,7 +445,7 @@ bool SL_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& 
         return false;
     EnsureConstants(f, *token);
 
-    // All modes use the same preset, so comparing dlaaPreset is enough.
+    // all modes use the same preset, so comparing one is enough
     sl::DLSSOptions o;
     o.mode = ToDLSSMode(s.quality);
     o.outputWidth = f.outputWidth;
@@ -489,7 +486,7 @@ bool SL_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& 
     sl::ResourceTag tDepth(&depth, sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent);
     sl::ResourceTag tMotion(&motion, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent);
     sl::ResourceTag tOutput(&output, sl::kBufferTypeScalingOutputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &outputExtent);
-    // Without it DLSS guesses the exposure and draws bright shapes too small. Presets L and M guess it anyway.
+    // Without the exposure DLSS thins out bright details. Presets L and M ignore it.
     sl::ResourceTag tExposure(&exposure, sl::kBufferTypeExposure, sl::ResourceLifecycle::eValidUntilEvaluate, &exposureExtent);
     const sl::BaseStructure* inputs[] = {&Viewport(), &tColor, &tDepth, &tMotion, &tExposure, &tOutput};
     sl::Result r = p_slEvaluateFeature(sl::kFeatureDLSS, *token, inputs, static_cast<uint32_t>(std::size(inputs)),
@@ -502,8 +499,7 @@ bool SL_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& 
     return true;
 }
 
-// Streamline 2.14 knows the feature and its buffer tags, but NVIDIA hasn't released sl_dlss_nr.h or the plugin. Without the header
-// we can't set options, so this only passes the textures.
+// NVIDIA hasn't released the header for this, so no options can be set yet. It only gets the textures.
 bool SL_EvaluateNR(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s)
 {
     if (!s.dlss5 || !SL_Ready() || !g_nr || g_nrFailed)
@@ -512,7 +508,7 @@ bool SL_EvaluateNR(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings
     if (!token)
         return false;
     EnsureConstants(f, *token);
-    // Input and output may be the same texture ("May alias kBufferTypeUpliftInputColor", sl_core_types.h).
+    // Input and output can be the same texture.
     sl::Resource color = MakeResource(f.dlss5, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     sl::Extent outputExtent{0, 0, f.outputWidth, f.outputHeight};
     sl::ResourceTag tIn(&color, sl::kBufferTypeUpliftInputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &outputExtent);
@@ -535,8 +531,7 @@ bool SL_EvaluateNR(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings
     return true;
 }
 
-// Streamline holds on to the textures until it gets null tags. Without this they'd stay alive after C# released them
-// (ProgrammingGuideDLSS_G.md 5.2).
+// Streamline holds on to our textures until it gets empty tags.
 static void UntagFrameGeneration(const sl::FrameToken& token)
 {
     if (!g_dlssgTagged || !p_slSetTagForFrame)
@@ -564,8 +559,7 @@ void SL_FrameGenerationOff()
     }
 }
 
-// Render thread, after the upscaling. The state in the tags is the one at Present, and by then the textures are back in COMMON
-// (ProgrammingGuideDLSS_G.md 5.2).
+// Render thread, after upscaling. These are the states at Present.
 void SL_TagFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s)
 {
     if (!SL_Ready() || !g_dlssg || !p_slDLSSGSetOptions || G().caps.fgProviderActive != kFGProviderDLSSG)
@@ -616,12 +610,11 @@ void SL_TagFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, const 
     {
         g_dlssgOptions = o;
         g_dlssgOptionsValid = true;
-        g_dlssgOptionsDirty = true; // has to be sent on the presenting thread (section 6.0)
+        g_dlssgOptionsDirty = true; // has to be sent from the thread that calls Present
     }
 }
 
-// DLSS-G has to be off while the swap chain changes (ProgrammingGuideDLSS_G.md 12.0). Options only count from the next Present
-// on (6.0), so that one keeps it off and the one after it switches it on again.
+// DLSS Frame Generation has to be off while the window is resized. It turns back on two frames later.
 void SL_BeforeSwapChainChange()
 {
     if (!SL_Ready() || !p_slDLSSGSetOptions || !g_dlssgOptionsValid || (g_dlssgOptions.mode == sl::DLSSGMode::eOff && !g_dlssgOptionsDirty))
@@ -634,8 +627,7 @@ void SL_BeforeSwapChainChange()
     g_dlssgOffForPresent = true;
 }
 
-// Around every Present. New DLSS-G options count from the next Present on, so they go out just before it
-// (ProgrammingGuideDLSS_G.md 6.0).
+// Runs before and after every Present. New options take effect with the next Present.
 void SL_OnPresent(bool before)
 {
     if (!SL_Ready())
@@ -676,13 +668,13 @@ void SL_OnPresent(bool before)
             caps.dlssgVsyncSupported = st.bIsVsyncSupportAvailable == sl::Boolean::eTrue;
             caps.dlssgStatus = static_cast<int32_t>(st.status);
             caps.dlssgFramesPresented = st.numFramesActuallyPresented;
-            // Counts the real frame too, so more than 1 means generated frames are on screen (ProgrammingGuideDLSS_G.md 13.0).
+            // includes the rendered frame
             caps.fgPresenting = st.numFramesActuallyPresented > 1;
         }
     }
 }
 
-// Has to run while the device still exists (ProgrammingGuideManualHooking.md 3.0).
+// Call while the device still exists.
 void SL_Shutdown()
 {
     if (g_active && p_slShutdown)

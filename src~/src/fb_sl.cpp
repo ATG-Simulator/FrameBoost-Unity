@@ -251,7 +251,7 @@ bool SL_Load()
     pref.numPathsToPlugins = 1;
     pref.pathToLogsAndData = logPath.c_str();
     pref.logMessageCallback = &OnSLLog;
-    // We restore the command list ourselves, so Streamline doesn't have to.
+    // After an evaluate we only record barriers or another evaluate, so Streamline doesn't have to restore the command list state.
     pref.flags = sl::PreferenceFlags::eDisableCLStateTracking | sl::PreferenceFlags::eUseManualHooking | sl::PreferenceFlags::eUseFrameBasedResourceTagging;
     if (cfg.allowOTA)
         pref.flags |= sl::PreferenceFlags::eAllowOTA | sl::PreferenceFlags::eLoadDownloadedPlugins;

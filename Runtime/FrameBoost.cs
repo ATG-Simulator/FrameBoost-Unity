@@ -139,7 +139,7 @@ namespace FrameBoost
         public static bool NativeReady => s_nativeLoaded && s_caps.isD3D12 != 0;
         public static bool IsEditor => s_caps.isEditor != 0;
         public static SwapchainKind Swapchain => (SwapchainKind)s_caps.swapchainKind;
-        /// <summary>True if the plugin was preloaded, which DLSS, Reflex and DLSS 5 require. False if "Load on startup" is off for it.</summary>
+        /// <summary>True if NVIDIA Streamline owns the swap chain, which DLSS, Reflex and DLSS 5 require. Needs "Load on startup" on the plugin.</summary>
         public static bool StreamlineOwnsPresent => Swapchain == SwapchainKind.Streamline || Swapchain == SwapchainKind.StreamlineOverFSR;
 
         // 0 means supported

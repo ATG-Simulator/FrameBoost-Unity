@@ -9,7 +9,7 @@
 ### Fixed
 
 - Changing the DLSS quality while the game was running could log error `0xbad00005` and drop upscaling for a frame.
-- Ray tracing and path tracing on AMD cards could miss one light and count another one twice in scenes with several lights. Which light it was changed with every start of the game.
+- Ray tracing and path tracing on AMD cards could miss one light and count another one twice in scenes with several lights. The affected light changed with every start.
 
 ## 2.4.0
 

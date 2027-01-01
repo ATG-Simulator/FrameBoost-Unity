@@ -80,7 +80,10 @@ struct Frame
     float    clipToPrevClip[16]; // identity after a reset
     float    prevClipToClip[16];
     float    cameraPos[3], cameraUp[3], cameraRight[3], cameraFwd[3];
+    void*    uiAlpha;
+    int32_t  upscaler, quality;
 };
+static_assert(sizeof(Frame) == 440, "Frame layout: update NativeFrame in FrameBoostNative.cs");
 
 // Decided on the main thread for exactly this frame. By the time the event runs, the main thread may be a frame ahead.
 enum FrameFlags : uint32_t

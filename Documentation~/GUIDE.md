@@ -127,7 +127,8 @@ Everything in this chapter compiles on every platform. Outside of Windows, `Effe
 - Moving objects need **Motion Vectors: Per Object Motion** on their renderer. Without it they can leave trails.
 - Particles and see-through objects can leave faint trails, because they have no motion vectors.
 - If you set your own projection matrix on the camera, it is replaced while upscaling. Physical cameras work.
-- UI stays sharp. Canvas (Screen Space - Overlay) and IMGUI are drawn after FrameBoost, at full resolution.
+- UI stays sharp. Canvas (Screen Space - Overlay), UI Toolkit and IMGUI are drawn after FrameBoost, at full resolution.
+- FrameBoost has to be the last image effect on the camera. If another one comes after it, DLSS Frame Generation does not know where your UI is, and the edges of panels and buttons flicker more.
 
 ## Files FrameBoost writes
 

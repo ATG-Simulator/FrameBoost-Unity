@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- **New:** cleaner UI with DLSS Frame Generation. FrameBoost now tells DLSS where your UI is, so the edges of panels and buttons flicker much less over a moving picture. It works with Canvas,
+  UI Toolkit and IMGUI, and you do not have to change anything.
+- **Fixed:** changing the DLSS quality while the game was running could log the error `0xbad00005`, and the upscaling was missing for a frame.
+- **Changed:** AMD's files are now from FSR SDK 2.4.0.
+
 ## 1.0.4
 
 - **Fixed:** the frame limit did nothing on AMD cards, and the menu showed Reflex there as if it worked.

@@ -93,6 +93,9 @@ becomes `−2·jy/h`, so the same steps give `jy_fsr = jy_unity`. Unity's own DL
   see above).
 - It only exists for 8-bit back buffers (DXGI formats 28 R8G8B8A8 and 87 B8G8R8A8). With HDR back buffers (FP16, R10G10B10A2) Frame Generation runs
   without it.
+- DLSS Frame Generation also gets a mask of the UI, `R8_UNorm` at screen size. The camera leaves the back buffer with alpha 0, and everything that is drawn
+  after it writes its own alpha. Pixels with alpha 0 whose colour has changed count as UI, too. Afterwards the back buffer's alpha is 1 again, so that
+  screenshots are not see-through. There is no mask when another image effect comes after FrameBoost, because that effect writes its own alpha.
 
 ## 7. Texture LOD (mip) bias
 

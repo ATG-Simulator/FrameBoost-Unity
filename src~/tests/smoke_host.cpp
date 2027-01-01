@@ -65,7 +65,7 @@ int main(int argc, char** argv)
     IUnityInterfaces ui = {GetInterface, RegisterInterface, GetInterfaceSplit, RegisterInterfaceSplit};
     load(&ui);
     CHECK(g_callback != nullptr);
-    CHECK(apiVersion() == 6);
+    CHECK(apiVersion() == 7);
 
     Caps caps{};
     caps.structSize = 1;

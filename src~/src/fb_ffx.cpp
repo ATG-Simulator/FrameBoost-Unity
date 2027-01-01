@@ -1,4 +1,4 @@
-// FSR upscaling and FSR frame generation through AMD's FFX API (FSR SDK 2.3.0). The .md files named here are in the SDK under
+// FSR upscaling and FSR frame generation through AMD's FFX API (headers from FSR SDK 2.3.0). The .md files named here are in the SDK under
 // Kits/FidelityFX/docs/.
 // g_fg and g_upscale are made again when the size, the flags or a format changes. The old one is destroyed later, once the GPU
 // is done with it (ReplacedContexts). If a configuration can't be created, it is not tried again every frame (g_*FailedKey).

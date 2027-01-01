@@ -545,6 +545,7 @@ static void UntagFrameGeneration(const sl::FrameToken& token)
         sl::ResourceTag(nullptr, sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilPresent),
         sl::ResourceTag(nullptr, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent),
         sl::ResourceTag(nullptr, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent),
+        sl::ResourceTag(nullptr, sl::kBufferTypeUIAlpha, sl::ResourceLifecycle::eValidUntilPresent),
     };
     p_slSetTagForFrame(token, Viewport(), tags, static_cast<uint32_t>(std::size(tags)), nullptr);
     g_dlssgTagged = false;
@@ -580,6 +581,7 @@ void SL_TagFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, const 
         sl::Resource depth = MakeResource(f.depth, D3D12_RESOURCE_STATE_COMMON);
         sl::Resource motion = MakeResource(f.motion, D3D12_RESOURCE_STATE_COMMON);
         sl::Resource hudless = MakeResource(f.hudless, D3D12_RESOURCE_STATE_COMMON);
+        sl::Resource ui = MakeResource(f.uiAlpha, D3D12_RESOURCE_STATE_COMMON);
         sl::Extent renderExtent{0, 0, f.renderWidth, f.renderHeight};
         sl::Extent outputExtent{0, 0, f.outputWidth, f.outputHeight};
         sl::ResourceTag tags[] = {
@@ -587,6 +589,8 @@ void SL_TagFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, const 
             sl::ResourceTag(&motion, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &renderExtent),
             f.hudless ? sl::ResourceTag(&hudless, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent, &outputExtent)
                       : sl::ResourceTag(nullptr, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent),
+            f.uiAlpha ? sl::ResourceTag(&ui, sl::kBufferTypeUIAlpha, sl::ResourceLifecycle::eValidUntilPresent, &outputExtent)
+                      : sl::ResourceTag(nullptr, sl::kBufferTypeUIAlpha, sl::ResourceLifecycle::eValidUntilPresent),
         };
         sl::Result r = p_slSetTagForFrame(*token, Viewport(), tags, static_cast<uint32_t>(std::size(tags)), reinterpret_cast<sl::CommandBuffer*>(cl));
         if (r != sl::Result::eOk)
@@ -605,8 +609,10 @@ void SL_TagFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, const 
     o.numFramesToGenerate = static_cast<uint32_t>(std::max(1, std::min(s.framesToGenerate, maxFrames)));
     o.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;
     o.dynamicTargetFrameRate = s.fgDynamicTargetFps;
+    o.enableUserInterfaceRecomposition = f.hudless && f.uiAlpha ? sl::Boolean::eTrue : sl::Boolean::eFalse;
     if (!g_dlssgOptionsValid || o.mode != g_dlssgOptions.mode || o.numFramesToGenerate != g_dlssgOptions.numFramesToGenerate ||
-        o.dynamicTargetFrameRate != g_dlssgOptions.dynamicTargetFrameRate)
+        o.dynamicTargetFrameRate != g_dlssgOptions.dynamicTargetFrameRate ||
+        o.enableUserInterfaceRecomposition != g_dlssgOptions.enableUserInterfaceRecomposition)
     {
         g_dlssgOptions = o;
         g_dlssgOptionsValid = true;

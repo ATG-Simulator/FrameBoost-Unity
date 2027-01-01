@@ -51,7 +51,7 @@ There are three ways. Take the one you like better.
 2. Open **Window > Package Manager**. In newer versions it is **Window > Package Management > Package Manager**.
 3. Click **+**, then **Install package by name**. Fill in this and click **Install**:
    - **Name:** `com.atg-simulator.frameboost`
-   - **Version:** `1.0.4`
+   - **Version:** `1.1.0`
 
 The version is important. Without it, you can get version 2, which is for URP. For the same reason, do not update to version 2 in the Package Manager.
 
@@ -150,7 +150,7 @@ The package contains files made by NVIDIA and AMD. They come from the companies'
 | Files | Made by | Downloaded from |
 |---|---|---|
 | The 8 NVIDIA files [listed below](#the-8-nvidia-files) | NVIDIA | [NVIDIA Streamline 2.14.1](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.1), file `streamline-sdk-v2.14.1.zip`, folder `bin/x64` |
-| `amd_fidelityfx_loader_dx12.dll`<br>`amd_fidelityfx_upscaler_dx12.dll`<br>`amd_fidelityfx_framegeneration_dx12.dll` | AMD | [AMD FidelityFX SDK 2.3.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/v2.3.0/Kits/FidelityFX/signedbin), folder `Kits/FidelityFX/signedbin` |
+| `amd_fidelityfx_loader_dx12.dll`<br>`amd_fidelityfx_upscaler_dx12.dll`<br>`amd_fidelityfx_framegeneration_dx12.dll` | AMD | [AMD FSR SDK 2.4.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/v2.4.0/Kits/FidelityFX/signedbin), folder `Kits/FidelityFX/signedbin` |
 | `GfxPluginFrameBoost.dll`<br>`nvngx.dll` | FrameBoost | Our own files. The source code is in `src~`. |
 | The folder `DLSS5-AMD~/dlssnr-amd` | mochizuki0323 | [DLSSNR-AMD 0.1.2-alpha-hotfix](https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.2-alpha-hotfix). We added only `LICENSES.txt`. |
 | `FrameBoostNrAmd.dll`<br>`dlssnr_extract_model.exe`<br>(in `DLSS5-AMD~`) | FrameBoost and mochizuki0323 | Built by us from the source code of DLSSNR-AMD. The source code is in `src~/amd` and `src~/third_party/dlssnr-amd`. |
@@ -212,9 +212,9 @@ If DLSS and FSR do not start on a player's computer, the player needs the free [
 
 We tested on one computer, a Windows 11 PC with an NVIDIA GeForce RTX 4090.
 
-FrameBoost works there with all three scripting backends of Unity: **Mono**, **IL2CPP** and **CoreCLR**. We built a game with each of them and played it, with DLSS 5 too.
+FrameBoost works there with all three scripting backends of Unity: **Mono**, **IL2CPP** and **CoreCLR** (in Unity 6000.7). We built a game with each of them and played it, with DLSS 5 too.
 
-| | Unity 6000.7.1f1, this package | Unity 6000.0.81f1, before it became a package |
+| | Unity 6000.7.1f1 | Unity 6000.0.81f1 |
 |---|---|---|
 | DLSS and DLAA | Works | Works |
 | DLSS Frame Generation | Works | Works |
@@ -266,11 +266,7 @@ More details are in [Testing](Documentation~/TESTING.md).
 
 There is no warranty, and nobody promises updates, fixes or answers. If something does not work on your card, or something is missing, please build it yourself. You have all the code. Make a fork and share it if you like.
 
-These would be nice to have. Nobody is working on them:
-
-- Tests on other cards: Radeon RX 6000, 7000 and 9000, and any RTX that is not a 4090.
-- AMD's newer files, FSR SDK 2.4.0. The version for URP has them.
-- A cleaner UI with DLSS Frame Generation. The version for URP tells DLSS where the UI is, this one does not.
+Tests on other cards would be nice to have: Radeon RX 6000, 7000 and 9000, and any RTX that is not a 4090. Nobody is working on that.
 
 ## Licence
 

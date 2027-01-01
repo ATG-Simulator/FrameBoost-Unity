@@ -2,6 +2,28 @@
 
 What was tested, what was not, and how to test FrameBoost yourself.
 
+## Results for version 1.1.0
+
+January 2027, the same computer. Built games, once with 1.0.4 and once with 1.1.0.
+
+**UI with DLSS Frame Generation.** A still panel with text over a moving picture, 1920 x 1080. We recorded every picture that reached the screen and compared the panel with
+the one without Frame Generation. The table shows how many pictures had at least one wrong pixel, in two runs of each version:
+
+| UI | 1.0.4 | 1.1.0 |
+|---|---|---|
+| Canvas | 249 of 603, 250 of 599 | 23 of 658, 25 of 655 |
+| UI Toolkit | 128 of 603, 136 of 599 | 0 of 658, 0 of 655 |
+| IMGUI | 180 of 603, 166 of 599 | 7 of 658, 2 of 655 |
+
+The wrong pixels were at the edges of the panels. It works the same in a Gamma project, with Post Processing v2, and with a second camera for the UI. With another image effect after FrameBoost, the UI is as in 1.0.4.
+
+| Other tests | Result |
+|---|---|
+| DLSS quality changed 24 times while the render thread is slow | 1.0.4: 5 errors `0xbad00005`. 1.1.0: none |
+| DLSS and FSR Frame Generation, window size changed 15 times | every frame has its generated one, before and after |
+| AMD's files from SDK 2.4.0 instead of 2.3.0, on the RTX 4090 and on the AMD chip | FSR 3.1.6 instead of 3.1.5. Same speed (within 3 %). The picture changes very little, by 0.4 of 255 on average in the worst station of the Artifact Bench |
+| Edit Mode tests | all pass |
+
 ## Results for version 1.0.4
 
 January 2027, the same computer, Unity 6000.7.1f1. The Artifact Bench ran as a built game, once with 1.0.3 and once with 1.0.4.
@@ -114,8 +136,8 @@ The [README](../README.md#dlss-5-on-amd-rx-9000-cards) explains how to switch it
 
 ## Unity 6000.0
 
-An earlier version of the code, before it was a package, ran on Unity 6000.0.81f1 with the same graphics card. FSR, DLSS, DLAA, DLSS Frame Generation,
-FSR Frame Generation and DLSS 5 worked, and Reflex switched on. The package itself has not been tried on 6000.0.
+Version 1.1.0 was tested on Unity 6000.0.81f1 with the same graphics card. The package and the Artifact Bench sample compile, and the Edit Mode tests pass. In a built game (Mono),
+DLSS, FSR, DLSS Frame Generation, FSR Frame Generation and DLSS 5 work, and Reflex switches on. We did not build with IL2CPP there.
 
 ## Not tested
 

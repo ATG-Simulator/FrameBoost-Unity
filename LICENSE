@@ -10,7 +10,8 @@ PURPOSE.
 
 This license is only for FrameBoost's own files. The files from NVIDIA, AMD, Unity and DLSSNR-AMD have their own licenses:
 
-  AMD FSR SDK 2.3.0             amd_fidelityfx_*.dll, src~/third_party/ffx (header files)        part 2
+  AMD FSR SDK 2.4.0             amd_fidelityfx_*.dll                                             part 2
+                                src~/third_party/ffx (header files, version 2.3.0)
   NVIDIA Streamline 2.14.1      sl.*.dll, src~/third_party/streamline (header files)             part 3 and 4
   NVIDIA DLSS                   nvngx_dlss.dll, nvngx_dlssg.dll                                  part 5
   NVIDIA Reflex                                                                                  part 6
@@ -243,7 +244,7 @@ Library.
 ====================================================================================================
 
 AMD's license lists the files that FrameBoost uses under the MIT license. The complete text and list:
-https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.3.0/Kits/FidelityFX/docs/license.md
+https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.4.0/LICENSE.md
 
 Copyright (C) Advanced Micro Devices, Inc. All rights reserved.
 

@@ -30,10 +30,12 @@ namespace FrameBoost
     {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
         // Pass numbers in FrameBoostBlit.shader.
-        enum Pass { Color = 0, Depth = 1, Motion = 2, Flip = 3, FlipEncodeSrgb = 4, EncodeSrgb = 5, Copy = 6, Dlss5 = 7 }
+        enum Pass { Color = 0, Depth = 1, Motion = 2, Flip = 3, FlipEncodeSrgb = 4, EncodeSrgb = 5, Copy = 6, Dlss5 = 7, UiAlpha = 8, Alpha = 9 }
 
         static readonly int s_renderSizeId = Shader.PropertyToID("_FB_RenderSize");
         static readonly int s_upscaledId = Shader.PropertyToID("_FB_Upscaled");
+        static readonly int s_hudlessId = Shader.PropertyToID("_FB_Hudless");
+        static readonly int s_alphaId = Shader.PropertyToID("_FB_Alpha");
         // The render thread reads a slot later, so it has to get there before 16 more are written.
         const int RingSize = 16;
         static IntPtr s_ring;      // allocated once, never freed
@@ -67,8 +69,10 @@ namespace FrameBoost
         Matrix4x4 _nonJitteredProj;
         bool _havePrev;
 
-        RenderTexture _color, _depth, _motion, _output, _hudless, _exposure, _dlss5;
-        IntPtr _pColor, _pDepth, _pMotion, _pOutput, _pHudless, _pExposure, _pDlss5;
+        RenderTexture _color, _depth, _motion, _output, _hudless, _exposure, _dlss5, _final, _uiAlpha;
+        IntPtr _frame;
+        bool _uiMask;
+        IntPtr _pColor, _pDepth, _pMotion, _pOutput, _pHudless, _pExposure, _pDlss5, _pUiAlpha;
 
         public Vector2Int RenderSize => _render;
         public Vector2Int DisplaySize => _display;
@@ -311,7 +315,8 @@ namespace FrameBoost
             }
 
             bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
-            IntPtr frame = WriteFrame();
+            _uiMask = _frameGen && _uiAlpha != null && dest == null;
+            IntPtr frame = _frame = WriteFrame();
             _cmd.Clear();
             _cmd.SetGlobalVector(s_renderSizeId, new Vector4(_render.x, _render.y, dlss5 && _hdr ? 1f : 0f, dlss5 && linear ? 1f : 0f));
             _cmd.Blit(src, _depth, _mat, (int)Pass.Depth);
@@ -371,9 +376,28 @@ namespace FrameBoost
                 }
                 _cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventFrameGeneration, frame);
                 Graphics.ExecuteCommandBuffer(_cmd);
+                if (_uiMask)
+                {
+                    Shader.SetGlobalFloat(s_alphaId, 0f);
+                    Graphics.Blit(Texture2D.blackTexture, dest, _mat, (int)Pass.Alpha);
+                }
                 FrameBoostRuntime.NoteFrameGenerationEvent(_frameGen);
             }
             _reset = false;
+        }
+
+        internal static void FinishUi(CommandBuffer cmd)
+        {
+            FrameBoostCamera c = s_owner;
+            if (c == null || !c._uiMask || c._uiAlpha == null)
+                return;
+            cmd.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+            cmd.Blit(BuiltinRenderTextureType.CameraTarget, c._final);
+            cmd.SetGlobalTexture(s_hudlessId, c._hudless);
+            cmd.Blit(c._final, c._uiAlpha, c._mat, (int)Pass.UiAlpha);
+            cmd.SetGlobalFloat(s_alphaId, 1f);
+            cmd.Blit(Texture2D.blackTexture, BuiltinRenderTextureType.CameraTarget, c._mat, (int)Pass.Alpha);
+            cmd.IssuePluginEventAndData(FrameBoostRuntime.RenderEventFunc, FrameBoostNative.EventUiAlpha, c._frame);
         }
 
         unsafe IntPtr WriteFrame()
@@ -398,6 +422,8 @@ namespace FrameBoost
             if (_frameGen) flags |= FrameFlags.GenerateFrames; // copied now, the render thread must not read the settings
             f->frameIndex = FrameBoostRuntime.FrameIndex;
             f->flags = (uint)flags;
+            f->upscaler = (int)_lastUpscaler;
+            f->quality = (int)_lastQuality;
             f->color = _pColor;
             f->depth = _pDepth;
             f->motion = _pMotion;
@@ -405,6 +431,7 @@ namespace FrameBoost
             f->exposure = _pExposure;
             f->dlss5 = _pDlss5;
             f->hudless = _frameGen ? _pHudless : IntPtr.Zero;
+            f->uiAlpha = _uiMask ? _pUiAlpha : IntPtr.Zero;
             f->renderWidth = (uint)_render.x;
             f->renderHeight = (uint)_render.y;
             f->outputWidth = (uint)_display.x;
@@ -490,6 +517,11 @@ namespace FrameBoost
             _exposure = Create(Vector2Int.one, GraphicsFormat.R32_SFloat, false, "FrameBoost Exposure");
             _output = Create(_display, GraphicsFormat.R16G16B16A16_SFloat, true, "FrameBoost Output");
             _hudless = needHudless ? Create(_display, GraphicsFormat.R8G8B8A8_UNorm, false, "FrameBoost Hudless") : null;
+            if (needHudless && FrameBoostRuntime.DlssgAvailable)
+            {
+                _final = Create(_display, GraphicsFormat.R8G8B8A8_UNorm, false, "FrameBoost Final");
+                _uiAlpha = Create(_display, GraphicsFormat.R8_UNorm, false, "FrameBoost UI Alpha");
+            }
             // GetNativeTexturePtr waits for the render thread, so ask only once.
             _pColor = _color.GetNativeTexturePtr();
             _pDepth = _depth.GetNativeTexturePtr();
@@ -497,6 +529,7 @@ namespace FrameBoost
             _pOutput = _output.GetNativeTexturePtr();
             _pExposure = _exposure.GetNativeTexturePtr();
             _pHudless = _hudless != null ? _hudless.GetNativeTexturePtr() : IntPtr.Zero;
+            _pUiAlpha = _uiAlpha != null ? _uiAlpha.GetNativeTexturePtr() : IntPtr.Zero;
             _reset = true;
         }
 
@@ -515,10 +548,10 @@ namespace FrameBoost
 
         void ReleaseTargets()
         {
-            foreach (RenderTexture rt in new[] { _color, _depth, _motion, _output, _hudless, _exposure, _dlss5 })
+            foreach (RenderTexture rt in new[] { _color, _depth, _motion, _output, _hudless, _exposure, _dlss5, _final, _uiAlpha })
                 Release(rt);
-            _color = _depth = _motion = _output = _hudless = _exposure = _dlss5 = null;
-            _pColor = _pDepth = _pMotion = _pOutput = _pHudless = _pExposure = _pDlss5 = IntPtr.Zero;
+            _color = _depth = _motion = _output = _hudless = _exposure = _dlss5 = _final = _uiAlpha = null;
+            _pColor = _pDepth = _pMotion = _pOutput = _pHudless = _pExposure = _pDlss5 = _pUiAlpha = IntPtr.Zero;
         }
 
         static void Release(RenderTexture rt)

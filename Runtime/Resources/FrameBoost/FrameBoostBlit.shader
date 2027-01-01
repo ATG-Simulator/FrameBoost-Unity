@@ -30,6 +30,8 @@ Shader "Hidden/FrameBoost/Blit"
     sampler2D_half _CameraMotionVectorsTexture;
     float4 _CameraMotionVectorsTexture_TexelSize;
     sampler2D _FB_Upscaled;
+    sampler2D _FB_Hudless;
+    float _FB_Alpha;
     float4 _FB_RenderSize; // xy: render size in pixels, z: 1 = highlights are squeezed for DLSS 5, w: 1 = sRGB for DLSS 5
 
     float2 ViewportUVTopDown(float2 uv, float4 texelSize)
@@ -126,6 +128,17 @@ Shader "Hidden/FrameBoost/Blit"
             c = float3(LinearToGammaSpaceExact(c.r), LinearToGammaSpaceExact(c.g), LinearToGammaSpaceExact(c.b));
         return float4(c, 1.0);
     }
+
+    float4 FragUiAlpha(v2f_img i) : SV_Target
+    {
+        float4 c = tex2D(_MainTex, i.uv);
+        return c.a == 0.0 && any(abs(c.rgb - tex2D(_FB_Hudless, i.uv).rgb) > 1.5 / 255.0) ? 1.0 : c.a;
+    }
+
+    float4 FragAlpha(v2f_img i) : SV_Target
+    {
+        return _FB_Alpha;
+    }
     ENDCG
 
     SubShader
@@ -193,6 +206,23 @@ Shader "Hidden/FrameBoost/Blit"
             CGPROGRAM
             #pragma vertex vert_img
             #pragma fragment FragDlss5
+            ENDCG
+        }
+
+        Pass // 8: UI alpha
+        {
+            CGPROGRAM
+            #pragma vertex vert_img
+            #pragma fragment FragUiAlpha
+            ENDCG
+        }
+
+        Pass // 9: Alpha only
+        {
+            ColorMask A
+            CGPROGRAM
+            #pragma vertex vert_img
+            #pragma fragment FragAlpha
             ENDCG
         }
     }

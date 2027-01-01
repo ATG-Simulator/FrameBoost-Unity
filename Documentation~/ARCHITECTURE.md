@@ -41,7 +41,7 @@ How FrameBoost is built and what happens in a frame. Orientation, jitter and mot
 | `fb_plugin.cpp` | Unity's entry points, the exported C functions, render events and command lists |
 | `fb_dxgi.cpp` | hooks into the DXGI factory, creates the swap chain and wraps it |
 | `fb_sl.cpp` | NVIDIA Streamline 2.14.1: DLSS, DLAA, DLSS Frame Generation, Reflex. Also Streamline's own DLSS 5 slot, which an RTX 4090 does not support |
-| `fb_ffx.cpp` | AMD's FFX API (SDK 2.3.0): FSR and FSR Frame Generation |
+| `fb_ffx.cpp` | AMD's FFX API (DLLs from SDK 2.4.0, headers from 2.3.0): FSR and FSR Frame Generation |
 | `fb_nr.cpp` | DLSS 5: loads `nvngx.dll` or, on AMD cards, `FrameBoostNrAmd.dll` |
 | `fb_util.cpp` | log, paths, config files, signature check |
 | `fb.h` | shared declarations and the structs that C# mirrors |
@@ -78,7 +78,7 @@ they are all next to our plugin, wherever they were in the project.
 
    A swap chain that Streamline did not create is still passed through `slUpgradeInterface`, because Streamline has to see every Present. Unity
    gets the result inside a `SwapChainWrapper` (section 5).
-4. `FrameBoostRuntime.Initialize` runs before the first scene. It loads the settings, checks `FB_GetApiVersion()` (6), and adds four entries
+4. `FrameBoostRuntime.Initialize` runs before the first scene. It loads the settings, checks `FB_GetApiVersion()` (7), and adds five entries
    to the PlayerLoop (section 3).
 
 The swap chain is created once, so the kind of Frame Generation can't change while the game runs. The menu saves the new choice for the next
@@ -93,7 +93,8 @@ start.
 | before `FinishFrameRendering` | the Post Processing stack switches `FrameBoostCamera` on or off. Then `FrameBoostCamera` prepares its camera: textures, mip bias, smaller `camera.rect`, jitter |
 | `Camera.onPreCull` | the unjittered projection is set again (see below) |
 | the camera renders | Unity's own work, at the lower resolution |
-| `OnRenderImage` | depth, motion vectors and colour are copied, `Upscale` event, result to the back buffer. With Frame Generation also the hudless copy and the `FrameGeneration` event |
+| `OnRenderImage` | depth, motion vectors and colour are copied, `Upscale` event, result to the back buffer. With Frame Generation also the hudless copy and the `FrameGeneration` event. If the card can do DLSS Frame Generation, the back buffer's alpha is set to 0 |
+| before `PlayerSendFrameComplete` | the UI is drawn. With DLSS Frame Generation its alpha becomes the UI mask, the back buffer's alpha goes back to 1, then the `UiAlpha` event |
 | before `PresentAfterDraw` | `FrameGenerationOff` if it was on and no camera used it in this frame, then `EndRender` |
 | Present | `SwapChainWrapper`: DLSS Frame Generation options, present markers, and every 30th time a look at DLSS Frame Generation's state |
 
@@ -124,6 +125,7 @@ They are sent with `IssuePluginEventAndData`.
 | `0x46420004` | FrameGeneration | `Frame*` | gives depth, motion vectors and the hudless picture to DLSS or FSR Frame Generation |
 | `0x46420005` | FrameGenerationOff | none | switches it off |
 | `0x46420006` | Dlss5 | `Frame*` | DLSS 5 on a copy of the upscaler's picture, after Upscale: after DLSS first through Streamline's slot, and if that does not run, through `nvngx.dll`. After FSR always through `nvngx.dll`. On AMD cards see section 9 |
+| `0x46420007` | UiAlpha | `Frame*` | hands over the UI mask for DLSS Frame Generation |
 
 The events with GPU work record a command list of our own (12 lists in turn) and submit it with `IUnityGraphicsD3D12v7::ExecuteCommandList`.
 Every texture is declared as `COMMON` before and after, and Unity adds the barriers around it, like in its NativeRenderingPlugin sample. Before
@@ -149,11 +151,14 @@ The structs are in `src~/src/fb.h` and `Runtime/FrameBoostNative.cs`. Change bot
 | C++ / C# | Size | Direction | Content |
 |---|---|---|---|
 | `Settings` / `NativeSettings` | 92 bytes | to the plugin, `FB_SetSettings` | upscaler, quality, sharpness, Frame Generation, Reflex, frame limit, HDR input, auto exposure, DLSS 5 |
-| `Frame` / `NativeFrame` | 424 bytes | to the plugin, with the events | textures (`ID3D12Resource*`), sizes, jitter, motion vector scale, camera, 4 matrices, flags |
+| `Frame` / `NativeFrame` | 440 bytes | to the plugin, with the events | textures (`ID3D12Resource*`), sizes, jitter, motion vector scale, camera, 4 matrices, flags, upscaler and quality |
 | `Caps` / `NativeCaps` | 948 bytes | from the plugin, `FB_GetCaps` | what is loaded and supported, versions, result codes, swap chain, last error, DLSS 5 state |
 
-`static_assert` in `fb.h` checks the sizes of `Settings` and `Caps`, the Edit Mode tests check all three on the C# side, and `FB_GetCaps` refuses
+`static_assert` in `fb.h` checks the sizes of all three, the Edit Mode tests check all three on the C# side, and `FB_GetCaps` refuses
 a wrong `structSize`.
+
+The plugin takes the upscaler and the quality from `Frame` and not from the settings. The render thread can be a frame behind, and DLSS refuses an old picture
+with the size of the new mode (error `0xbad00005`).
 
 `Frame.flags`:
 

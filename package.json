@@ -1,7 +1,7 @@
 {
   "name": "com.atg-simulator.frameboost",
   "displayName": "FrameBoost",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "unity": "6000.0",
   "description": "Higher frame rates for Unity 6 games with the Built-in Render Pipeline: AMD FSR upscaling and Frame Generation, NVIDIA DLSS, DLAA, DLSS Frame Generation and Reflex, with an in-game menu. Windows x64, Direct3D 12.\n\nDLSS and FSR are included. DLSS 5 (experimental) needs one file that you add yourself, see the README. It is also prepared for AMD Radeon RX 9000 cards, but not tested on one yet.",
   "documentationUrl": "https://github.com/ATG-Simulator/FrameBoost-Unity/tree/BiRP#readme",

@@ -17,7 +17,8 @@ enum EventId : int
     kEventUpscale = 0x4642'0003,
     kEventFrameGeneration = 0x4642'0004,
     kEventFrameGenerationOff = 0x4642'0005,
-    kEventDlss5 = 0x4642'0006
+    kEventDlss5 = 0x4642'0006,
+    kEventUiAlpha = 0x4642'0007
 };
 
 // sl::PCLMarker
@@ -176,9 +177,17 @@ Settings CurrentSettings()
     return G().settings;
 }
 
+Settings SettingsFor(const Frame& f)
+{
+    Settings s = CurrentSettings();
+    s.upscaler = f.upscaler;
+    s.quality = f.quality;
+    return s;
+}
+
 void DoUpscale(const Frame& f)
 {
-    const Settings s = CurrentSettings();
+    const Settings s = SettingsFor(f);
     if (s.upscaler == kUpscalerOff || !f.color || !f.depth || !f.motion || !f.output)
         return;
     ID3D12GraphicsCommandList* list = BeginList();
@@ -208,7 +217,7 @@ void DoUpscale(const Frame& f)
 // If this doesn't run, f.dlss5 still has the upscaler's picture.
 void DoDlss5(const Frame& f)
 {
-    const Settings s = CurrentSettings();
+    const Settings s = SettingsFor(f);
     if (!s.dlss5 || !f.dlss5 || f.frameIndex != g_upscaledFrame)
         return;
     if (NRAmd_Active())
@@ -294,6 +303,14 @@ void UNITY_INTERFACE_API OnRenderEvent(int eventId, void* data)
             DoFrameGeneration(f);
         }
         break;
+    case kEventUiAlpha:
+        if (data)
+        {
+            void* ui = static_cast<const Frame*>(data)->uiAlpha;
+            if (ID3D12GraphicsCommandList* list = ui ? BeginList() : nullptr)
+                Submit(list, &ui, 1);
+        }
+        break;
     case kEventFrameGenerationOff:
         if (G().caps.fgProviderActive == kFGProviderDLSSG)
             SL_FrameGenerationOff();
@@ -354,6 +371,7 @@ void UNITY_INTERFACE_API OnGraphicsDeviceEvent(UnityGfxDeviceEventType type)
         config.flags = kUnityD3D12EventConfigFlag_FlushCommandBuffers | kUnityD3D12EventConfigFlag_SyncWorkerThreads |
                        kUnityD3D12EventConfigFlag_ModifiesCommandBuffersState;
         G().d3d12->ConfigureEvent(kEventDlss5, &config);
+        G().d3d12->ConfigureEvent(kEventUiAlpha, &config);
         if (!G().device)
         {
             std::lock_guard<std::mutex> guard(G().lock);
@@ -478,7 +496,7 @@ extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginUnload()
 // Raise it here and in FrameBoostNative.cs when a function or struct changes. C# refuses a DLL with another number.
 FB_EXPORT int FB_GetApiVersion()
 {
-    return 6;
+    return 7;
 }
 
 FB_EXPORT UnityRenderingEventAndData FB_GetRenderEventFunc()

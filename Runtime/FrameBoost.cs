@@ -334,6 +334,7 @@ namespace FrameBoost
         struct FrameStart { }
         struct SimulationEnd { }
         struct PrepareCameras { }
+        struct UiDrawn { }
         struct RenderEnd { }
 
         static void InstallPlayerLoop()
@@ -344,6 +345,8 @@ namespace FrameBoost
             // Before any OnPreCull, so the order of the components on the camera doesn't matter.
             Insert(ref root, typeof(PostLateUpdate), new PlayerLoopSystem { type = typeof(PrepareCameras), updateDelegate = OnPrepareCameras },
                 before: typeof(PostLateUpdate.FinishFrameRendering));
+            Insert(ref root, typeof(PostLateUpdate), new PlayerLoopSystem { type = typeof(UiDrawn), updateDelegate = OnUiDrawn },
+                before: typeof(PostLateUpdate.PlayerSendFrameComplete));
             // The render end marker has to come before Present.
             Insert(ref root, typeof(PostLateUpdate), new PlayerLoopSystem { type = typeof(RenderEnd), updateDelegate = OnRenderEnd },
                 before: typeof(PostLateUpdate.PresentAfterDraw));
@@ -391,6 +394,15 @@ namespace FrameBoost
                 Debug.LogException(e);
             }
             FrameBoostCamera.PrepareAll();
+        }
+
+        static void OnUiDrawn()
+        {
+            if (!s_frameGenOnNative || s_frameGenEventFrame != Time.frameCount)
+                return;
+            s_markerCmd.Clear();
+            FrameBoostCamera.FinishUi(s_markerCmd);
+            Graphics.ExecuteCommandBuffer(s_markerCmd);
         }
 
         static void OnRenderEnd()

@@ -99,6 +99,8 @@ namespace FrameBoost
         public fixed float cameraUp[3];
         public fixed float cameraRight[3];
         public fixed float cameraFwd[3];
+        public IntPtr uiAlpha;
+        public int upscaler, quality;
     }
 
     /// <summary>
@@ -193,7 +195,8 @@ namespace FrameBoost
         public const int EventFrameGenerationOff = 0x46420005;
         /// <summary>DLSS 5. Comes after EventUpscale with the same data and changes NativeFrame.dlss5 in place.</summary>
         public const int EventDlss5 = 0x46420006;
-        public const int ApiVersion = 6;
+        public const int EventUiAlpha = 0x46420007;
+        public const int ApiVersion = 7;
 
         [DllImport(Dll)] public static extern int FB_GetApiVersion();
         [DllImport(Dll)] public static extern IntPtr FB_GetRenderEventFunc();

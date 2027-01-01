@@ -204,7 +204,7 @@ namespace FrameBoost.Editor
                 "Requirements for players: Windows 10 x64, Direct3D 12, the Microsoft Visual C++ 2015-2022 x64 runtime (imported by the " +
                 "NVIDIA Streamline and AMD FidelityFX DLLs). DLSS needs an NVIDIA GeForce RTX GPU; DLSS Frame Generation additionally needs Windows 10 20H1+ with " +
                 "Hardware-accelerated GPU scheduling on.\n\nShipping a game with NVIDIA's files means accepting NVIDIA's license, including its " +
-                "attribution requirements. The texts are in the package's ThirdParty folder.", MessageType.Info);
+                "attribution requirements. The texts are in the package's file LICENSE.", MessageType.Info);
             EditorGUILayout.EndScrollView();
         }
 

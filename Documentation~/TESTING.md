@@ -2,6 +2,19 @@
 
 What was tested, what was not, and how to test FrameBoost yourself.
 
+## Results for version 1.0.4
+
+January 2027, the same computer, Unity 6000.7.1f1. The Artifact Bench ran as a built game, once with 1.0.3 and once with 1.0.4.
+
+| Test | 1.0.3 | 1.0.4 |
+|---|---|---|
+| Frame limit 30 on the AMD chip | 258 frames per second, so no limit | 30.0 |
+| Frame limit 60 on the RTX 4090 | 60.0 | 60.0 |
+| A script or saved settings switch DLSS Frame Generation on and Reflex off | Reflex stays off. With saved settings, the log filled with `eDLSSGStatusFailReflexNotDetectedAtRuntime` | Reflex is switched on, no error |
+| The same with FSR Frame Generation, on both cards | not tested | Reflex stays off |
+| DLSS model without saved settings | Default | L |
+| DLSS model with saved settings from 1.0.3 | | stays as it was |
+
 ## Results for version 1.0
 
 December 2026, Unity 6000.7.1f1, Windows 11, NVIDIA GeForce RTX 4090 (driver 616.56), 144 Hz monitor. FrameBoost was installed from a Git
@@ -97,7 +110,7 @@ What only an RX 9000 card can show:
 The Vulkan validation layer reported three messages on the RTX 4090. All three are about DLSSNR-AMD's own code: two options that it uses
 without asking for them, and a matrix type that NVIDIA's card does not have.
 
-If you have such a card, the [README](../README.md#dlss-5-on-amd-rx-9000-cards-please-help-us-test) explains how to test it and what to send us.
+The [README](../README.md#dlss-5-on-amd-rx-9000-cards) explains how to switch it on.
 
 ## Unity 6000.0
 
@@ -110,9 +123,6 @@ FSR Frame Generation and DLSS 5 worked, and Reflex switched on. The package itse
 - every AMD graphics card other than the small chip above, every Intel card, and every NVIDIA card other than the RTX 4090
 - how much Reflex lowers the input delay (it switches on; the delay was not measured)
 - Unity versions other than the ones above
-
-If you test one of these, please open an issue and tell us the result. **Log > Copy diagnostics** in the menu gives you the details we
-need.
 
 ## Known limits
 

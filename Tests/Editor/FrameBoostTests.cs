@@ -17,6 +17,16 @@ namespace FrameBoost.Editor.Tests
         }
 
         [Test]
+        public void OnlyDlssFrameGenerationNeedsReflex()
+        {
+            var s = new FrameBoostSettings { frameGeneration = true, reflex = ReflexMode.Off };
+            Assert.IsTrue(FrameBoostRuntime.NeedsReflex(s, true));
+            Assert.IsFalse(FrameBoostRuntime.NeedsReflex(s, false), "FSR");
+            s.frameGeneration = false;
+            Assert.IsFalse(FrameBoostRuntime.NeedsReflex(s, true));
+        }
+
+        [Test]
         public void NativePluginLoads() => Assert.AreEqual(FrameBoostNative.ApiVersion, FrameBoostNative.FB_GetApiVersion());
 
         [Test]

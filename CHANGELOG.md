@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.4
+
+- **Fixed:** the frame limit did nothing on AMD cards, and the menu showed Reflex there as if it worked.
+- **Fixed:** DLSS Frame Generation adds no pictures without Reflex. FrameBoost now switches Reflex on with it, also when a script switches it on. The menu does not let you switch Reflex off
+  as long as DLSS Frame Generation is on.
+- **Changed:** DLSS starts with model L. It leaves fewer trails behind moving things than NVIDIA's own choice, and it is a bit slower. Players who have already started your game keep the
+  model they have. To go back, choose **Default** in the menu, or set `dlssPreset` to `Default` in a script.
+- All licences are in one file now, [LICENSE](LICENSE).
+
 ## 1.0.3
 
 - **Projects for several platforms:** FrameBoost can stay installed when you build for Android, iOS, the web, Linux, macOS or a console. Those builds no longer contain its

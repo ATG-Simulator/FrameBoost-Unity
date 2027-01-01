@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("FrameBoost.PostProcessing")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("FrameBoost.Editor.Tests")]
 
 namespace FrameBoost
 {

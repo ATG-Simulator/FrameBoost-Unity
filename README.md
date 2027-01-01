@@ -8,7 +8,7 @@ It adds:
 - AMD FSR: upscaling and Frame Generation
 - NVIDIA Reflex, for lower input delay
 - a menu to change the settings while you play
-- DLSS 5 as an experiment, for NVIDIA cards and [AMD RX 9000 cards](#dlss-5-on-amd-rx-9000-cards-please-help-us-test). It [needs one extra file](#dlss-5-optional).
+- DLSS 5 as an experiment, for NVIDIA cards and [AMD RX 9000 cards](#dlss-5-on-amd-rx-9000-cards). It [needs one extra file](#dlss-5-optional).
 
 FrameBoost picks what the player's graphics card supports. If DLSS is not available, it uses FSR.
 
@@ -22,7 +22,7 @@ FrameBoost is an independent project by [ImDanoush](#author). It is not made, ap
 - 64-bit Windows 10 or 11 and a graphics card with Direct3D 12.
   - Your game can have other platforms, too. See [Other platforms](#other-platforms).
 - For DLSS: an NVIDIA RTX card with an up-to-date driver.
-- For DLSS Frame Generation: an RTX 40 card or newer, "Hardware-accelerated GPU scheduling" switched on in Windows, and Reflex switched on in the menu. See [Step 4](#step-4-switch-on-frame-generation).
+- For DLSS Frame Generation: an RTX 40 card or newer, "Hardware-accelerated GPU scheduling" switched on in Windows. See [Step 4](#step-4-switch-on-frame-generation).
 
 ## Install
 
@@ -51,7 +51,7 @@ There are three ways. Take the one you like better.
 2. Open **Window > Package Manager**. In newer versions it is **Window > Package Management > Package Manager**.
 3. Click **+**, then **Install package by name**. Fill in this and click **Install**:
    - **Name:** `com.atg-simulator.frameboost`
-   - **Version:** `1.0.3`
+   - **Version:** `1.0.4`
 
 The version is important. Without it, you can get version 2, which is for URP. For the same reason, do not update to version 2 in the Package Manager.
 
@@ -92,14 +92,12 @@ If you want to see the differences first, try the sample **Artifact Bench**. It 
 
 ### Step 4: Switch on Frame Generation
 
-**With DLSS, Reflex must be on before Frame Generation.** Do it in this order in the menu:
-
-1. Switch on **Reflex + frame limit**. It is on from the start, so you only have to do this if it was switched off.
+1. In your built game, press **Shift+F10**.
 2. Switch on **Frame Generation**.
 
-Leave Reflex on while Frame Generation runs. Without Reflex, NVIDIA adds no pictures, and the log fills with the error `eDLSSGStatusFailReflexNotDetectedAtRuntime`.
+DLSS Frame Generation needs Reflex. FrameBoost switches Reflex on for you, and it stays on as long as DLSS Frame Generation is on. FSR Frame Generation does not need it.
 
-You do not have to choose a frame limit. It can stay at **Off**. FSR Frame Generation does not need Reflex.
+You do not have to choose a frame limit. It can stay at **Off**.
 
 ## DLSS 5 (optional)
 
@@ -124,25 +122,18 @@ Before you do that:
 - NVIDIA does not support this way of running DLSS 5.
 - Unity copies the file into your game. Remove it before you share your game or upload your project, unless NVIDIA has given you permission.
 
-### DLSS 5 on AMD RX 9000 cards: please help us test
+### DLSS 5 on AMD RX 9000 cards
 
-**This is not tested yet.** We do not have an RX 9000 card, so this part of FrameBoost has never run on one. We tested everything else that we could. If you have such a card, please try it and [tell us how it went](https://github.com/ATG-Simulator/FrameBoost-Unity/issues), also if it works.
+**Nobody has tested this.** We do not have an RX 9000 card. If it does not run on yours, the code is in `src~/src/fb_nr.cpp`, `src~/amd` and `src~/third_party/dlssnr-amd`.
 
 NVIDIA's DLSS 5 file does not run on AMD cards. For AMD Radeon RX 9000 cards, FrameBoost uses [DLSSNR-AMD](https://gitlab.com/mochizuki0323/DLSSNR-AMD) instead, a free open-source project by mochizuki0323. It runs NVIDIA's own neural network on the AMD card. It is not made by AMD. Its author tests it on one card, an RX 9070 XT, mainly with Linux. It is already in this package, so you do not have to install it.
 
-How to test it:
+How to use it:
 
 1. Install the newest AMD graphics driver.
 2. Paste your `nvngx_dlssnr.dll` directly into the `Assets` folder, as described above. FrameBoost reads the neural network out of this file. It must be **version 310.9.16 or 310.8.0**, and 310.9.16 is faster. A copy that was changed for older RTX cards works too, as long as the network inside is still NVIDIA's original. FrameBoost checks that when you build.
 3. Build your game. The Unity Console then says: "This build has DLSS 5 for AMD Radeon RX 9000 too". If you see a yellow message instead, it tells you the reason.
-4. Run the game on the RX 9000 card and press **Shift+F10**. The **DLSS 5** row on the **Home** tab shows if it runs. If it does not, it shows the reason.
-
-What to send us:
-
-- the name of your card and your driver version
-- the text from **Log > Copy diagnostics** in the menu
-- the file `%LOCALAPPDATA%\FrameBoost\dlss5_amd.txt` (paste this path into the address bar of Windows Explorer)
-- what you saw: does the picture look right, and how many frames per second do you get with DLSS 5 on and off?
+4. Run the game on the RX 9000 card and press **Shift+F10**. The **DLSS 5** row on the **Home** tab shows if it runs. If it does not, it shows the reason. There is more in the file `%LOCALAPPDATA%\FrameBoost\dlss5_amd.txt`.
 
 Good to know:
 
@@ -210,12 +201,10 @@ remove it and install it again.
 
 ## Before you release a game
 
-Your game then contains NVIDIA's and AMD's files, so their licences also apply to your game. The full texts are in the folder `ThirdParty`. Please read them.
+Your game then contains NVIDIA's and AMD's files, so their licences also apply to your game. The full texts are in [LICENSE](LICENSE). Please read them.
 
 - NVIDIA asks you, among other things, to show its marks on your splash screen, in your credits and in your "About" box, and to [tell NVIDIA](https://developer.nvidia.com/sw-notification) before a commercial release.
-- AMD and NVIDIA Streamline ask you to include their licence texts.
-- DLSSNR-AMD asks you to include its licence text, if your build has DLSS 5 for AMD cards. FrameBoost puts it into your build for you, as `LICENSES.txt`.
-- FrameBoost asks you to say that your game uses it, and to include `LICENSE` and `LICENSE.GPL`.
+- Say somewhere in your game that it uses FrameBoost, and put the file `LICENSE` into it. The texts that AMD, NVIDIA and DLSSNR-AMD ask for are in there too.
 
 If DLSS and FSR do not start on a player's computer, the player needs the free [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe). Many computers already have it.
 
@@ -239,10 +228,10 @@ We also ran a short test on the small AMD graphics chip (RDNA 2) inside the same
 
 Not tested:
 
-- DLSS 5 on AMD RX 9000 cards. [You can help.](#dlss-5-on-amd-rx-9000-cards-please-help-us-test)
+- DLSS 5 on AMD RX 9000 cards.
 - All other AMD cards, Intel cards and any other NVIDIA card.
 
-If you try one, please tell us how it went. More details are in [Testing](Documentation~/TESTING.md).
+More details are in [Testing](Documentation~/TESTING.md).
 
 ## Known limits
 
@@ -260,12 +249,11 @@ If you try one, please tell us how it went. More details are in [Testing](Docume
 | DLSS is not available | The in-game menu shows the reason. Check that you have an RTX card and that your driver is up to date. |
 | DLSS or Frame Generation does nothing in the Editor | This is normal. Build the game and run it. |
 | DLSS Frame Generation stops | Click on the game window. NVIDIA pauses it while another window is active. |
-| DLSS Frame Generation is on, but the game does not look smoother, or the log says `eDLSSGStatusFailReflexNotDetectedAtRuntime` | Reflex is off. Switch **Reflex + frame limit** on. The extra pictures then start by themselves. |
 | Frame Generation is not available | Choose it in the menu, then restart the game. Also check "Hardware-accelerated GPU scheduling" in Windows. |
 | DLSS 5 makes the picture red or pink | Your Post Processing has no tone mapping. Switch it on (Color Grading > Tonemapping), or choose **Settings > Upscaler input > HDR** in the menu. |
-| DLSS 5 does not run on an AMD card | The DLSS 5 row in the menu shows the reason. It needs an RX 9000 card, a new driver and [the right file](#dlss-5-on-amd-rx-9000-cards-please-help-us-test). |
+| DLSS 5 does not run on an AMD card | The DLSS 5 row in the menu shows the reason. It needs an RX 9000 card, a new driver and [the right file](#dlss-5-on-amd-rx-9000-cards). |
 | DLSS and FSR are missing on some computers | Install the [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe). |
-| Something else | In the menu, choose **Log > Copy diagnostics** and paste the text into a new issue. |
+| Something else | In the menu, open **Log** and click **Copy diagnostics**. It shows what runs and what failed. |
 
 ## More to read
 
@@ -273,6 +261,16 @@ If you try one, please tell us how it went. More details are in [Testing](Docume
 - [Testing](Documentation~/TESTING.md): what was tested and how to test it yourself
 - [Architecture](Documentation~/ARCHITECTURE.md) and [conventions](Documentation~/CONVENTIONS.md): how the code works
 - [Changelog](CHANGELOG.md)
+
+## This project comes as it is
+
+There is no warranty, and nobody promises updates, fixes or answers. If something does not work on your card, or something is missing, please build it yourself. You have all the code. Make a fork and share it if you like.
+
+These would be nice to have. Nobody is working on them:
+
+- Tests on other cards: Radeon RX 6000, 7000 and 9000, and any RTX that is not a 4090.
+- AMD's newer files, FSR SDK 2.4.0. The version for URP has them.
+- A cleaner UI with DLSS Frame Generation. The version for URP tells DLSS where the UI is, this one does not.
 
 ## Licence
 
@@ -283,9 +281,9 @@ FrameBoost's own code uses the GNU LGPL, version 3. In simple words:
 - If you change FrameBoost and share the result, you must share your changes under the same licence.
 - You may use it together with the NVIDIA, AMD and Unity files, and you may build it into your game with IL2CPP.
 
-This is only a summary. The real terms are in [LICENSE](LICENSE), [LICENSE.GPL](LICENSE.GPL) and [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md).
+This is only a summary. The real terms are in [LICENSE](LICENSE).
 
-The files from NVIDIA, AMD and DLSSNR-AMD keep their own licences. FrameBoost's licence does not cover them. DLSSNR-AMD uses the MIT licence: free to use, also in commercial games, as long as its licence text goes with it. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The files from NVIDIA, AMD and DLSSNR-AMD keep their own licences. FrameBoost's licence does not cover them. DLSSNR-AMD uses the MIT licence: free to use, also in commercial games, as long as its licence text goes with it. All of these texts are in the same file, [LICENSE](LICENSE).
 
 NVIDIA, GeForce RTX, DLSS, Reflex and Streamline belong to NVIDIA Corporation. AMD, FidelityFX and FSR belong to Advanced Micro Devices, Inc. Unity belongs to Unity Technologies. We use these names only to say what FrameBoost works with.
 

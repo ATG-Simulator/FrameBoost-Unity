@@ -25,7 +25,7 @@ namespace FrameBoost
         public bool autoUpscaler = true;
         public Upscaler upscaler = Upscaler.DLSS;      // used when autoUpscaler is false
         public UpscaleQuality quality = UpscaleQuality.Quality;
-        public DLSSPreset dlssPreset = DLSSPreset.Default;
+        public DLSSPreset dlssPreset = DLSSPreset.L; // Default is mostly K, which leaves thin trails behind moving edges
         [Range(0, 1)] public float fsrSharpness = 0.3f; // 0 = off
         public bool frameGeneration = false;
         [Range(2, 6)] public int frameGenMultiplier = 2; // DLSS: limited to what the card can do. FSR: always 2x
@@ -116,7 +116,7 @@ namespace FrameBoost
         public static bool DlssgAvailable => NativeReady && s_caps.fgProviderActive == (int)FrameGenProvider.DLSSG;
         public static bool FsrFrameGenAvailable => NativeReady && s_caps.fgProviderActive == (int)FrameGenProvider.FSR && s_caps.ffxFgReady != 0;
         public static bool FrameGenAvailable => DlssgAvailable || FsrFrameGenAvailable;
-        public static bool ReflexAvailable => NativeReady && s_caps.reflexSupport == 0 && StreamlineOwnsPresent;
+        public static bool ReflexAvailable => NativeReady && s_caps.vendorId == 0x10DE && s_caps.reflexSupport == 0 && StreamlineOwnsPresent;
         public static bool Dlss5Available => Dlss5OnAmd || (NativeReady && StreamlineOwnsPresent && (s_caps.dlssNrSupport == 0 || s_caps.dlssNrBridge != 0));
         /// <summary>
         /// DLSS 5 on a Radeon RX 9000. Experimental, not tested on a real card yet. Turns false when the card can't run it;
@@ -214,17 +214,24 @@ namespace FrameBoost
             s.frameGenMultiplier = Mathf.Clamp(s.frameGenMultiplier, 2, 6);
             s.fsrSharpness = Mathf.Clamp01(s.fsrSharpness);
             s.frameLimitFps = Mathf.Max(0f, s.frameLimitFps);
+            if (NeedsReflex(s, DlssgAvailable) && s.reflex == ReflexMode.Off)
+            {
+                s.reflex = ReflexMode.On;
+                Debug.Log("[FrameBoost] DLSS Frame Generation needs Reflex, so Reflex is on now");
+            }
             PlayerPrefs.SetString(PrefsKey, JsonUtility.ToJson(s));
             ApplyFrameLimitFallback();
             PushNative(s_lastHdr);
 #endif
         }
 
+        internal static bool NeedsReflex(FrameBoostSettings s, bool dlssFrameGeneration) => s.frameGeneration && dlssFrameGeneration;
+
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR
         static bool s_lastHdr;
         static int s_gameTargetFrameRate = int.MinValue;
 
-        // Reflex limits the frame rate on NVIDIA. Without it we use Application.targetFrameRate, which Unity ignores while VSync is on.
+        // Reflex limits the frame rate, but only on NVIDIA cards. Without it we use Application.targetFrameRate, which Unity ignores while VSync is on.
         static void ApplyFrameLimitFallback()
         {
             bool useFallback = OnWindows && Settings.frameLimitFps > 0f && !ReflexAvailable;

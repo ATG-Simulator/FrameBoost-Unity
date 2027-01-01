@@ -428,7 +428,7 @@ namespace FrameBoost
             string rxSummary = !reflex ? "Reflex n/a" : !rxOn ? "Reflex off" : s.reflex == ReflexMode.Boost ? "On + Boost" : "On";
             if (s.frameLimitFps > 0f)
                 rxSummary += $" · {s.frameLimitFps:0} fps";
-            if (Row(3, "Reflex + frame limit", rxSummary, rxOn, reflex, FrameBoostGui.Nvidia,
+            if (Row(3, "Reflex + frame limit", rxSummary, rxOn, reflex && !FrameBoostRuntime.NeedsReflex(s, dlssg), FrameBoostGui.Nvidia,
                     st => st.reflex = rxOn ? ReflexMode.Off : ReflexMode.On, false))
                 Body(() => DrawLatency(caps));
         }
@@ -644,7 +644,7 @@ namespace FrameBoost
             bool bad = amd != "" ? caps.dlssNrAmdState == 0 : caps.dlssNrEvaluations > 0 && caps.dlssNrLastResult != 1;
             g.InfoRow("Status", status, bad ? FrameBoostGui.Bad : (Color?)null);
             g.NoteText(amd == "" ? "Optional and experimental. Runs after DLSS or FSR on the upscaled image. Needs your own nvngx_dlssnr.dll."
-                : "Needs a Radeon RX 9000. Not tested on one yet: please tell us how it works, and send %LOCALAPPDATA%\\FrameBoost\\dlss5_amd.txt.");
+                : "Needs a Radeon RX 9000. It was never tested on one. If it doesn't run, %LOCALAPPDATA%\\FrameBoost\\dlss5_amd.txt says why.");
 
             // NVIDIA doesn't document the ranges of these.
             bool on = FrameBoostRuntime.Dlss5Available;
@@ -765,13 +765,16 @@ namespace FrameBoost
             bool reflex = FrameBoostRuntime.ReflexAvailable;
 
             g.Section("NVIDIA Reflex");
-            int r = g.Segmented((int)s.reflex, new[] { "Off", "On", "On + Boost" }, new[] { reflex, reflex, reflex }, FrameBoostGui.Nvidia);
+            bool needed = FrameBoostRuntime.NeedsReflex(s, FrameBoostRuntime.DlssgAvailable);
+            int r = g.Segmented((int)s.reflex, new[] { "Off", "On", "On + Boost" }, new[] { reflex && !needed, reflex, reflex }, FrameBoostGui.Nvidia);
             if (r != (int)s.reflex)
             {
                 Defer(st => { st.reflex = (ReflexMode)r; }, false);
             }
             if (!reflex)
                 g.NoteText("Reflex needs an NVIDIA GPU with Streamline active on the swap chain.", FrameBoostGui.TextDim);
+            else if (needed)
+                g.NoteText("DLSS Frame Generation needs Reflex. Switch Frame Generation off first.", FrameBoostGui.TextDim);
             else
                 g.NoteText("Reduces system latency by keeping the CPU just ahead of the GPU. Boost also keeps GPU clocks high.");
 

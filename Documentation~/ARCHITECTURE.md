@@ -142,7 +142,7 @@ The structs are declared in both `src~/src/fb.h` and `Runtime/FrameBoostNative.c
 | C++ | C# | Bytes | Contents |
 |---|---|---|---|
 | `Settings` | `NativeSettings` | 92 | settings |
-| `Frame` | `NativeFrame` | 592 | textures, sizes, jitter and camera of one frame |
+| `Frame` | `NativeFrame` | 600 | textures, sizes, jitter and camera of one frame |
 | `Denoise` | `NativeDenoise` | 296 | inputs for FSR Ray Regeneration |
 | `Caps` | `NativeCaps` | 1044 | hardware support, versions, last error |
 
@@ -301,6 +301,7 @@ Problems that were hard to track down, and the code that prevents them. Check th
 | Smooth objects that rays can't hit have black reflections | `Reflections` wrote black for them | these pixels are flagged and keep URP's reflection |
 | White dots in foliage, fences and thin cracks | the primary ray misses geometry that URP has drawn | `Guides` retries next to the pixel and ignores cutouts |
 | RTX 4090: with path tracing, 1 bounce, a sun and exactly one light, that light goes out after a while | unknown, the shader inputs are correct | `UpdateLights` adds an empty second light |
+| AMD: one light is missing and another is twice as bright, different after every start | `x / x` isn't exactly 1 in AMD's compiled shader, so a rounded light index could skip one | `DirectLight` only spreads the index when there are more lights than samples |
 | Frame limit has no effect on AMD cards | the limit was passed to Reflex, which is NVIDIA only | `ReflexAvailable` checks the vendor |
 | Dark dots next to bright lights with Ray Reconstruction | too many rays aimed at emitters, and the denoiser treats the rest as detail | lower `_FB_GlowMost` for the NVIDIA and AMD denoisers |
 | Dark patches that don't go away | the denoiser darkened history but never brightened it | history is only shortened, never rescaled |

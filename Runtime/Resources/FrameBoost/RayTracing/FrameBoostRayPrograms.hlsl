@@ -636,7 +636,7 @@ void DirectLight(Surface s, float3 v, bool sun, int which, int most, bool indire
     float share = _FB_LightCount / (float)max(count, 1), first = count < _FB_LightCount ? Random2().x : 0;
     for (int k = 0; k < count; k++)
     {
-        int i = min((int)((k + first) * share), _FB_LightCount - 1);
+        int i = count < _FB_LightCount ? min((int)((k + first) * share), _FB_LightCount - 1) : k;
         float3 l;
         float far;
         bool baked = _FB_Lights[i].direction.w > 0;

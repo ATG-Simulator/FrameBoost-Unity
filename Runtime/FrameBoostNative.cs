@@ -98,6 +98,7 @@ namespace FrameBoost
         public fixed float viewToWorld[16];
         /// <summary>UI coverage per pixel. DLSS Frame Generation only, otherwise zero.</summary>
         public IntPtr uiAlpha;
+        public int upscaler, quality;
     }
 
     // same values as FfxApiDenoiserSignalFlags in ffx_denoiser.h
@@ -222,7 +223,7 @@ namespace FrameBoost
         public const int EventDenoise = 0x46420007;
         /// <summary>The UI texture is ready, right before Present. Data: NativeFrame*</summary>
         public const int EventUiAlpha = 0x46420008;
-        public const int ApiVersion = 9;
+        public const int ApiVersion = 10;
 
         [DllImport(Dll)] public static extern int FB_GetApiVersion();
         [DllImport(Dll)] public static extern IntPtr FB_GetRenderEventFunc();

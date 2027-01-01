@@ -178,9 +178,17 @@ Settings CurrentSettings()
     return G().settings;
 }
 
+Settings SettingsFor(const Frame& f)
+{
+    Settings s = CurrentSettings();
+    s.upscaler = f.upscaler;
+    s.quality = f.quality;
+    return s;
+}
+
 void DoUpscale(const Frame& f)
 {
-    const Settings s = CurrentSettings();
+    const Settings s = SettingsFor(f);
     if (s.upscaler == kUpscalerOff || !f.color || !f.depth || !f.motion || !f.output)
         return;
     ID3D12GraphicsCommandList* list = BeginList();
@@ -210,7 +218,7 @@ void DoUpscale(const Frame& f)
 // On failure the image stays unchanged.
 void DoDlss5(const Frame& f)
 {
-    const Settings s = CurrentSettings();
+    const Settings s = SettingsFor(f);
     if (!s.dlss5 || !f.dlss5 || f.frameIndex != g_upscaledFrame)
         return;
     if (NRAmd_Active())
@@ -518,7 +526,7 @@ extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginUnload()
 // Increment this here and in FrameBoostNative.cs when a function or struct changes. C# rejects a DLL with a different number.
 FB_EXPORT int FB_GetApiVersion()
 {
-    return 9;
+    return 10;
 }
 
 FB_EXPORT UnityRenderingEventAndData FB_GetRenderEventFunc()

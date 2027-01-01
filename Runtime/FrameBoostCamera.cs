@@ -604,6 +604,8 @@ namespace FrameBoost
             _reset = false;
             f->frameIndex = FrameBoostRuntime.FrameIndex;
             f->flags = (uint)flags;
+            f->upscaler = (int)_lastUpscaler;
+            f->quality = (int)_lastQuality;
             f->color = _pColor;
             f->depth = _pDepth;
             f->motion = _pMotion;

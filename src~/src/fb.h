@@ -87,8 +87,9 @@ struct Frame
     float    worldToView[16];
     float    viewToWorld[16];
     void*    uiAlpha;            // output size, R8_UNORM, UI coverage. null without DLSS Frame Generation
+    int32_t  upscaler, quality;
 };
-static_assert(sizeof(Frame) == 592, "Frame layout: update NativeFrame in FrameBoostNative.cs");
+static_assert(sizeof(Frame) == 600, "Frame layout: update NativeFrame in FrameBoostNative.cs");
 
 // Inputs for FSR Ray Regeneration, filled in by FrameBoostRayTracing.cs. Render size.
 // Unlike in Frame, the first row is the bottom, and the matrices match that.

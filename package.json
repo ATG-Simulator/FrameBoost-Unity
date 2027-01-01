@@ -1,7 +1,7 @@
 {
   "name": "com.atg-simulator.frameboost",
   "displayName": "FrameBoost",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "unity": "6000.7",
   "description": "Makes your Unity 6.7 game run faster and look better. DLSS, FSR, Frame Generation, Reflex, ray tracing and path tracing for the Universal Render Pipeline (URP), with a menu in the game. For Windows and Direct3D 12. Upscaling and ray tracing also run on web pages with WebGPU.\n\nThe files for DLSS and FSR are included. DLSS 5 is an experiment and needs one file that you add yourself. The README shows how.",
   "documentationUrl": "https://github.com/ATG-Simulator/FrameBoost-Unity#readme",

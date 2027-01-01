@@ -259,6 +259,7 @@ int main(int argc, char** argv)
         Frame f{};
         f.frameIndex = beginFrame();
         f.flags = kFrameGameplay | kFrameDepthInverted | kFrameGenerateFrames | (frame == 0 ? kFrameReset : 0);
+        f.upscaler = s.upscaler; f.quality = s.quality;
         f.color = color; f.depth = depth; f.motion = motion; f.output = output; f.hudless = hudless;
         f.renderWidth = rw; f.renderHeight = rh; f.outputWidth = displayW; f.outputHeight = displayH;
         f.jitterX = 0.25f * ((frame & 1) ? 1 : -1); f.jitterY = 0.1f;

@@ -12,7 +12,7 @@ namespace FrameBoost.Editor.Tests
         public void StructsMatchTheNativePlugin()
         {
             Assert.AreEqual(92, Marshal.SizeOf<NativeSettings>());
-            Assert.AreEqual(592, Marshal.SizeOf<NativeFrame>());
+            Assert.AreEqual(600, Marshal.SizeOf<NativeFrame>());
             Assert.AreEqual(1044, Marshal.SizeOf<NativeCaps>());
             Assert.AreEqual(296, Marshal.SizeOf<NativeDenoise>());
         }

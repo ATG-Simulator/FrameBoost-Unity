@@ -1,6 +1,6 @@
-// Copies pictures between URP and the plugin.
-// Unity's textures are upside down compared to the screen, and the plugin wants the top row first. Flipped() turns them around.
-// Don't move this file, it is loaded by its name.
+// Copies between URP and the plugin.
+// Unity's textures are bottom row first, the plugin expects top row first. Flipped() converts between the two.
+// Loaded by name, don't move this file.
 Shader "Hidden/FrameBoost/Blit"
 {
     HLSLINCLUDE
@@ -27,8 +27,8 @@ Shader "Hidden/FrameBoost/Blit"
         return int2(position.x, _FB_Size.y - position.y);
     }
 
-    // DLSS 5 wants normal sRGB colors and nothing above 1. So everything up to 0.8 stays the same,
-    // and brighter colors get squeezed into 0.8 to 1. Returns the factor. weight goes to 1 for very bright lamps.
+    // DLSS 5 expects sRGB colors no brighter than 1. Values up to 0.8 stay as they are, brighter ones are compressed into 0.8 to 1.
+    // Returns the scale factor. weight goes to 1 for very bright lamps.
     float Squeeze(float3 c, out float weight)
     {
         float m = max(c.r, max(c.g, c.b)), t = max(m - 0.8, 0.0);
@@ -40,7 +40,7 @@ Shader "Hidden/FrameBoost/Blit"
     TEXTURE2D(_FB_Mask);
     float4 _FB_MaskJitter;
 
-    // the mask has the size before upscaling, and its first row is the bottom
+    // the mask has the render size and is bottom row first
     float Masked(int2 p)
     {
         float2 uv = float2(p.x + 0.5, _FB_Size.y - p.y - 0.5) / _FB_Size.xy;
@@ -49,7 +49,7 @@ Shader "Hidden/FrameBoost/Blit"
     }
     #endif
 
-    // DLSS 5 makes thin lamps darker, so bright pixels use the picture of the upscaler instead.
+    // DLSS 5 darkens thin lamps, so bright pixels keep the upscaler's output.
     float3 LoadDlss5(int2 p)
     {
         float3 c = LOAD_TEXTURE2D(_FB_Dlss5, p).rgb;
@@ -71,7 +71,7 @@ Shader "Hidden/FrameBoost/Blit"
         return c;
     }
 
-    // The depth stays as it is. The signs of the motion are fixed later, see FrameBoostCamera.WriteFrame.
+    // Depth is copied as is. The signs of the motion vectors are handled in FrameBoostCamera.WriteFrame.
     void FragInputs(float4 position : SV_POSITION, out float depth : SV_Target0, out float2 motion : SV_Target1, out float4 color : SV_Target2)
     {
         int2 p = Flipped(position);
@@ -97,12 +97,12 @@ Shader "Hidden/FrameBoost/Blit"
         return float4(_FB_Size.w > 0.0 ? LinearToSRGB(max(c, 0.0)) : c, 1.0);
     }
 
-    // AMD's sharpening (RCAS), the file comes with URP.
+    // AMD's RCAS sharpening, ships with URP.
     #define A_GPU 1
     #define A_HLSL 1
     #define FSR_RCAS_F 1
     #include "Packages/com.unity.render-pipelines.core/Runtime/PostProcessing/Shaders/ffx/ffx_a.hlsl"
-    #define APrxMedRcpF1 rcp // AMD's faster version makes the picture a bit darker
+    #define APrxMedRcpF1 rcp // AMD's faster approximation darkens the image slightly
     #include "Packages/com.unity.render-pipelines.core/Runtime/PostProcessing/Shaders/ffx/ffx_fsr1.hlsl"
 
     AF4 FsrRcasLoadF(ASU2 p)
@@ -144,7 +144,7 @@ Shader "Hidden/FrameBoost/Blit"
 
     TEXTURE2D(_FB_Ui);
 
-    // Some UI has no alpha. Then we only see that a pixel has changed, so it counts as solid.
+    // Some UI writes no alpha. If the pixel changed anyway, treat it as opaque.
     float4 FragUiAlpha(float4 position : SV_POSITION) : SV_Target
     {
         int2 p = int2(position.xy);
@@ -176,7 +176,7 @@ Shader "Hidden/FrameBoost/Blit"
             ENDHLSL
         }
 
-        Pass // 2: Dlss5, the picture for DLSS 5
+        Pass // 2: Dlss5, the image for DLSS 5
         {
             HLSLPROGRAM
             #pragma vertex Vert

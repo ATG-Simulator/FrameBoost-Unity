@@ -1,22 +1,20 @@
 # Credits
 
-Where every file of this folder comes from. You can use all of them in games that you sell.
+Author, source and license of every file in this folder. All of them can be used in commercial games. Licenses as of 2026-12-31.
 
-- **CC0 1.0:** you don't have to name anybody. We do it anyway, because these people give their work away.
-- **MIT:** when you share the files themselves, keep the text of the license with them. It is in the file `LICENSE` of FrameBoost, part 10.
-
-The links were opened and the licenses read on 2026-12-31.
+- **CC0 1.0:** no attribution required, the authors are credited here as thanks.
+- **MIT:** if you redistribute the files themselves, include the license text. It's in part 10 of FrameBoost's `LICENSE`.
 
 ## Shaders
 
-They are in the package, in `Runtime/Shaders`.
+Located in the package under `Runtime/Shaders`.
 
 | File | Author | Source | License | What we changed |
 |---|---|---|---|---|
 | `FrameBoostMaterial.shader` | Unity Technologies, ImDanoush | `Lit.shader` of the package `com.unity.render-pipelines.universal` 17.7.0 | Unity Companion License, `LICENSE` part 9 | name, Inspector and fallback |
 | `FrameBoostMaterialCoat.shader` | Unity Technologies, ImDanoush | `ComplexLit.shader` of the package `com.unity.render-pipelines.universal` 17.7.0 | Unity Companion License, `LICENSE` part 9 | name, Inspector and fallback |
 
-## Materials and pictures
+## Materials and textures
 
 | File | Author | Source | License | What we changed |
 |---|---|---|---|---|

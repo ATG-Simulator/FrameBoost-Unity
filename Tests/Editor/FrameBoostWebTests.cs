@@ -3,14 +3,14 @@ using UnityEngine;
 
 namespace FrameBoost.Editor.Tests
 {
-    // On a web page the rays look for hits in a tree of boxes. If a triangle is missing in it, the rays go through that place.
+    // The BVH used on the web. Rays fall through any triangle that is missing from it.
     public class FrameBoostWebTests
     {
         [TestCase(1, 10f, 0f)]
         [TestCase(5, 10f, 0f)]
         [TestCase(2000, 10f, 0f)]
-        [TestCase(300, 0f, 0f)] // all at the same place
-        [TestCase(300, 0.001f, 1000f)] // tiny and far away, here rounding matters
+        [TestCase(300, 0f, 0f)] // all in the same place
+        [TestCase(300, 0.001f, 1000f)] // tiny and far away, where rounding matters
         public void TreeHasEveryTriangleOnce(int count, float spread, float away)
         {
             var random = new System.Random(1);

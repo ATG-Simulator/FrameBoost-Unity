@@ -1,4 +1,4 @@
-// Old MinGW versions don't have this part of the Windows SDK, so it is copied here. With MSVC this file does nothing.
+// Old MinGW versions lack this part of the Windows SDK, so it's copied here. Does nothing with MSVC.
 #pragma once
 #include <windows.h>
 #include <wincrypt.h>
@@ -18,7 +18,7 @@ typedef struct WINTRUST_SIGNATURE_SETTINGS_
 #define WSS_VERIFY_SPECIFIC 0x00000001
 #define WSS_GET_SECONDARY_SIG_COUNT 0x00000002
 
-// Windows reads this struct, so don't change it.
+// Windows reads this struct, don't change the layout.
 typedef struct FB_WINTRUST_DATA_WIN8
 {
     DWORD cbStruct;

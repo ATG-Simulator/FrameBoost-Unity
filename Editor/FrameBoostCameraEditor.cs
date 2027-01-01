@@ -7,7 +7,7 @@ namespace FrameBoost.Editor
     [CustomEditor(typeof(FrameBoostCamera))]
     sealed class FrameBoostCameraEditor : UnityEditor.Editor
     {
-        // Nicer names for some fields. The rest use their C# name.
+        // Display names, for fields where the C# name isn't clear enough
         static readonly Dictionary<string, string> s_names = new()
         {
             ["dlssPreset"] = "DLSS Model", ["fsrSharpness"] = "Sharpness", ["frameGenMultiplier"] = "Multiplier",

@@ -1,6 +1,6 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
-// The buttons and sliders of the menu.
-// Unity calls OnGUI several times per frame and wants the same controls every time, so every control always does its GUILayout call.
+// IMGUI controls for the menu.
+// OnGUI runs several times per frame and needs the same controls each time, so every control always makes its GUILayout call.
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -71,7 +71,7 @@ namespace FrameBoost
             SmallDimRight = MakeText(12, TextDim);
             SmallDimRight.alignment = TextAnchor.MiddleRight;
             SmallWrap = MakeText(12, Text);
-            SmallWrap.wordWrap = true; // Unity needs its own style for text with line breaks
+            SmallWrap.wordWrap = true; // IMGUI needs a separate style for wrapped text
             Big = MakeText(34, Text, FontStyle.Bold);
             BigUnit = MakeText(13, TextDim);
             SectionTitle = MakeText(11, TextDim, FontStyle.Bold);
@@ -102,7 +102,7 @@ namespace FrameBoost
             Field.padding = new RectOffset(Px(10), Px(10), Px(6), Px(6));
             Field.fixedHeight = Px(30);
 
-            // IMGUI finds this one by name, so we change the original.
+            // IMGUI looks this style up by name, so modify the original.
             Skin.verticalScrollbar.normal.background = Rounded(Hex(0x000000, 0f), 3);
             Skin.verticalScrollbar.fixedWidth = Px(6);
             Skin.verticalScrollbar.border = Border(3);
@@ -143,7 +143,7 @@ namespace FrameBoost
             };
         }
 
-        // the round corner plus one pixel, this part doesn't stretch
+        // corner radius plus one pixel, this part isn't stretched
         RectOffset Border(int radius)
         {
             int b = Px(radius) + 1;
@@ -157,7 +157,7 @@ namespace FrameBoost
             if (_rounded.TryGetValue(key, out Texture2D cached) && cached != null)
                 return cached;
 
-            // d = distance to the edge, negative inside. This gives a soft edge.
+            // d = signed distance to the edge, negative inside. Gives an antialiased edge.
             int size = r * 2 + 4;
             float bw = borderWidth * Scale;
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
@@ -210,7 +210,7 @@ namespace FrameBoost
             Color prev = GUI.color;
 #if UNITY_WEBGL && !UNITY_EDITOR
             if (QualitySettings.activeColorSpace == ColorSpace.Linear)
-                color = color.linear; // Unity only does this itself on other platforms
+                color = color.linear; // on other platforms Unity does this itself
 #endif
             float alpha = prev.a * color.a * (GUI.enabled ? 1f : 0.4f);
             GUI.color = new Color(prev.r * color.r, prev.g * color.g, prev.b * color.b, alpha);
@@ -222,7 +222,7 @@ namespace FrameBoost
         {
             if (!_anim.TryGetValue(id, out float v))
                 v = target;
-            // OnGUI runs several times per frame, but we want to move only once.
+            // OnGUI runs several times per frame, only animate once.
             if (Event.current == null || Event.current.type == EventType.Repaint)
                 v = Mathf.MoveTowards(v, target, Time.unscaledDeltaTime * 8f);
             _anim[id] = v;
@@ -242,7 +242,7 @@ namespace FrameBoost
             GUILayout.BeginVertical();
             GUILayout.Label(label, GUI.enabled ? Label : LabelDim);
             bool now = GUI.enabled;
-            GUI.enabled = prevEnabled; // gray text that says why you can't click it
+            GUI.enabled = prevEnabled; // the hint explains why the control is disabled, so don't dim it further
             if (!string.IsNullOrEmpty(hint))
                 GUILayout.Label(hint, Note);
             GUI.enabled = now;
@@ -334,7 +334,7 @@ namespace FrameBoost
             var thumbStyle = new GUIStyle { fixedWidth = thumb, fixedHeight = thumb };
             var k = new Rect(r.x + t * (r.width - thumb), r.center.y - thumb * 0.5f, thumb, thumb);
             Fill(k, Text, 9);
-            // Only take the new value if the user moved the slider. Or it would round numbers that a script has set.
+            // Only take the value if the user moved the slider. Otherwise it would round values set from a script.
             bool changedBefore = GUI.changed;
             GUI.changed = false;
             float v = GUI.HorizontalSlider(r, value, min, max, sliderStyle, thumbStyle);
@@ -381,7 +381,7 @@ namespace FrameBoost
             Note.normal.textColor = prev;
         }
 
-        /// <summary>width: in pixels at 1080p, 0 = as wide as the text</summary>
+        /// <summary>width: pixels at 1080p, 0 = fit the text</summary>
         public bool Button(string text, float width = 0f)
         {
             var content = new GUIContent(text);

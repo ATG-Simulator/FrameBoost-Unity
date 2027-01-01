@@ -10,7 +10,7 @@
 #include <fstream>
 #include <sstream>
 
-// the linker knows this one, its address is our own DLL
+// provided by the linker, its address is our own module handle
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace fb
@@ -61,7 +61,7 @@ std::string ExeBaseName()
     return s;
 }
 
-// Use the full path, so we load exactly the file that we have checked.
+// Use the full path, so that we load exactly the file we verified.
 HMODULE LoadRuntimeDll(const std::wstring& fileName)
 {
     std::wstring full = PluginDirectory() + L"\\" + fileName;
@@ -77,13 +77,13 @@ HMODULE LoadRuntimeDll(const std::wstring& fileName)
 
 namespace
 {
-std::mutex g_logLock;               // for everything below
+std::mutex g_logLock;               // guards everything below
 std::deque<std::string> g_logQueue;
 FILE* g_logFile = nullptr;
 bool g_logOpenTried = false;
 }
 
-// Works on every thread. Writes to the file right away, so nothing is lost after a crash.
+// Thread safe. Writes to the file immediately, so nothing is lost in a crash.
 void Log(LogLevel level, const char* fmt, ...)
 {
     char msg[1024];
@@ -182,7 +182,7 @@ std::wstring UserConfigPath()
 }
 }
 
-// Has to run first, because it decides which DLLs we load.
+// Has to run first, because it decides which DLLs are loaded.
 void LoadStartupConfig()
 {
     StartupConfig& c = Startup();
@@ -216,12 +216,12 @@ bool VerifySignature(const std::wstring& path, const wchar_t* expectedSigner)
     WINTRUST_DATA data = {};
     data.cbStruct = sizeof(data);
     data.dwUIChoice = WTD_UI_NONE;
-    data.fdwRevocationChecks = WTD_REVOKE_NONE; // so it works offline too
+    data.fdwRevocationChecks = WTD_REVOKE_NONE; // also works offline
     data.dwUnionChoice = WTD_CHOICE_FILE;
     data.pFile = &file;
     data.dwStateAction = WTD_STATEACTION_VERIFY;
     LONG status = WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &data);
-    // Windows wants this after every check
+    // required after every check
     data.dwStateAction = WTD_STATEACTION_CLOSE;
     WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &data);
     if (status != ERROR_SUCCESS)

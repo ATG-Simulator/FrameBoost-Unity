@@ -1,4 +1,4 @@
-// Copies a mesh that is only on the graphics card. A browser doesn't let us read the mesh itself, but it lets us read the copy.
+// Copies a mesh that only exists on the GPU. WebGPU can't read back the mesh itself, but it can read back the copy.
 #pragma kernel Copy
 
 ByteAddressBuffer _From;

@@ -214,7 +214,7 @@ namespace FrameBoost.Editor
                     {
                         importer.isPreloaded = true;
                         importer.SaveAndReimport();
-                        // Unity keeps an old plugin list in this folder. Without it, the next build makes a new one.
+                        // Unity caches the plugin list in this folder. Deleting it makes the next build create a new one.
                         FileUtil.DeleteFileOrDirectory("Library/PlayerDataCache");
                     });
                 string dir = System.IO.Path.GetDirectoryName(importer.assetPath);
@@ -258,7 +258,7 @@ namespace FrameBoost.Editor
                 "Add", main != null ? () => AddToCamera(main) : (System.Action)null);
             if (main != null)
             {
-                main.TryGetComponent(out UniversalAdditionalCameraData data); // GetUniversalAdditionalCameraData would add the component, we only want to look
+                main.TryGetComponent(out UniversalAdditionalCameraData data); // GetUniversalAdditionalCameraData would add the component if it's missing
                 yield return new Row(data != null && data.renderPostProcessing, "Post Processing is on (main camera)",
                     "Without it URP skips every upscaler. Only Frame Generation works then.", "Switch on", () =>
                     {
@@ -302,7 +302,7 @@ namespace FrameBoost.Editor
             if (!fix)
                 return;
             row.fix();
-            GUIUtility.ExitGUI(); // the list has changed, so stop drawing here
+            GUIUtility.ExitGUI(); // the list changed, stop drawing this pass
         }
     }
 }

@@ -1,4 +1,4 @@
-// Unity's own text shader draws over everything. This one can be hidden by other objects.
+// Unity's own text shader draws over everything. This one respects depth.
 Shader "FrameBoost/Samples/ArtifactBenchText"
 {
     Properties

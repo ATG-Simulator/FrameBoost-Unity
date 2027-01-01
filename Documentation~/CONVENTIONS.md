@@ -1,8 +1,8 @@
 # Conventions
 
-Up or down, plus or minus, linear or not. One wrong sign gives a picture that looks almost right, so this page says what FrameBoost does and why. The signs depend on each other. Don't change only one.
+Signs, directions and color spaces used throughout FrameBoost. They depend on each other, and a wrong one often gives an image that looks almost right, so don't change them in isolation.
 
-- [Up and down](#up-and-down)
+- [Vertical orientation](#vertical-orientation)
 - [Jitter](#jitter)
 - [Motion vectors](#motion-vectors)
 - [Matrices](#matrices)
@@ -11,66 +11,64 @@ Up or down, plus or minus, linear or not. One wrong sign gives a picture that lo
 - [Mip bias](#mip-bias)
 - [Rays](#rays)
 
-## Up and down
+## Vertical orientation
 
-Unity's render textures are upside down on Direct3D: the first row in memory is the **bottom** of the picture. The back buffer is not, its first row is the top.
+On Direct3D, Unity's render textures are stored bottom row first. The back buffer is stored top row first.
 
-Frame Generation works on the back buffer, and DLSS can only have one direction for everything. So all pictures for the plugin have their **top row first**. `FrameBoostBlit.shader` turns them around: the pass Inputs on the way in, the pass Result on the way out.
+Frame Generation works on the back buffer, and DLSS needs one orientation for all of its inputs, so every texture passed to the plugin is **top row first**. `FrameBoostBlit.shader` flips them: the Inputs pass on the way in, the Result pass on the way out.
 
-Only FSR Ray Regeneration gets pictures that are upside down, see [Rays](#rays).
+FSR Ray Regeneration is the exception and reads bottom-up textures, see [Rays](#rays).
 
 ## Jitter
 
-The camera moves by less than a pixel in every frame. That's how DLSS and FSR get their details.
+- Halton(2,3) minus 0.5, with `8 * scale²` phases as recommended by the DLSS and FSR guides, and at least 16.
+- `FrameBoostUpscaler.CalculateJitter` passes it to URP, which applies it to the projection matrix.
+- URP's motion vectors don't include jitter.
+- The plugin receives `(jx, -jy)`.
 
-- The steps are Halton(2,3) minus 0.5. There are `8 * scale²` of them, as the guides of DLSS and FSR say, but at least 16.
-- `FrameBoostUpscaler.CalculateJitter` gives the jitter to URP, which puts it into the projection.
-- URP's motion vectors don't have the jitter in them.
-- The plugin gets `(jx, -jy)`.
+The sign flip on y comes from the row order. AMD applies jitter from the top (`+2*jx/w, -2*jy/h`), Unity from the bottom (`+2*jy/h`). DLSS matches FSR.
 
-The minus comes from the direction of the rows. AMD counts the jitter from the top (`+2*jx/w, -2*jy/h`), Unity from the bottom (`+2*jy/h`). So y changes its sign and x doesn't. DLSS does it like FSR.
-
-If you compare with FSR3Unity: that project reads Unity's textures upside down, so it has no minus.
+FSR3Unity has no sign flip because it reads Unity's textures bottom-up.
 
 ## Motion vectors
 
-- URP writes them in UV units, as **now minus before**, with y pointing up.
-- DLSS and FSR want **before minus now**, in pixels, with y pointing down.
-- So x changes its sign. y changes it twice and stays: `mvScale = (-1, +1)`, times the render size.
-- The movement of the camera is already in them.
+- URP writes **current minus previous** in UV units, y up.
+- DLSS and FSR expect **previous minus current** in pixels, y down.
+- x is therefore negated, while y is negated twice: `mvScale = (-1, +1)`, times the render size.
+- Camera motion is included.
 
 ## Matrices
 
-- `viewToClip` is `GL.GetGPUProjectionMatrix(camera.projectionMatrix, false)`. The `false` means: not upside down. There is no jitter in it.
-- `clipToPrevClip = prevViewProj * viewProj⁻¹`, and `prevClipToClip` is the inverse. After a cut both frames are the same, so there is no motion.
-- NVIDIA's Streamline wants the matrices the other way around than Unity, so C# writes them transposed (`WriteTransposed`).
+- `viewToClip` is `GL.GetGPUProjectionMatrix(camera.projectionMatrix, false)`. `false` means no vertical flip. It contains no jitter.
+- `clipToPrevClip = prevViewProj * viewProj⁻¹`, and `prevClipToClip` is its inverse. After a history reset, previous and current are the same, so there's no motion.
+- Streamline uses row vectors and Unity column vectors, so C# writes the matrices transposed (`WriteTransposed`).
 
 ## Depth
 
-- It is the depth from the graphics card, stored as `R32_SFloat`.
-- Direct3D 12 uses reversed depth: 1 is near, 0 is far. FSR and DLSS get a flag for that.
-- `cameraNear` and `cameraFar` are not swapped. AMD's code takes the smaller one as near anyway.
+- Device depth, stored as `R32_SFloat`.
+- Reversed-Z on Direct3D 12: 1 is near, 0 is far. DLSS and FSR get a flag for it.
+- `cameraNear` and `cameraFar` are not swapped. AMD's code sorts them anyway.
 
 ## Color
 
-- The upscaler gets the picture before tone mapping, as `R16G16B16A16_SFloat`. It counts as HDR when the URP asset and the camera have HDR on.
-- DLSS and FSR also get the exposure, as a texture with one pixel. It is 2 to the power of *Post Exposure*. Without it, DLSS makes bright thin things too thin.
-- The result has 16 bits per color too. URP's own HDR format with 32 bits rounds down every time, blue by up to 3 %.
-- After DLSS, FrameBoost sharpens with AMD's RCAS. FSR does that by itself.
-- DLSS 5 wants sRGB values between 0 and 1. Brighter values get wrong colors. So `Squeeze` maps everything above 0.8 into the range from 0.8 to 1, and `LoadResult` undoes it. In that range the picture from before DLSS 5 slowly takes over, because DLSS 5 makes thin lamps darker.
-- Frame Generation gets a copy of the back buffer from before the UI is drawn. This only works with 8 bits per color. On HDR monitors it runs without this copy.
-- DLSS Frame Generation also gets a picture that says where the UI is. URP's UI is drawn a second time onto an empty texture for that. Where that texture is empty but the picture has changed anyway, something else has drawn there, for example IMGUI. That counts as UI too.
+- The upscaler input is linear color before tone mapping in `R16G16B16A16_SFloat`. It's treated as HDR if both the URP asset and the camera have HDR enabled.
+- DLSS and FSR also get a 1x1 exposure texture containing 2^*Post Exposure*. Without it, DLSS thins out bright details.
+- The output is 16 bits per channel too. URP's default 32-bit HDR format loses precision with every copy, up to 3 % in blue.
+- FrameBoost sharpens with AMD's RCAS after DLSS. FSR has its own sharpening pass.
+- DLSS 5 expects sRGB in the 0 to 1 range and shifts the color of anything brighter. `Squeeze` compresses values above 0.8 into 0.8 to 1, and `LoadResult` reverses it. Within that range the image fades back to the one from before DLSS 5, because DLSS 5 darkens thin lights.
+- Frame Generation gets a copy of the back buffer from before the UI is drawn. This is limited to 8-bit back buffers. On HDR displays it runs without the copy.
+- DLSS Frame Generation also gets a UI alpha mask, made by drawing URP's UI a second time into an empty texture. Pixels that changed without being covered by that texture (IMGUI, for example) count as UI as well.
 
 ## Mip bias
 
-With fewer pixels, Unity would take blurrier textures. The bias `log2(render / display) - 1` makes them sharp again. Both guides recommend this value.
+`log2(render / display) - 1`, as recommended by both the DLSS and FSR guides. Without it, Unity picks mips for the lower resolution and textures look blurry.
 
 ## Rays
 
-- All pictures of the rays are upside down, like Unity's. Distances are in meters.
-- A lamp with the color L gives a white surface the color `L * cos`, without `1/π`. URP does the same.
-- Characters: `SkinnedMeshRenderer.GetVertexBuffer` gives vertices in the space of the root bone, with its position and rotation, but without its scale. If the scale is negative, the vertices already have it, so the triangles have to be turned over. A mesh that only has blend shapes and no bones is in the space of `localToWorldMatrix`. We measured this in Unity 6000.7.1f1.
-- DLSS Ray Reconstruction gets pictures with the top row first, like DLSS.
-- FSR Ray Regeneration reads our pictures directly. For AMD they are upside down, so three things are different: the y row of the projection has a minus, the jitter is `(jx, +jy)`, and the motion vectors are `-mv` in both directions.
-- Its linear depth is negative in front of the camera, as in Unity's view space. The sky gets twice the distance of the far plane.
-- A ray that hits nothing has the length 65504. -1 means that there was no ray.
+- Ray textures are bottom row first like the rest of Unity. Distances are in meters.
+- A light with color L gives a white surface the color `L * cos`, without `1/π`, same as URP.
+- Skinned meshes: `SkinnedMeshRenderer.GetVertexBuffer` returns vertices relative to the root bone, including position and rotation but not scale. With a negative scale the vertices are already mirrored, so the triangle winding has to be flipped. Meshes with only blend shapes and no bones are relative to `localToWorldMatrix`. Unity doesn't document this. It was checked on 6000.7.1f1.
+- DLSS Ray Reconstruction gets its inputs top row first, like DLSS.
+- FSR Ray Regeneration reads the bottom-up textures directly, which flips three things: the projection's y row is negated, the jitter is `(jx, +jy)` and the motion vectors are `-mv` on both axes.
+- Its linear depth is negative in front of the camera, as in Unity's view space. Sky is at twice the far plane.
+- A ray that hits nothing has length 65504. -1 means no ray was traced.

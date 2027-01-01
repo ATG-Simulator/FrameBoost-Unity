@@ -6,14 +6,14 @@ using UnityEngine;
 
 namespace FrameBoost.Editor
 {
-    // Makes a material from downloaded pictures: select them in the Project window, then Assets > Create > FrameBoost > Material from Pictures.
+    // Creates a material from the selected textures (Assets > Create > FrameBoost > Material from Pictures).
     public static class FrameBoostMaterialMaker
     {
         public enum Kind { Unknown, Color, Normal, NormalDirectX, Roughness, Smoothness, Occlusion, Metal, Packed }
 
         const string Menu = "Assets/Create/FrameBoost/Material from Pictures";
 
-        // The names that the texture websites use. The first match counts.
+        // Name endings used by common texture sites. First match wins.
         static readonly (Kind kind, string names)[] s_names =
         {
             (Kind.NormalDirectX, "nor_dx|normal_?dx|normal_?directx"),
@@ -26,7 +26,7 @@ namespace FrameBoost.Editor
             (Kind.Color, "base_?color|basecolour|color|colour|albedo|diffuse|diff|col"),
         };
 
-        // Only looks at the end of the name, because "metal_plate_diff_2k" is a color picture.
+        // Only matches the end of the name: "metal_plate_diff_2k" is a color map, not a metallic map.
         public static Kind KindOf(string file)
         {
             string name = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
@@ -88,7 +88,7 @@ namespace FrameBoost.Editor
             return material;
         }
 
-        // Red: metal, green: gaps, alpha: smoothness. "packed" has gaps, roughness and metal in red, green and blue.
+        // R: metallic, G: occlusion, A: smoothness. "packed" is an occlusion/roughness/metallic texture (ARM).
         public static Texture2D Pack(Texture2D packed, Texture2D rough, Texture2D smooth, Texture2D gaps, Texture2D metal)
         {
             Texture2D size = packed ?? rough ?? smooth ?? gaps ?? metal;
@@ -114,7 +114,7 @@ namespace FrameBoost.Editor
             return result;
         }
 
-        // Reads the file itself, so the import settings don't matter.
+        // Reads the file directly, so the import settings don't matter.
         static Texture2D Load(string path)
         {
             if (path == null)

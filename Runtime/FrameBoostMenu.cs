@@ -1,5 +1,5 @@
-// The in-game menu. Unity calls OnGUI several times per frame and throws an error if the controls change in between.
-// So a click only goes into the list _deferred, and OnGUI runs that list at the very end.
+// The in-game menu. OnGUI runs several times per frame and IMGUI throws if the controls change in between,
+// so clicks are queued in _deferred and applied at the very end.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace FrameBoost
 {
-    /// <summary>The in-game menu. Works with the old Input Manager and with the new Input System.</summary>
+    /// <summary>The in-game menu. Works with the old Input Manager and the Input System.</summary>
     [AddComponentMenu("Rendering/FrameBoost Menu")]
     [DisallowMultipleComponent]
     public sealed class FrameBoostMenu : MonoBehaviour
@@ -39,7 +39,7 @@ namespace FrameBoost
         static readonly string[] s_tabs = { "Home", "Statistics", "Log", "Settings" };
         static readonly string[] s_slResults =
         {
-            // the error names of NVIDIA Streamline, same order as in sl_result.h
+            // NVIDIA Streamline error names, same order as in sl_result.h
             "eOk", "eErrorIO", "eErrorDriverOutOfDate", "eErrorOSOutOfDate", "eErrorOSDisabledHWS", "eErrorDeviceNotCreated",
             "eErrorNoSupportedAdapterFound", "eErrorAdapterNotSupported", "eErrorNoPlugins", "eErrorVulkanAPI", "eErrorDXGIAPI",
             "eErrorD3DAPI", "eErrorNRDAPI", "eErrorNVAPI", "eErrorReflexAPI", "eErrorNGXFailed", "eErrorJSONParsing",
@@ -76,7 +76,7 @@ namespace FrameBoost
         bool _dirty;
         readonly List<Action<FrameBoostSettings>> _deferred = new List<Action<FrameBoostSettings>>();
 
-        // which sections are open: Upscaling, DLSS 5, Frame Generation, Reflex, Ray tracing
+        // expanded sections: Upscaling, DLSS 5, Frame Generation, Reflex, Ray tracing
         readonly bool[] _expanded = { true, false, false, false, false };
         bool _naming, _focusName, _confirmDelete;
         string _newName = "";
@@ -174,7 +174,7 @@ namespace FrameBoost
             if (!_visible || e.type == EventType.Used)
                 return;
 
-            // Steps of 0.05, because every new size makes all pictures of the menu again.
+            // Steps of 0.05, because every new size regenerates all menu textures.
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 3f) * uiScale;
             _gui.Build(Mathf.Round(scale * 20f) / 20f);
 
@@ -648,7 +648,7 @@ namespace FrameBoost
                 int np = g.Segmented(p, new[] { "Default", "J", "K", "L", "M" }, null, FrameBoostGui.Nvidia);
                 if (np != p)
                 {
-                    // J to M are the numbers 10 to 13
+                    // J to M are 10 to 13
                     Defer(st => { st.dlssPreset = np == 0 ? DLSSPreset.Default : (DLSSPreset)(9 + np); }, true);
                 }
                 g.NoteText(PresetHint(s.dlssPreset));
@@ -694,7 +694,7 @@ namespace FrameBoost
             g.NoteText(amd == "" ? "Experimental. Runs after DLSS or FSR. Needs your own nvngx_dlssnr.dll."
                 : "Needs a Radeon RX 9000 and was never tested on one. If it doesn't run, %LOCALAPPDATA%\\FrameBoost\\dlss5_amd.txt says why.");
 
-            // NVIDIA doesn't say which values are allowed, so these limits are ours.
+            // NVIDIA doesn't document the valid range, these limits are ours.
             bool on = FrameBoostRuntime.Dlss5Available;
             float intensity = g.Slider("Intensity", s.dlss5Intensity, 0f, 2f, v => v.ToString("0.00"), on, 0.05f);
             if (!Mathf.Approximately(intensity, s.dlss5Intensity))
@@ -740,7 +740,7 @@ namespace FrameBoost
             else if (!effects)
                 g.NoteText("Only path tracing is in this build. For the other effects, switch on Ray tracing in Unity: Tools > FrameBoost > Setup.", FrameBoostGui.Warn);
 
-            // If something is in the way, the switch looks off and a text says why. The saved value doesn't change.
+            // On a conflict the switch shows as off, with the reason below. The saved value doesn't change.
             void Effect(string field, string label, bool on, bool can, string hint, Action<FrameBoostSettings, bool> set)
             {
                 string why = can ? FrameBoostRules.WhyNot(field, s) : null;
@@ -1269,7 +1269,7 @@ namespace FrameBoost
 
         static int PresetIndex(DLSSPreset p) => p == DLSSPreset.Default ? 0 : Mathf.Clamp((int)p - 9, 1, 4);
 
-        // the texts are from NVIDIA's sl_dlss.h
+        // descriptions from NVIDIA's sl_dlss.h
         static string PresetHint(DLSSPreset p)
         {
             switch (p)

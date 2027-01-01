@@ -1,6 +1,6 @@
-// Everything here has a twin in src~/src/fb.h. If you change a struct, change both files: same fields, same order.
+// Mirrors src~/src/fb.h. If you change a struct, change both files: same fields, same order.
 //
-// Call the FB_ functions on the main thread. The events run later on the render thread, so their data has to live long enough.
+// Call the FB_ functions on the main thread. Events run later on the render thread, so their data has to stay alive until then.
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -9,10 +9,10 @@ using System.Text;
 
 namespace FrameBoost
 {
-    /// <summary>STP is Unity's own upscaler. FrameBoost only uses it in the browser, where DLSS and FSR can't run.</summary>
+    /// <summary>STP is Unity's own upscaler, only used in the browser where DLSS and FSR can't run.</summary>
     public enum Upscaler { Off = 0, DLSS = 1, FSR = 2, STP = 3 }
 
-    /// <summary>NativeAA doesn't make the picture smaller, it only smooths edges. With DLSS this is called DLAA.</summary>
+    /// <summary>NativeAA renders at full resolution and only does anti-aliasing. DLSS calls this DLAA.</summary>
     public enum UpscaleQuality
     {
         [UnityEngine.InspectorName("DLAA / Native AA")] NativeAA = 0,
@@ -22,7 +22,7 @@ namespace FrameBoost
         [UnityEngine.InspectorName("Ultra Performance")] UltraPerformance = 4,
     }
 
-    /// <summary>Auto takes DLSS if the card can do it, otherwise FSR.</summary>
+    /// <summary>Auto uses DLSS if the card supports it, otherwise FSR.</summary>
     public enum FrameGenProvider { Off = 0, Auto = 1, DLSSG = 2, FSR = 3 }
 
     /// <summary>None means that the plugin was loaded too late.</summary>
@@ -30,7 +30,7 @@ namespace FrameBoost
 
     public enum ReflexMode { Off = 0, On = 1, Boost = 2 }
 
-    /// <summary>The presets that DLSS knows, from NVIDIA's sl_dlss.h.</summary>
+    /// <summary>DLSS presets, from NVIDIA's sl_dlss.h.</summary>
     public enum DLSSPreset { Default = 0, J = 10, K = 11, L = 12, M = 13 }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -39,7 +39,7 @@ namespace FrameBoost
         public int upscaler;
         public int quality;
         public int dlssPreset;
-        public float sharpness;         // 0 = off, FSR only. For DLSS see FrameBoostBlit.shader
+        public float sharpness;         // 0 = off, FSR only. DLSS is sharpened in FrameBoostBlit.shader
         public int frameGeneration;
         public int framesToGenerate;    // 1 = 2x, 2 = 3x and so on
         public int fgDynamic;
@@ -55,26 +55,26 @@ namespace FrameBoost
         public float dlss5LocalStructure;
         public float dlss5LocalTone;
         public float dlss5SkinStructure;
-        public int dlss5Preset;         // used when DLSS 5 starts
+        public int dlss5Preset;         // read when DLSS 5 starts
         public int dlss5Passes;         // 1 to 10
         public float dlss5GlobalTone;
         public int dlss5AutoMask;       // -1 = default, 0 = off, 1 = on
     }
 
-    // Reset: forget the old frames. Gameplay: a real frame of the game, not a menu.
+    // Reset: drop the history. Gameplay: a real game frame, not a menu.
     [Flags]
     public enum FrameFlags : uint { None = 0, Reset = 1, Gameplay = 2, DepthInverted = 4, GenerateFrames = 8 }
 
-    /// <summary>One frame for DLSS, FSR and Frame Generation. The textures are ID3D12Resource pointers, and their first row is the top.</summary>
+    /// <summary>One frame for DLSS, FSR and Frame Generation. Textures are ID3D12Resource pointers, top row first.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public unsafe struct NativeFrame
     {
         public uint frameIndex;
         public uint flags;              // see FrameFlags
-        // color, depth and motion have the small render size, output and hudless have the size of the screen.
-        // hudless: the picture without UI, only for Frame Generation
-        // exposure: one pixel with the number from tone mapping
-        // dlss5: the picture that DLSS 5 changes
+        // color, depth and motion have the render size, output and hudless the display size.
+        // hudless: the image without UI, only for Frame Generation
+        // exposure: 1x1, from tone mapping
+        // dlss5: the image that DLSS 5 modifies
         public IntPtr color, depth, motion, output, hudless, exposure, dlss5;
         public uint renderWidth, renderHeight, outputWidth, outputHeight;
         public float jitterX, jitterY;  // in pixels, see FrameBoostCamera.WriteFrame
@@ -82,7 +82,7 @@ namespace FrameBoost
         public float frameTimeMs;
         public float cameraNear, cameraFar, cameraFovY, cameraAspect; // field of view in radians
         public float preExposure;
-        // Unity's matrices with rows and columns swapped, without jitter.
+        // Unity's matrices transposed, without jitter.
         public fixed float viewToClip[16];
         public fixed float clipToView[16];
         public fixed float clipToPrevClip[16];
@@ -91,22 +91,22 @@ namespace FrameBoost
         public fixed float cameraUp[3];
         public fixed float cameraRight[3];
         public fixed float cameraFwd[3];
-        // Only for Ray Reconstruction, otherwise zero.
-        // normalRoughness: normal in world space, w = roughness. specularHit: length of the reflected ray
+        // Ray Reconstruction only, otherwise zero.
+        // normalRoughness: world space normal, w = roughness. specularHit: length of the reflected ray
         public IntPtr albedo, specularAlbedo, normalRoughness, specularHit;
         public fixed float worldToView[16];
         public fixed float viewToWorld[16];
-        /// <summary>How much of a pixel is UI. Only for DLSS Frame Generation, otherwise zero.</summary>
+        /// <summary>UI coverage per pixel. DLSS Frame Generation only, otherwise zero.</summary>
         public IntPtr uiAlpha;
     }
 
-    // same numbers as FfxApiDenoiserSignalFlags in ffx_denoiser.h
+    // same values as FfxApiDenoiserSignalFlags in ffx_denoiser.h
     static class DenoiseSignals
     {
         public const uint AmbientOcclusion = 1, Sun = 8, IndirectDiffuse = 16, IndirectSpecular = 32;
     }
 
-    /// <summary>The rays of one frame for FSR Ray Regeneration.</summary>
+    /// <summary>One frame for FSR Ray Regeneration.</summary>
     [StructLayout(LayoutKind.Sequential)]
     struct NativeDenoise
     {
@@ -120,8 +120,8 @@ namespace FrameBoost
     }
 
     /// <summary>
-    /// What the PC can do and what is running. Set <see cref="structSize"/> before you call <see cref="FrameBoostNative.FB_GetCaps"/>.
-    /// Result and Support fields: 0 = ok, -1 = not asked yet, all others are NVIDIA's sl::Result.
+    /// Hardware support and current state. Set <see cref="structSize"/> before calling <see cref="FrameBoostNative.FB_GetCaps"/>.
+    /// Result and Support fields: 0 = ok, -1 = not queried yet, anything else is NVIDIA's sl::Result.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     public unsafe struct NativeCaps
@@ -139,7 +139,7 @@ namespace FrameBoost
         public int dlssSupport;
         public int dlssgSupport;
         public int reflexSupport;
-        public int dlssNrSupport;           // NVIDIA's own way. For the file that you add yourself see dlssNrBridge
+        public int dlssNrSupport;           // NVIDIA's official path. For the DLL supplied by the user see dlssNrBridge
         public int dlssgMaxFramesToGenerate;
         public int dlssgDynamicSupported;
         public int dlssgVsyncSupported;
@@ -158,14 +158,14 @@ namespace FrameBoost
         public uint backbufferWidth, backbufferHeight;
         public int lastEvaluateOk;
         public uint evaluateFailures;
-        public fixed byte ffxUpscalerVersion[64]; // UTF-8, use the properties below to read them
+        public fixed byte ffxUpscalerVersion[64]; // UTF-8, read it through the properties below
         public fixed byte ffxFgVersion[64];
         public fixed byte adapterName[128];
         public fixed byte lastError[256];
         public int dlssNrBridge;
-        public int dlssNrLastResult;        // last answer of DLSS 5, 1 = ok
+        public int dlssNrLastResult;        // last result of DLSS 5, 1 = ok
         public uint dlssNrEvaluations;
-        public int dlssNrAmdState;          // 0 = can't run, 1 = getting ready, 2 = skipped this frame, 3 = running
+        public int dlssNrAmdState;          // 0 = unavailable, 1 = preparing, 2 = skipped this frame, 3 = running
         public fixed byte dlssNrAmdText[256];
         public int dlssRrSupport;
         public fixed uint dlssRrVersion[3];
@@ -179,14 +179,14 @@ namespace FrameBoost
         public string FfxDenoiserVersion { get { fixed (byte* p = ffxDenoiserVersion) return Str(p, 64); } }
         public string AdapterName { get { fixed (byte* p = adapterName) return Str(p, 128); } }
         public string LastError { get { fixed (byte* p = lastError) return Str(p, 256); } }
-        // "" if we don't know the version
+        // "" if the version is unknown
         public string SlVersion { get { fixed (uint* v = slVersion) return Ver(v); } }
         public string DlssVersion { get { fixed (uint* v = dlssVersion) return Ver(v); } }
         public string DlssgVersion { get { fixed (uint* v = dlssgVersion) return Ver(v); } }
         public string DlssRrVersion { get { fixed (uint* v = dlssRrVersion) return Ver(v); } }
         public string DlssNrVersion { get { fixed (uint* v = dlssNrVersion) return Ver(v); } }
 
-        /// <summary>What DLSS 5 is doing on an AMD card. "" on all other cards.</summary>
+        /// <summary>Status of DLSS 5 on an AMD card, "" on all others.</summary>
         public string DlssNrAmdText { get { fixed (byte* p = dlssNrAmdText) return Str(p, 256); } }
 
         static string Str(byte* p, int cap)
@@ -202,19 +202,19 @@ namespace FrameBoost
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
     public static class FrameBoostNative
     {
-        // Keep "Load on startup" on for this DLL. It has to be there before Unity opens the window.
+        // Keep "Load on startup" on for this DLL. It has to be loaded before Unity creates the window.
         const string Dll = "GfxPluginFrameBoost";
 
-        // Numbers for CommandBuffer.IssuePluginEventAndData. fb_plugin.cpp has the same list.
+        // Event ids for CommandBuffer.IssuePluginEventAndData, same list as in fb_plugin.cpp.
         /// <summary>For Reflex. Data: frame number</summary>
         public const int EventBeginRender = 0x46420001;
         /// <summary>For Reflex, right before Present. Data: frame number</summary>
         public const int EventEndRender = 0x46420002;
         /// <summary>Runs DLSS or FSR. Data: NativeFrame*</summary>
         public const int EventUpscale = 0x46420003;
-        /// <summary>Gives the textures to Frame Generation. Data: NativeFrame*</summary>
+        /// <summary>Passes the textures to Frame Generation. Data: NativeFrame*</summary>
         public const int EventFrameGeneration = 0x46420004;
-        /// <summary>No Frame Generation in this frame. No data</summary>
+        /// <summary>No Frame Generation for this frame. No data</summary>
         public const int EventFrameGenerationOff = 0x46420005;
         /// <summary>Runs DLSS 5, after EventUpscale. Data: NativeFrame*</summary>
         public const int EventDlss5 = 0x46420006;
@@ -228,19 +228,19 @@ namespace FrameBoost
         [DllImport(Dll)] public static extern IntPtr FB_GetRenderEventFunc();
         [DllImport(Dll)] public static extern int FB_GetCaps(ref NativeCaps caps);
         [DllImport(Dll)] public static extern void FB_SetSettings(ref NativeSettings settings);
-        /// <summary>Returns 1 if the size is from DLSS or FSR, 2 if it is our own, 0 if something was wrong with the numbers.</summary>
+        /// <summary>Returns 1 if the size is from DLSS or FSR, 2 if it's our own fallback, 0 for invalid arguments.</summary>
         [DllImport(Dll)] public static extern int FB_GetRenderSize(int upscaler, int quality, uint outW, uint outH, out uint renderW, out uint renderH);
-        /// <summary>Call this once at the start of every frame, Reflex waits in here. Returns the frame number.</summary>
+        /// <summary>Call once at the start of every frame. Reflex sleeps in here. Returns the frame number.</summary>
         [DllImport(Dll)] public static extern uint FB_BeginFrame();
         [DllImport(Dll)] public static extern void FB_EndSimulation(uint frameIndex);
-        // Returns 0 if there is no message. The first letter is the level.
+        // Returns 0 if there is no message. The first character is the level.
         [DllImport(Dll)] static extern int FB_PopLog(byte[] buffer, int capacity);
-        /// <summary>Saves the choice for the next start of the game. Returns 1 if it worked.</summary>
+        /// <summary>Saves the Frame Generation type for the next start. Returns 1 on success.</summary>
         [DllImport(Dll)] public static extern int FB_SaveStartupConfig(int fgProvider, int streamline, int ffx, int allowOTA, int verboseLog);
         [DllImport(Dll)] public static extern void FB_GetStartupConfig(out int fgProvider, out int streamline, out int ffx, out int allowOTA,
             out int verboseLog);
 
-        // Messages have up to 1024 letters. Don't use a StringBuilder here, with IL2CPP it cuts off long messages.
+        // Messages are up to 1024 characters. Don't use a StringBuilder, with IL2CPP it truncates long ones.
         static readonly byte[] s_logBuffer = new byte[1100];
 
         /// <summary>level: 0 = info, 1 = warning, 2 = error</summary>

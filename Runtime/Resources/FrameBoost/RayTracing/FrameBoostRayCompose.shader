@@ -8,7 +8,7 @@ Shader "Hidden/FrameBoost/RayCompose"
     SubShader
     {
         ZTest Always ZWrite Off Cull Off
-        Blend [_FB_From] [_FB_To], One [_FB_To] // replaces URP's picture, only masks mix the two
+        Blend [_FB_From] [_FB_To], One [_FB_To] // replaces URP's image, only masks blend the two
         Pass
         {
             Name "Compose"

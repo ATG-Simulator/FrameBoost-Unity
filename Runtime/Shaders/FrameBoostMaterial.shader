@@ -1,7 +1,7 @@
 // The passes are the ones of URP 17.7.0's Lit.shader, com.unity.render-pipelines.universal copyright (c) 2020 Unity Technologies ApS,
-// Unity Companion License, see LICENSE. They are written out, because UsePass leaves the shader empty in a built game.
-// So it costs the same as Lit, works in every rendering path, and the rays can read all maps at full size.
-// Keep the names of the properties. FrameBoostRayScene.cs and URP both look for them.
+// Unity Companion License, see LICENSE. The passes are copied in full, because UsePass leaves the shader empty in builds.
+// Same cost as Lit, works in every rendering path, and rays can read all maps at full size.
+// Keep the property names. FrameBoostRayScene.cs and URP both look them up.
 Shader "FrameBoost/Material"
 {
     Properties

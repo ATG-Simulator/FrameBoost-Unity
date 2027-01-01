@@ -1,7 +1,7 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
-// Rays can't use the normal shaders, so every material gets a copy that they can read. The code calls it "twin".
-// For URP's Lit we just copy the values. For all other shaders we draw the material onto a flat square and save the pictures.
-// Lit shaders draw with their G-buffer pass, which has everything. If there is none we use the Meta pass, that one only has color and emission.
+// Converts materials for the hit shader. The converted copy is called a "twin".
+// For URP's Lit the values are copied. Any other shader is rendered onto a quad, and the twin uses the resulting textures.
+// Lit shaders render their G-buffer pass, which has everything. The fallback is the Meta pass, which only has color and emission.
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -14,10 +14,10 @@ namespace FrameBoost
     sealed class Twin : IDisposable
     {
         const int MinSize = 256, MaxSize = 1024, EmissionSize = 256;
-        const int ManySurfaces = 64; // with more materials than this, some of the pictures get half the size to save memory
+        const int ManySurfaces = 64; // above this many materials, some of the textures get half the size to save memory
 
-        // Things that belong to the camera and not to the material. With these on, the pictures come out wrong.
-        // FrameBoostRayTracingBuild.cs keeps the right shader variants in a build.
+        // Camera-dependent features that would end up in the baked textures.
+        // FrameBoostRayTracingBuild.cs keeps the matching variants in builds.
         internal static readonly string[] CameraKeywords =
         {
             "_GBUFFER_NORMALS_OCT", "_DBUFFER_MRT1", "_DBUFFER_MRT2", "_DBUFFER_MRT3", "_SCREEN_SPACE_REFLECTION", "_SCREEN_SPACE_IRRADIANCE",
@@ -27,15 +27,15 @@ namespace FrameBoost
             "SHADOWS_SHADOWMASK", "LOD_FADE_CROSSFADE", "INSTANCING_ON", "DOTS_INSTANCING_ON", "DEBUG_DISPLAY", "_FOVEATED_RENDERING_NON_UNIFORM_RASTER",
         };
         internal static readonly ShaderTagId LightMode = new("LightMode");
-        // True for shaders that we can read directly. Autodesk Interactive is a Shader Graph, so it doesn't count.
-        // FrameBoost/Material is made of URP's own passes and has the same names.
+        // True for shaders that can be read directly. Autodesk Interactive is a Shader Graph, so it doesn't count.
+        // FrameBoost/Material uses URP's passes and property names.
         internal static bool IsUrps(Shader s) => s.name.StartsWith("FrameBoost/Material") || s.name.StartsWith("Universal Render Pipeline/")
             && !s.name.StartsWith("Universal Render Pipeline/Autodesk Interactive");
         internal const string SurfacePass = "UniversalGBuffer";
 
         public Material material;
         public bool glass, focuses, coat;
-        // light inside: same numbers as in FrameBoostRays.raytrace, number 0 = off
+        // light inside, same indices as in FrameBoostRayPrograms.hlsl, 0 = off
         public Vector4 through, scatter;
         public int number;
         string _inside = "";
@@ -96,7 +96,7 @@ namespace FrameBoost
             scatter = new Vector4(s.r, s.g, s.b);
         }
 
-        // The textures are on the graphics card, so the answer comes a few frames later.
+        // The textures are on the GPU, so the readback arrives a few frames later.
         public void FindGlow(bool unlit)
         {
             Color c = material.GetColor(unlit ? s_baseColor : s_emissionColor);
@@ -124,7 +124,7 @@ namespace FrameBoost
 
         public void Draw(Material m, bool unlit)
         {
-            // a build only has these passes if the renderer feature is there
+            // builds only have these passes if the renderer feature is present
             bool built = FrameBoostRayTracingFeature.InBuild;
             int surface = unlit || !built || IsUrps(m.shader) ? -1 : Pass(m, SurfacePass);
             int pass = unlit ? Pass(m, "UniversalForward", "UniversalForwardOnly", "SRPDefaultUnlit", "") : surface >= 0 ? surface : built
@@ -140,7 +140,7 @@ namespace FrameBoost
                 foreach (int id in m.GetTexturePropertyNameIDs())
                     if (m.GetTexture(id) is Texture2D t && t != null)
                         size = Mathf.Max(size, Mathf.Max(t.width, t.height));
-                // No texture means the shader makes a pattern by itself. We don't know how fine it is, so use the full size.
+                // No texture means a procedural pattern of unknown detail, so use the full size.
                 size = size == 0 ? MaxSize : Mathf.Clamp(Mathf.NextPowerOfTwo(size), MinSize, MaxSize);
                 Make(ref _color, size, unlit ? GraphicsFormat.R16G16B16A16_SFloat : GraphicsFormat.R8G8B8A8_SRGB);
                 Draw(m, pass, new Vector4(1, 0), _color);
@@ -166,7 +166,7 @@ namespace FrameBoost
             material.SetTextureOffset(s_baseMap, Vector2.zero);
             material.SetFloat(s_cutoff, 0.5f);
             Vector4 kind = material.GetVector(s_kind), maps = material.GetVector(s_maps);
-            // These pictures already have the opacity in their color, the ones from Meta passes don't.
+            // These textures already have the opacity multiplied in, the ones from Meta passes don't.
             float alpha = !unlit && kind.z > 0 ? material.GetColor(s_baseColor).a : 1;
             if (unlit && kind.z is 1 or 2)
                 kind.z += 3;
@@ -188,7 +188,7 @@ namespace FrameBoost
                 more.x = 0;
                 material.SetVector(s_more, more);
             }
-            material.DisableKeyword("FB_DETAIL"); // already in the picture
+            material.DisableKeyword("FB_DETAIL"); // already baked in
             material.SetVector(s_maps, maps);
         }
 
@@ -209,8 +209,8 @@ namespace FrameBoost
                     useMipMap = true, autoGenerateMips = false, hideFlags = HideFlags.HideAndDontSave };
         }
 
-        // A G-buffer pass always draws four pictures: color, metallic + occlusion, normal + smoothness, light.
-        // The ones we don't need go into a texture that nobody reads. Empty pixels are holes, their color starts with alpha 1.
+        // A G-buffer pass always writes four targets: albedo, metallic + occlusion, normal + smoothness, lighting.
+        // Unused ones go to a dummy texture. Pixels that stay empty are holes, hence the clear alpha of 1 for the color.
         static readonly Color[] s_empty = { new(0, 0, 0, 1), new(0.04f, 0, 0, 1), new(0, 0, -1, 0), Color.clear };
 
         static void Draw(Material m, int pass, Vector4 what, RenderTexture color, RenderTexture surface = null, RenderTexture normal = null,
@@ -233,7 +233,7 @@ namespace FrameBoost
                 s_props.SetFloat(s_boost, 1);
                 s_props.SetFloat(s_maximum, 1);
                 s_props.SetFloat(s_linear, QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 : 0);
-                // The light picture also has the light around the object in it. We only want the emission, so turn that light off.
+                // The lighting target also contains ambient light. Only the emission is needed, so turn ambient off.
                 foreach (string sh in new[] { "unity_SHAr", "unity_SHAg", "unity_SHAb", "unity_SHBr", "unity_SHBg", "unity_SHBb", "unity_SHC",
                     "_GlossyEnvironmentColor", "unity_SpecCube0_HDR", "_GlossyEnvironmentCubeMap_HDR" })
                     s_props.SetVector(sh, Vector4.zero);
@@ -241,7 +241,7 @@ namespace FrameBoost
                 s_props.SetTexture("_GlossyEnvironmentCubeMap", CoreUtils.blackCubeTexture);
             }
             s_props.SetVector(s_fragmentControl, what);
-            // a flat camera right on top of the square, so there is no fog
+            // camera right on top of the quad, so there's no fog
             var projection = new Matrix4x4 { m00 = 1, m11 = 1, m23 = -1, m33 = 1 };
             using var cmd = new CommandBuffer { name = "FrameBoost ray material" };
             var on = new List<string>();
@@ -271,9 +271,9 @@ namespace FrameBoost
             }
             cmd.SetViewProjectionMatrices(Matrix4x4.identity, projection);
 #if UNITY_EDITOR
-            UnityEditor.ShaderUtil.SetAsyncCompilation(cmd, false); // or we get a picture of Unity's "still compiling" shader
+            UnityEditor.ShaderUtil.SetAsyncCompilation(cmd, false); // otherwise this can bake Unity's "still compiling" shader
 #endif
-            // far away from the scene, so no light probe reaches it
+            // far away from the scene, out of reach of any light probe
             cmd.DrawMesh(s_square, Matrix4x4.Translate(light != null ? Vector3.forward * 1e5f : Vector3.zero), m, 0, pass, s_props);
             foreach (string keyword in on)
                 cmd.EnableShaderKeyword(keyword);

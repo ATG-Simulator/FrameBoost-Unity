@@ -1,44 +1,44 @@
 # Ray tracing
 
-The [README](../README.md#ray-tracing) shows every effect with a picture and how to switch it on. This page has the details.
+The [README](../README.md#ray-tracing) shows each effect and how to enable it. This page covers performance, materials, glass and the limitations.
 
-- [Looks or speed](#looks-or-speed)
-- [Only near the camera](#only-near-the-camera)
-- [Noise filters](#noise-filters)
-- [Lamps and glowing things](#lamps-and-glowing-things)
+- [Quality and performance](#quality-and-performance)
+- [Limiting rays by distance](#limiting-rays-by-distance)
+- [Denoisers](#denoisers)
+- [Lights and emissive objects](#lights-and-emissive-objects)
 - [Materials](#materials)
 - [Light inside materials](#light-inside-materials)
 - [Glass](#glass)
-- [Your own shaders](#your-own-shaders)
+- [Custom shaders](#custom-shaders)
 - [Particles, trails and lines](#particles-trails-and-lines)
 - [First start on AMD cards](#first-start-on-amd-cards)
-- [Limits](#limits)
+- [Limitations](#limitations)
 
-## Looks or speed
+## Quality and performance
 
-You find all of these in the menu under **Ray tracing**, and in the Inspector of your camera. **Ray quality** sets three of them at once:
+These settings are in the menu under **Ray tracing** and in the camera's Inspector. **Ray quality** sets three of them at once:
 
-| Ray quality | Fast rays | Bounces | Rays per pixel | Good for |
+| Ray quality | Fast rays | Bounces | Rays per pixel | Meant for |
 |---|---|---|---|---|
-| Fast | on | 1 | 1 | weaker cards |
-| Balanced | off | 2 | 1 | games. FrameBoost starts with it |
-| High | off | 3 | 2 | strong cards, together with DLSS or FSR |
-| Ultra | off | 4 | 4 | pictures and films |
+| Fast | on | 1 | 1 | slower cards |
+| Balanced (default) | off | 2 | 1 | games |
+| High | off | 3 | 2 | fast cards with DLSS or FSR |
+| Ultra | off | 4 | 4 | screenshots and video |
 
-If your game is too slow, switch on DLSS or FSR first. Fewer pixels need fewer rays, and nothing else saves as much. After that, try these:
+If performance is a problem, turn on DLSS or FSR first. Ray cost scales with the number of rendered pixels, so nothing else saves as much. Then look at these:
 
-| Setting | For better looks | For more speed |
+| Setting | For quality | For speed |
 |---|---|---|
-| Rays per pixel | 2 to 8 have less noise, and moving things get calm sooner | 1 |
-| Bounces | 3 or 4 make corners and white rooms brighter | 1. Shaded places get darker |
-| Fast rays | off | on. Only one bounce ray for 2 x 2 pixels, so there is more noise, and the light needs longer to settle after the camera moves |
-| Solid leaves | off | on. Bounce light no longer sees the holes in leaves, fences and grass. It gets a little darker around them |
-| Rays up to | 0 (everywhere) | for example 50 m. No rays at all further away, see [Only near the camera](#only-near-the-camera) |
-| Bounce up to | 0 (everywhere) | for example 30 m. No bounce light further away, but everything else |
-| Reflections from | 0. Rough things get ray traced reflections too | 0.5. Only shiny things get them |
-| FrameBoost Mask | | switches effects off in a part of the picture. No rays are traced there |
+| Rays per pixel | 2 to 8: less noise, and moving objects settle faster | 1 |
+| Bounces | 3 or 4: brighter corners and white rooms | 1: darker indirect lighting |
+| Fast rays | off | on: one bounce ray per 2x2 pixels. Noisier, and lighting takes longer to settle after camera movement |
+| Solid leaves | off | on: bounce rays ignore cutouts in leaves, fences and grass. Slightly darker around them |
+| Rays up to | 0 (unlimited) | for example 50 m: no rays at all beyond it, see [below](#limiting-rays-by-distance) |
+| Bounce up to | 0 (unlimited) | for example 30 m: no bounce light beyond it, everything else stays |
+| Reflections from | 0: rough surfaces get ray traced reflections too | 0.5: only smooth surfaces do |
+| FrameBoost Mask | | turns effects off in part of the image, where no rays are traced |
 
-This is what it costs, in milliseconds per frame. We measured with an RTX 4090 at 1920x1080 without upscaling. The street is full of small lamps, the hall has sun and sky, and the living room only gets light through its windows.
+Cost in milliseconds per frame on an RTX 4090 at 1920x1080 without upscaling. The street has many small lights, the hall has sun and sky, and the living room is lit only through its windows.
 
 | | Street at night | Hall by day | Living room by day |
 |---|---|---|---|
@@ -59,102 +59,98 @@ This is what it costs, in milliseconds per frame. We measured with an RTX 4090 a
 | Path tracing with FSR Quality | 7.3 | 4.2 | 3.1 |
 | Path tracing with FSR Performance | 4.7 | 2.5 | 1.9 |
 
-These scenes are big and full of detail. Your game can be much faster or slower, so measure it.
+These are large, detailed scenes. Profile your own game before drawing conclusions.
 
-Some more settings are under **Fine tuning**:
+More settings under **Fine tuning**:
 
-- **Ray length** makes long bounce rays count as sky. It changes the look and saves almost no time.
-- **Reuse known light** traces no new shadow rays where the last picture already has the light. It saves almost no time and has more noise.
-- **Focused light rays** is for the bright spots behind glass. The number is squared, so 512 means about 262,000 rays per frame for all objects together.
+- **Ray length** treats long bounce rays as sky. It's a look setting and saves almost no time.
+- **Reuse known light** skips shadow rays where the previous frame already has the lighting. Adds noise and rarely saves much.
+- **Focused light rays** is the resolution for caustics. The number is squared, so 512 is about 262,000 rays per frame, shared by all objects.
 
-You want a lamp to bounce more or less light? Change **Indirect Multiplier** in its Light component. 1 is realistic, 2 is twice as much, 0 is none.
+To scale the bounced light of a single light, use **Indirect Multiplier** on its Light component. 1 is physically correct, 0 turns it off.
 
-## Only near the camera
+## Limiting rays by distance
 
-**Rays up to** is a distance in meters. Everything further away is URP's normal picture and needs no rays. 0 means everywhere, and FrameBoost starts with that.
+**Rays up to** sets a distance in meters. Beyond it, pixels use URP's normal rendering and trace no rays. 0, the default, means no limit.
 
 ![A street at night, three times](images/limit.jpg)
 
-*Left: without rays. Middle: path tracing everywhere. Right: path tracing up to 30 m. Look at the houses at the end of the street.*
+*Left: no rays. Middle: path tracing everywhere. Right: path tracing up to 30 m. The difference is in the houses at the end of the street.*
 
-The last 20 % of the distance are a soft change between the two pictures. With 50 m, the rays do everything up to 40 m.
+The last 20 % of the distance is a fade, so with 50 m the fade starts at 40 m.
 
-How much time it saves depends on what the camera sees. This is the street with an RTX 4090 at 2560x1440, in milliseconds per frame:
+The savings depend on how much of the view is beyond the limit. Milliseconds per frame for the street on an RTX 4090 at 2560x1440:
 
-| Rays up to | Part of the picture without rays | Shadows, bounce light and reflections | Path tracing |
+| Rays up to | Pixels without rays | Shadows, bounce light and reflections | Path tracing |
 |---|---|---|---|
-| everywhere | 0 % | 43.1 | 29.7 |
+| unlimited | 0 % | 43.1 | 29.7 |
 | 50 m | 6 % | 41.3 | 28.5 |
 | 30 m | 21 % | 35.0 | 24.1 |
 | 15 m | 36 % | 28.4 | 20.1 |
 
-In a hall where nothing is far away it saves nothing.
+Notes:
 
-Good to know:
+- The far part looks like your game without ray tracing, so it needs decent regular lighting: shadow maps, reflection probes, and baked light if you use path tracing. At night, distant buildings get darker because they lose their bounce light.
+- With **Bounce light**, the far part gets ambient light from the sky instead of your lightmaps. With path tracing it uses the lightmaps.
+- URP's shadows end at the URP asset's **Shadow Distance**. If that's shorter than **Rays up to**, there are no shadows past the limit.
+- URP's own ambient occlusion comes back in the far part if your renderer has it.
+- For glass, the distance is measured to the glass surface. Past the limit it's plain alpha blending, using the alpha of its **Color**.
+- Nearby mirrors still show distant objects with ray traced lighting.
+- Masks work together with the limit.
+- If the transition is visible while the camera moves, increase the distance.
 
-- The far part looks like your game without rays, so give it good normal light: a shadow map, reflection probes, and baked light for path tracing. At night, far houses get darker because their bounce light is missing.
-- With ray traced **Bounce light**, the far part gets the light of the sky instead of your lightmaps. With path tracing you see your lightmaps there.
-- URP's own shadows stop at the **Shadow Distance** of your URP asset. If that is shorter than **Rays up to**, there are no shadows behind it.
-- URP's own ambient occlusion comes back in the far part, if your renderer has it.
-- Glass counts from the camera to the glass. Further away it looks as it does without ray tracing, see-through by the alpha of its **Color**.
-- A mirror near the camera still shows far things with ray traced light.
-- You can use masks at the same time.
-- If you see the border while the camera moves, choose a bigger distance.
+## Denoisers
 
-## Noise filters
-
-A few rays per pixel give a noisy picture. There are three filters for it:
-
-| Filter | Cards | How to get it |
+| Denoiser | Cards | Availability |
 |---|---|---|
-| FrameBoost's own | all | always there |
-| DLSS Ray Reconstruction | NVIDIA RTX, only in a built game | on from the start. It runs when DLSS is the upscaler |
-| FSR Ray Regeneration | Radeon RX 9000 | switch it on in the menu. Nobody has tested it on a real card yet. The code is in `src~/src/fb_ffx.cpp` |
+| FrameBoost | all | always |
+| DLSS Ray Reconstruction | NVIDIA RTX, builds only | on by default, runs when DLSS is the upscaler |
+| FSR Ray Regeneration | Radeon RX 9000 | experimental, enable it in the menu. The code is in `src~/src/fb_ffx.cpp` |
 
-Our own filter mixes the last 32 frames, and up to 128 where the light is very noisy. When a lamp goes out, a part of its light stays for one or two seconds.
+FrameBoost's denoiser accumulates 32 frames, or up to 128 where the lighting is very noisy. The downside is some lag: when a light turns off, part of it lingers for one or two seconds.
 
-## Lamps and glowing things
+## Lights and emissive objects
 
-- **Shadows** is for the main light. With path tracing, every light has ray traced shadows.
-- Everything that glows (**Emission**) lights the room, with bounce light and with path tracing. FrameBoost aims rays at the 128 glowing things that matter most for the camera. The light of all others has more noise. More than about 50 small lamps cost time: our test street has 128 and path tracing takes about a third longer there than without them.
-- **Cookies** work for the sun, spot lights and point lights, with up to 16 different ones.
-- In a room without windows, use bounce light and reflections together. With bounce light alone, shiny things still mirror the sky there.
-- Lightmaps and light probes are not used on solid objects when bounce light or path tracing is on. Lamps set to **Baked** shine as normal lamps instead.
+- **Shadows** only covers the main light. Path tracing gives every light ray traced shadows.
+- Emissive materials light the scene with both bounce light and path tracing. FrameBoost samples the 128 most important emitters directly, and the rest are noisier. More than about 50 small emitters get expensive. In the street scene, 128 of them add about a third to the path tracing time.
+- **Cookies** work on directional, spot and point lights, up to 16 different ones.
+- In rooms without windows, use bounce light and reflections together. With bounce light alone, smooth surfaces still reflect the sky.
+- With bounce light or path tracing on, opaque objects ignore lightmaps and light probes. **Baked** lights are treated as real-time lights instead.
 
 ## Materials
 
-You don't have to change them. The rays read this:
+Existing materials don't need changes. This is what rays read:
 
-| Material | What the rays read |
+| Material | Support |
 |---|---|
-| Lit, Complex Lit and [FrameBoost/Material](MATERIALS.md) | color, metallic, specular, smoothness, normal, occlusion, emission, detail and height maps, cut-out holes, tiling, **Render Face**, and the switches for highlights, reflections and shadows |
-| Clear Coat of Complex Lit and FrameBoost/Material | yes, on everything that the camera sees. Not in reflections and bounced light |
-| Simple Lit and Unlit | yes. Simple Lit counts as Lit without metal |
-| Shader Graph (Lit) and other lit shaders with a `UniversalGBuffer` pass | a picture of the material with color, metallic, smoothness, normals, occlusion and emission |
-| All others | a picture of the material with color and emission |
+| Lit, Complex Lit, [FrameBoost/Material](MATERIALS.md) | color, metallic, specular, smoothness, normal, occlusion, emission, detail and height maps, alpha clipping, tiling, **Render Face**, and the toggles for highlights, reflections and shadows |
+| Clear Coat on Complex Lit and FrameBoost/Material | on directly visible surfaces. Not in reflections or bounced light |
+| Simple Lit, Unlit | yes. Simple Lit is treated as non-metallic Lit |
+| Lit Shader Graphs and other lit shaders with a `UniversalGBuffer` pass | baked to textures: color, metallic, smoothness, normals, occlusion, emission |
+| Everything else | baked to textures: color and emission |
 
-Path tracing is a bit more exact than URP. That's why a few materials look different with it:
+Path tracing is slightly more accurate than URP's shading, which is visible on a few materials:
 
-- Very rough metal is 20 to 27 % brighter. In real metal the light jumps between the tiny bumps, and URP leaves out a part of that.
-- Metal has a less bright rim.
-- When you can look into a two-sided object, its inside gets light from the inside. URP uses the light from the outside.
+- Very rough metal is 20 to 27 % brighter, because path tracing accounts for multiple scattering between microfacets and URP doesn't.
+- Metal has a weaker Fresnel rim.
+- On two-sided objects, interiors are lit from the inside. URP lights them from the outside.
 
 ## Light inside materials
 
-Light goes into some things and comes out somewhere else. URP's Lit shader can't do that. FrameBoost adds it for the rays, and your material stays as it is.
+URP's Lit shader has no translucency or subsurface scattering. FrameBoost adds both for ray tracing without changing your shader.
 
-1. Click a material and open **FrameBoost: light inside** at the top of its Inspector.
-2. For thin things like leaves and curtains, raise **Translucency**. For solid things like skin and wax, set **Scattering distance**.
-3. Switch on **Path tracing** or **Bounce light**.
+1. Select a material and open **FrameBoost: light inside** at the top of its Inspector.
+2. For thin objects like leaves and curtains, raise **Translucency**. For solid ones like skin and wax, set **Scattering distance**.
+3. Turn on **Path tracing** or **Bounce light**.
 
-| Setting | What it does |
+| Setting | Description |
 |---|---|
-| Translucency | 0 to 1. How much of the light comes out on the other side |
-| Translucency color | the color of that light. The Base Map adds its color too |
-| Scattering distance (mm) | how far light spreads inside. It is the same number as in a Diffusion Profile of HDRP |
-| Scattering color | how far red, green and blue get of that distance |
+| Translucency | 0 to 1, how much light passes through to the other side |
+| Translucency color | tint of the transmitted light, multiplied with the Base Map |
+| Scattering distance (mm) | how far light travels inside. Same value as in an HDRP Diffusion Profile |
+| Scattering color | fraction of that distance for red, green and blue |
 
-Values to start with:
+Starting points:
 
 | Material | Translucency | Scattering distance | Color |
 |---|---|---|---|
@@ -173,67 +169,67 @@ inside.translucencyColor = new Color(0.9f, 1f, 0.6f);
 inside.ApplyTo(leafMaterial);
 ```
 
-A material without these values costs nothing. When half of the picture has them, path tracing takes 13 to 25 % longer and bounce light 18 to 35 %. In our test that is 0.4 to 1 ms on an RTX 4090. On our small AMD chip both take 34 to 78 % longer.
+Materials without these values cost nothing extra. With half the screen covered, expect 0.4 to 1 ms on an RTX 4090. On an integrated RDNA 2 GPU, path tracing and bounce light take 34 to 78 % longer.
 
-With bounce light alone, only light from behind goes in, because URP still draws the sun and the lamps on the front. For soft shadows on skin you need path tracing. In mirrors, skin and wax look like normal materials. One scene can have 31 different settings.
+With bounce light only, just the light from behind is scattered, because URP still shades the front. Soft shadows on skin need path tracing. In reflections these materials look like regular ones. A scene can use up to 31 different combinations of values.
 
 ## Glass
 
-URP's Lit shader doesn't bend light, so there is a shader for it:
+URP's Lit shader can't refract light, so glass has its own shader:
 
-1. Give the object a material with the shader **FrameBoost/Glass**.
-2. Switch on **Glass** in the menu, together with bounce light or path tracing.
+1. Assign a material with the **FrameBoost/Glass** shader.
+2. Turn on **Glass** in the menu, together with bounce light or path tracing.
 
-Without ray tracing, and on other platforms, it is normal see-through glass.
+Without ray tracing, and on other platforms, it renders as regular alpha-blended glass.
 
-![Glass balls in front of a checkered wall. Five rows show what the index of refraction, color depth, smoothness, thin sheet, normal map and focused light change](images/glass.jpg)
+![Glass balls in front of a checkered wall. Five rows show what index of refraction, color depth, smoothness, thin sheet, normal map and focused light change](images/glass.jpg)
 
-| Setting | Name in the shader | What it does |
+| Setting | Property | Description |
 |---|---|---|
-| Color, Color map | `_BaseColor`, `_BaseMap` | the color of the light after it went through. Alpha is only for when ray tracing is off, and behind **Rays up to** |
-| Normal map, Strength | `_BumpMap`, `_BumpScale` | ripples |
+| Color, Color map | `_BaseColor`, `_BaseMap` | tint of the light passing through. Alpha is only used when ray tracing is off and beyond **Rays up to** |
+| Normal map, Strength | `_BumpMap`, `_BumpScale` | surface ripples |
 | Smoothness | `_Smoothness` | below 1 the glass is frosted |
-| Index of refraction | `_Ior` | how much the glass bends light. 1 is nothing, water has 1.33, glass 1.5, diamond 2.4 |
-| Thin sheet | `_Thin` | on for a window that is one flat face. Off for a ball, a lens or a bottle with real walls |
-| Color depth | `_ATDistance` | after this many meters of glass, light has exactly the color from above. A smaller number makes darker glass |
-| Focuses light | `_Caustics` | the sun makes a bright spot behind the object. Switch on **Focused light** in the menu too |
+| Index of refraction | `_Ior` | 1 is no refraction, water is 1.33, glass 1.5, diamond 2.4 |
+| Thin sheet | `_Thin` | on for window panes modeled as a single face, off for closed meshes such as balls, lenses and bottles with real walls |
+| Color depth | `_ATDistance` | thickness in meters at which the tint reaches **Color**. Lower is darker |
+| Focuses light | `_Caustics` | casts caustics from the main light. Also needs **Focused light** in the menu |
 
-A small glass ball costs 0.4 ms on an RTX 4090 at 1920x1080, one that fills much of the picture 1.5 ms.
+On an RTX 4090 at 1920x1080 a small glass ball costs 0.4 ms, and one that fills much of the screen 1.5 ms.
 
-Good to know:
+Notes:
 
-- A ray goes through 8 glass surfaces at most, and light for a shadow through 4.
-- The sky behind glass can look blurry, because it comes from the reflection texture of the scene. Raise **Resolution** in **Window > Rendering > Lighting > Environment Reflections**.
-- Other see-through things behind glass only show up when the rays see them. Decals and Visual Effect Graph effects disappear behind it.
-- With the effect **Shadows**, colored glass has a gray shadow. With path tracing the shadow has the color.
-- Is your glass nearly black? Then its material has a dark picture in **Color map**, often a picture of dirt. Glass multiplies the light behind it with that picture. Remove it.
-- Frosted glass is noisy without an upscaler, and grainy with FSR while the camera moves. Clear glass is noisy without an upscaler when it is dark behind it.
-- What is behind glass can smear a little when the camera moves.
-- **Focused light** is for the main light and the 4 nearest objects. You don't see the spots in mirrors.
+- Camera rays pass through at most 8 glass surfaces, shadow rays through 4.
+- If the sky looks blurry through glass, raise **Resolution** in **Window > Rendering > Lighting > Environment Reflections**. That's the texture it comes from.
+- Transparent objects behind glass only show up if rays can hit them. Decals and Visual Effect Graph effects behind it disappear.
+- Tinted glass casts a gray shadow with the **Shadows** effect and a colored one with path tracing.
+- If glass looks almost black, check its **Color map**. Some glass assets come with a dark dirt texture there, and the shader multiplies the background with it. Remove the texture.
+- Frosted glass is noisy without an upscaler, and grainy with FSR while the camera moves. Clear glass in front of a dark background is also noisy without an upscaler.
+- The background seen through glass can smear slightly during camera movement.
+- **Focused light** works for the main light and the 4 nearest objects. Caustics don't appear in reflections.
 
 ### Glass in your own shader
 
-The rays treat every material as glass when its shader has a number called `_Ior`. The other names from the table work too. Include `Packages/com.atg-simulator.frameboost/Runtime/Shaders/FrameBoostGlass.hlsl` and call `FrameBoostGlass(positionCS, color)`. If it returns true, return `float4(color, 1)` with `Blend One OneMinusSrcAlpha`.
+Rays treat any material as glass if its shader has an `_Ior` property. The other property names in the table work too. Include `Packages/com.atg-simulator.frameboost/Runtime/Shaders/FrameBoostGlass.hlsl` and call `FrameBoostGlass(positionCS, color)`. If it returns true, return `float4(color, 1)` with `Blend One OneMinusSrcAlpha`.
 
 In Shader Graph:
 
-1. Make an Unlit graph with the surface type Transparent.
+1. Create an Unlit graph with the surface type Transparent.
 2. Add a Float property with the reference name `_Ior`.
 3. Add a **Screen Position** node and set it to **Pixel**.
-4. Add a **Custom Function** node with the file `FrameBoostGlass.hlsl` and the name `FrameBoostGlass`. Its input is `pixel` (Vector 4). Its outputs are `color` (Vector 3) and `found` (Float).
-5. Connect Screen Position with `pixel`, `color` with Base Color, and `found` with Alpha. `found` is 0 where the rays have no picture.
+4. Add a **Custom Function** node using the file `FrameBoostGlass.hlsl` and the name `FrameBoostGlass`. Input: `pixel` (Vector 4). Outputs: `color` (Vector 3) and `found` (Float).
+5. Connect Screen Position to `pixel`, `color` to Base Color and `found` to Alpha. `found` is 0 where there is no ray traced result.
 
-## Your own shaders
+## Custom shaders
 
-URP's shaders and Lit graphs from Shader Graph just work. A lit shader that you wrote by hand needs a pass with the tag `"LightMode" = "UniversalGBuffer"`.
+URP's shaders and Lit Shader Graphs work without extra steps. Hand-written lit shaders need a pass tagged `"LightMode" = "UniversalGBuffer"`.
 
-If it has none, do this: open **Edit > Project Settings > Graphics**, find **Shader Stripping** and set **Lightmap Modes** to **Custom**. Keep **Realtime Non-Directional** and the modes that your baked lights use, and switch the others off. Otherwise the rays only know the main texture and the main color of these materials in a built game.
+If yours doesn't have one, open **Edit > Project Settings > Graphics > Shader Stripping** and set **Lightmap Modes** to **Custom**. Keep **Realtime Non-Directional** and the modes your baked lights use, and turn the rest off. Without this, builds only keep the main texture and color of these materials for rays.
 
-FrameBoost draws such a material into a picture of up to 1024 x 1024 pixels, and again when the material changes. So the rays don't see patterns that move or that depend on the place in the world. These pictures need up to 17 MB of graphics memory for each material.
+FrameBoost bakes such materials into textures of up to 1024x1024 and updates them when the material changes. Animated or world-space patterns therefore don't show up in rays. Each material can take up to 17 MB of VRAM.
 
 ## Particles, trails and lines
 
-The rays see the 32 nearest ones, in reflections and with path tracing. But Unity switches them off for rays at first and doesn't show that setting in the Inspector. Put this into a script on the same object:
+Rays can hit the 32 nearest ones, in reflections and with path tracing. Unity excludes these renderers from ray tracing by default and doesn't show the option in the Inspector, so enable it from a script on the same object:
 
 ```csharp
 void Awake() => GetComponent<Renderer>().rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry;
@@ -241,44 +237,44 @@ void Awake() => GetComponent<Renderer>().rayTracingMode = UnityEngine.Experiment
 
 ## First start on AMD cards
 
-When an effect runs for the first time, AMD's driver has to prepare the ray programs, and the picture stands still. This happens once for each computer, driver and version of your game. On our small AMD chip it took this long:
+The first time an effect runs, AMD's driver compiles the ray tracing shaders and the game freezes until it's done. This happens once per PC, driver version and game version. Times on an integrated RDNA 2 GPU:
 
-| What is on | First start |
+| Enabled | First start |
 |---|---|
 | Shadows, bounce light and reflections, or path tracing | 2 to 3 seconds |
 | The same with **Glass**, clear coat and focused light | 3 to 5 seconds |
-| Everything together, also light cookies and light inside materials | up to 17 seconds |
+| Everything, including light cookies and light inside materials | up to 17 seconds |
 
-If your players have AMD cards, switch the effects on once behind a loading screen.
+To hide it from players, enable the effects once behind a loading screen.
 
-On our AMD chip the picture is the same as on the RTX 4090, with everything on. We couldn't check other AMD cards. If something looks wrong on yours, switch off **Glass**, **Focused light** or the light inside your materials, one after the other, to find out which one it is.
+If something renders incorrectly on an AMD card, turn off **Glass**, **Focused light** and light inside materials one at a time to narrow it down.
 
-## Limits
+## Limitations
 
-What the rays don't see:
+Not visible to rays:
 
-- Movement that a shader makes, like plants in the wind. Their ray traced shadow stands still. If that looks bad, set **Ray Tracing Mode: Off** on the plant and give the rays [a stand-in](GUIDE.md#things-that-only-the-rays-see).
-- Effects from the Visual Effect Graph. Use a stand-in there too.
-- What your own render passes draw onto objects, like snow or mud. It stays visible with path tracing when the pass runs at **After Rendering Opaques** or later.
-- The smoothness of SpeedTree plants. Shiny bark looks matte with path tracing.
-- More than 8 layers of a terrain, and the mask maps of these layers. If the heightmap has more than 1025 points per side, some of them are left out.
+- Vertex animation in shaders, such as wind. The ray traced shadow stays still. If that's distracting, set **Ray Tracing Mode: Off** on the plant and use a [stand-in](GUIDE.md#objects-only-rays-can-see).
+- Visual Effect Graph effects. A stand-in works here too.
+- Anything your own render passes draw onto objects, like snow or mud. With path tracing it stays visible if the pass runs at **After Rendering Opaques** or later.
+- SpeedTree smoothness. Shiny bark looks matte with path tracing.
+- Terrain layers past the 8th, and terrain mask maps. Heightmaps above 1025 points per side are downsampled.
 
-What looks different:
+Visual differences:
 
-- Many small lamps throw softer shadows than they should, because the noise filter blurs them.
-- See-through things keep URP's own light. Only **FrameBoost/Glass** gets ray traced light.
-- **Decals** with path tracing: set **Technique** in the Decal feature of your renderer to **Screen Space**. With **DBuffer** you don't see them. The other effects work with both.
-- URP's **Screen Space Reflections** do nothing with path tracing.
-- URP's **Screen Space Ambient Occlusion** with **After Opaque** makes corners dark twice. Turn **After Opaque** off. If the rays do the ambient occlusion, you can turn off URP's effect completely. That also saves a little time.
-- **Baked Lit** gets real light with path tracing. URP only shows baked light on it.
-- With an **Indirect Multiplier** below 1, white rooms get a little darker than you would expect.
-- A mask for one object doesn't fit when the shader of this object moves it.
+- Shadows from many small lights are softer than they should be, because the denoiser blurs them.
+- Transparent objects keep URP's lighting, except for **FrameBoost/Glass**.
+- **Decals** with path tracing need **Technique** set to **Screen Space** in the renderer's Decal feature. With **DBuffer** they're missing. Other effects work with both.
+- URP's **Screen Space Reflections** have no effect with path tracing.
+- URP's **Screen Space Ambient Occlusion** darkens corners twice when **After Opaque** is on, so turn that off. If you use ray traced ambient occlusion, you can remove URP's effect entirely and save a little time.
+- **Baked Lit** materials receive real-time light with path tracing.
+- An **Indirect Multiplier** below 1 makes white rooms slightly darker than expected.
+- Object masks don't follow vertex animation done in a shader.
 
-What needs a setting:
+Needs a setting:
 
-- When a script changes the shape of a mesh, call `mesh.RecalculateBounds()` or set **Ray Tracing Mode: Dynamic Geometry**. Otherwise the rays keep the old shape.
-- Solid things with **Ray Tracing Mode: Off** stay visible with path tracing when their shader has a `DepthNormals` pass, like all shaders of URP. Without this pass they can disappear.
+- After changing a mesh from a script, call `mesh.RecalculateBounds()` or set **Ray Tracing Mode: Dynamic Geometry**. Otherwise rays keep hitting the old shape.
+- Opaque objects with **Ray Tracing Mode: Off** stay visible with path tracing if their shader has a `DepthNormals` pass, as all URP shaders do. Without one they may disappear.
 
-Not tested: characters that you import with **Optimize Game Objects**.
+Characters imported with **Optimize Game Objects** are untested.
 
-While building, Unity 6000.7.1f1 can write the error `'IsSurfaceTypeTransparent': no matching 0 parameter function` for `Shader Graphs/Decal`. It comes from URP. The decals worked in our test anyway.
+Unity 6000.7.1f1 may log `'IsSurfaceTypeTransparent': no matching 0 parameter function` for `Shader Graphs/Decal` during a build. That's a URP issue, and decals still work.

@@ -1,6 +1,6 @@
 # Credits
 
-These pictures are copies from the sample **Materials**. The text of the MIT license is in the file `LICENSE` of FrameBoost, part 10.
+These textures are copied from the **Materials** sample. The MIT license text is in part 10 of FrameBoost's `LICENSE`.
 
 | File | Author | Source | License | What we changed |
 |---|---|---|---|---|

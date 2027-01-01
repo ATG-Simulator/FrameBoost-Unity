@@ -1,7 +1,7 @@
 // FSR upscaling, FSR Frame Generation and FSR Ray Regeneration.
-// The names of .md files below are from AMD's FSR SDK, folder Kits/FidelityFX/docs.
+// The .md files mentioned below are from AMD's FSR SDK, folder Kits/FidelityFX/docs.
 //
-// AMD wants the lock g_fgLock around Present and all calls for Frame Generation. Its callback runs inside of Present,
+// g_fgLock has to be held around Present and all Frame Generation calls. AMD's callback runs inside Present,
 // so don't lock there again.
 #include "fb.h"
 
@@ -31,7 +31,7 @@ PfnFfxDispatch p_dispatch = nullptr;
 bool g_loaded = false;
 
 ffxContext g_upscale = nullptr;
-// If one of these changes, FSR has to start again. The render size can change without that.
+// If one of these changes, the FSR context has to be recreated. The render size can change without that.
 struct UpscaleKey
 {
     uint32_t w = 0, h = 0, flags = 0;
@@ -47,7 +47,7 @@ struct DenoiserKey
 bool g_denoiserDll = false;
 
 ffxContext g_swapCtx = nullptr;
-IDXGISwapChain4* g_ffxSwapChain = nullptr; // not ours, AMD needs exactly this pointer again later
+IDXGISwapChain4* g_ffxSwapChain = nullptr; // not owned, AMD needs exactly this pointer again later
 DXGI_FORMAT g_backBufferFormat = DXGI_FORMAT_UNKNOWN;
 ffxContext g_fg = nullptr;
 struct FgKey
@@ -79,9 +79,9 @@ struct FgGuard
     FgGuard& operator=(const FgGuard&) = delete;
 };
 
-uint64_t g_frameId = 0;     // has to go up by exactly 1 per frame
+uint64_t g_frameId = 0;     // has to increase by exactly 1 per frame
 
-// AMD wants this in every create call (ffx-api.md)
+// Required in every create call (ffx-api.md).
 ffxCreateBackendDX12Desc BackendDesc()
 {
     ffxCreateBackendDX12Desc b{};
@@ -114,7 +114,7 @@ uint32_t ToFfxQuality(int32_t quality)
     }
 }
 
-// AMD doesn't wait for the GPU when you delete something. So we keep old ones for a few frames, or the game crashes.
+// AMD doesn't wait for the GPU when a context is destroyed. Keep old ones for a few frames, otherwise the game crashes.
 struct ReplacedContexts
 {
     std::vector<std::pair<ffxContext, UINT64>> list; // with the number of the last frame that used it
@@ -143,13 +143,13 @@ struct ReplacedContexts
             p_destroy(&entry.first, nullptr);
         list.clear();
     }
-} g_oldUpscale, g_oldDenoiser, g_oldFg; // lock g_fgLock before you touch g_oldFg
+} g_oldUpscale, g_oldDenoiser, g_oldFg; // take g_fgLock before touching g_oldFg
 
 void StopFrameGeneration()
 {
     if (g_fg)
     {
-        // turn it off first, then it waits for its own work
+        // turn it off first, so that it waits for its own work
         ffxConfigureDescFrameGeneration c{};
         c.header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;
         c.swapChain = g_ffxSwapChain;
@@ -160,7 +160,7 @@ void StopFrameGeneration()
     g_fgKey = {};
 }
 
-// kAbsent: the file is not in this build. kRejected: the signature is wrong, so we don't use FSR at all.
+// kAbsent: the file isn't in this build. kRejected: invalid signature, FSR isn't used at all then.
 enum class DllState { kAbsent, kLoaded, kRejected };
 
 DllState LoadSigned(const wchar_t* name, HMODULE* out)
@@ -195,7 +195,7 @@ ffxReturnCode_t DispatchFrameGenerationCallback(ffxDispatchDescFrameGeneration* 
 
 bool FFX_Load()
 {
-    // The loader looks for the other two by name. We load them first with the full path, so it takes the right ones.
+    // The loader finds the other two by name. Load them by full path first, so that it gets the right ones.
     HMODULE upscaler = nullptr, framegen = nullptr, loader = nullptr;
     const DllState u = LoadSigned(L"amd_fidelityfx_upscaler_dx12.dll", &upscaler);
     if (u == DllState::kRejected)
@@ -244,7 +244,7 @@ bool FFX_OptimalRenderSize(int quality, uint32_t outW, uint32_t outH, uint32_t* 
     return p_query(nullptr, &q.header) == FFX_API_RETURN_OK && *rw > 0 && *rh > 0;
 }
 
-// Make a DepthGuard before you call this. FSR makes its swap chain the same way as Unity does.
+// Requires a DepthGuard in scope. FSR creates its swap chain the same way Unity does.
 HRESULT FFX_CreateSwapChainForHwnd(IDXGIFactory* factory, ID3D12CommandQueue* queue, HWND hwnd, const DXGI_SWAP_CHAIN_DESC1* desc,
                                    const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fullscreen, IDXGISwapChain4** out)
 {
@@ -286,7 +286,7 @@ HRESULT FFX_CreateSwapChainForHwnd(IDXGIFactory* factory, ID3D12CommandQueue* qu
     return S_OK;
 }
 
-// The order matters: first Frame Generation, then its swap chain, then our last reference.
+// The order matters: Frame Generation, then its swap chain, then our last reference.
 void FFX_OnSwapChainReleased()
 {
     if (!g_loaded)
@@ -312,7 +312,7 @@ void FFX_PresentLock(bool lock)
         g_fgLock.unlock();
 }
 
-// The textures of the camera may be deleted soon, so let go of them.
+// The camera's textures may be destroyed soon, so release them.
 void FFX_FrameGenerationOff()
 {
     if (!g_loaded)
@@ -412,7 +412,7 @@ bool FFX_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings&
     return true;
 }
 
-// Asks AMD's file if this card can do FSR Ray Regeneration. It needs a Radeon RX 9000.
+// Asks AMD's DLL whether this card supports FSR Ray Regeneration. It requires a Radeon RX 9000.
 void FFX_ProbeDenoiser()
 {
     if (!g_loaded || !g_denoiserDll || !G().device)
@@ -441,7 +441,7 @@ void FFX_ProbeDenoiser()
         static_cast<unsigned long long>(count), G().caps.ffxDenoiserVersion);
 }
 
-// Nobody has tested this on a Radeon RX 9000 yet.
+// Not tested on a Radeon RX 9000 yet.
 bool FFX_Denoise(ID3D12GraphicsCommandList* cl, const Denoise& f)
 {
     if (!g_loaded || !G().device || !G().caps.ffxDenoiserReady)
@@ -520,7 +520,7 @@ bool FFX_Denoise(ID3D12GraphicsCommandList* cl, const Denoise& f)
     return true;
 }
 
-// AMD wants this once per frame, also when Frame Generation is off (frame-interpolation-api.md).
+// Required once per frame, even with Frame Generation off (frame-interpolation-api.md).
 void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& s)
 {
     if (!g_loaded)
@@ -599,7 +599,7 @@ void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, c
     }
     G().caps.fgPresenting = enabled ? 1 : 0;
     if (!enabled)
-        return; // the number of the frame still had to go up
+        return; // the frame number still had to advance
 
     // same number as above
     ffxDispatchDescFrameGenerationPrepareV2 p{};
@@ -627,7 +627,7 @@ void FFX_PrepareFrameGeneration(ID3D12GraphicsCommandList* cl, const Frame& f, c
         Log(kLogWarn, "FSR frame generation prepare failed (ffx %u)", r);
 }
 
-// Call this while the device still exists.
+// Call while the device still exists.
 void FFX_Shutdown()
 {
     if (!g_loaded)

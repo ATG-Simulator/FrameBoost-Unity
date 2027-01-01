@@ -1,12 +1,12 @@
 // Frame Generation needs its own swap chain, and Unity has no option for that.
-// So we catch the moment when Unity makes one, make the one from DLSS or FSR instead, and give Unity a wrapper around it.
+// This hooks swap chain creation, creates the one from DLSS or FSR instead, and hands Unity a wrapper around it.
 #include "fb.h"
 
 namespace fb
 {
 namespace
 {
-// Positions of the two functions in the v-table. vtable_check.c makes sure that they are right.
+// V-table indices of the two functions. vtable_check.c verifies them at build time.
 constexpr int kSlotCreateSwapChain = 10;
 constexpr int kSlotCreateSwapChainForHwnd = 15;
 
@@ -17,16 +17,16 @@ using PFN_CreateSwapChainForHwnd = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, I
 void** g_vtable = nullptr;
 PFN_CreateSwapChain o_CreateSwapChain = nullptr;
 PFN_CreateSwapChainForHwnd o_CreateSwapChainForHwnd = nullptr;
-thread_local int t_depth = 0; // above 0 while DLSS or FSR make their own swap chain
+thread_local int t_depth = 0; // above 0 while DLSS or FSR create their own swap chain
 
-// While one of these exists we don't catch anything. Or we would catch our own calls.
+// Disables the hook while in scope. Otherwise we would intercept our own calls.
 struct DepthGuard
 {
     DepthGuard() { ++t_depth; }
     ~DepthGuard() { --t_depth; }
 };
 
-// Unity thinks that this is the real swap chain. QueryInterface always returns the wrapper, so Unity can't get around it.
+// What Unity sees as the swap chain. QueryInterface always returns the wrapper, so Unity can't bypass it.
 class SwapChainWrapper final : public IDXGISwapChain4
 {
 public:
@@ -53,7 +53,7 @@ public:
         if (r == 0)
         {
             Log(kLogInfo, "Swap chain released by the application");
-            // FSR has to be gone before the last reference to the swap chain is
+            // FSR has to be destroyed before the last reference to the swap chain is released
             if (G().caps.swapchainKind == kSwapFFX || G().caps.swapchainKind == kSwapStreamlineOverFFX)
                 FFX_OnSwapChainReleased();
             m_inner->Release();
@@ -69,7 +69,7 @@ public:
     HRESULT STDMETHODCALLTYPE GetParent(REFIID r, void** p) override { return m_inner->GetParent(r, p); }
     HRESULT STDMETHODCALLTYPE GetDevice(REFIID r, void** d) override { return m_inner->GetDevice(r, d); }
 
-    // a test shows nothing, so it is not a frame
+    // DXGI_PRESENT_TEST displays nothing, so it doesn't count as a frame
     HRESULT STDMETHODCALLTYPE Present(UINT sync, UINT flags) override
     {
         const bool real = (flags & DXGI_PRESENT_TEST) == 0;
@@ -190,7 +190,7 @@ public:
         return kind == kSwapFFX || kind == kSwapStreamlineOverFFX;
     }
 
-    // DLSS wants this call in every frame. Unity doesn't always do it, so we do.
+    // DLSS needs this call every frame. Unity doesn't always make it, so we do.
     void BeforeRealPresent()
     {
         const int32_t kind = G().caps.swapchainKind;
@@ -228,7 +228,7 @@ private:
     std::atomic<ULONG> m_refs{1};
 };
 
-// Streamline needs the device first. Then we know if the card can do DLSS Frame Generation.
+// Streamline needs the device first, to check whether the card supports DLSS Frame Generation.
 void OnDeviceKnown(ID3D12CommandQueue* queue)
 {
     ID3D12Device* device = nullptr;
@@ -239,11 +239,11 @@ void OnDeviceKnown(ID3D12CommandQueue* queue)
         G().device = device;
         G().queue = queue;
     }
-    device->Release(); // Unity still holds it
+    device->Release(); // Unity still holds a reference
     SL_OnDevice(device);
 }
 
-// Make a DepthGuard before you call this.
+// Requires a DepthGuard in scope.
 HRESULT CreateManagedSwapChain(IDXGIFactory2* factory, ID3D12CommandQueue* queue, HWND hwnd, const DXGI_SWAP_CHAIN_DESC1* desc,
                                const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fs, IDXGIOutput* output, IDXGISwapChain4** out, SwapchainKind* kind,
                                FGProvider* fgProvider)
@@ -260,7 +260,7 @@ HRESULT CreateManagedSwapChain(IDXGIFactory2* factory, ID3D12CommandQueue* queue
 
     if (wantDLSSG)
     {
-        // Streamline swaps this pointer, so take our own reference first
+        // Streamline replaces this pointer, so take our own reference first
         IDXGIFactory* proxy = factory;
         proxy->AddRef();
         if (SUCCEEDED(SL_UpgradeFactory(&proxy)))
@@ -298,7 +298,7 @@ HRESULT CreateManagedSwapChain(IDXGIFactory2* factory, ID3D12CommandQueue* queue
 
     if (!sc1)
     {
-        // don't call it through factory, that would end up here again
+        // calling it through factory would end up here again
         hr = o_CreateSwapChainForHwnd(factory, queue, hwnd, desc, fs, output, &sc1);
         if (FAILED(hr))
             return hr;
@@ -332,7 +332,7 @@ HRESULT CreateManagedSwapChain(IDXGIFactory2* factory, ID3D12CommandQueue* queue
     return hr;
 }
 
-// Only for D3D12, everything else goes straight to Windows.
+// D3D12 only, everything else goes straight to DXGI.
 HRESULT STDMETHODCALLTYPE Hook_CreateSwapChainForHwnd(IDXGIFactory2* self, IUnknown* device, HWND hwnd, const DXGI_SWAP_CHAIN_DESC1* desc,
                                                       const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fs, IDXGIOutput* output, IDXGISwapChain1** out)
 {
@@ -408,7 +408,7 @@ HRESULT STDMETHODCALLTYPE Hook_CreateSwapChain(IDXGIFactory* self, IUnknown* dev
 }
 }
 
-// Has to run before Unity makes its swap chain. All factories share one v-table, so we only make this one to find it.
+// Has to run before Unity creates its swap chain. All factories share one v-table, so this one is only created to find it.
 bool InstallFactoryHooks()
 {
     IDXGIFactory2* factory = nullptr;
@@ -437,7 +437,7 @@ bool InstallFactoryHooks()
     return true;
 }
 
-// Someone else may have changed it after us. Then leave it alone.
+// Someone else may have patched it after us. Leave it alone in that case.
 void RemoveFactoryHooks()
 {
     if (!g_vtable)

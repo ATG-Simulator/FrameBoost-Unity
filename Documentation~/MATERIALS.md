@@ -1,34 +1,33 @@
 # Materials
 
-FrameBoost comes with 54 ready materials: cloth, leather, wood, metal, plastic, stone, tiles, glass, skin and more. They look right with normal URP, with ray tracing and with path tracing.
+The package includes 54 PBR materials: cloth, leather, wood, metal, plastic, stone, tiles, glass, skin and more. They work with regular URP rendering, ray tracing and path tracing.
 
 ![All materials of the library on balls](images/library.jpg)
 
-- [Get them into your project](#get-them-into-your-project)
-- [Use one](#use-one)
-- [The settings](#the-settings)
-- [Make your own from downloaded pictures](#make-your-own-from-downloaded-pictures)
-- [Where to find more pictures](#where-to-find-more-pictures)
-- [Your old materials](#your-old-materials)
-- [Good to know](#good-to-know)
+- [Import the library](#import-the-library)
+- [Using a material](#using-a-material)
+- [Settings](#settings)
+- [Create a material from textures](#create-a-material-from-textures)
+- [Texture sources](#texture-sources)
+- [Existing materials](#existing-materials)
+- [Notes](#notes)
 
-## Get them into your project
+## Import the library
 
-1. Open **Window > Package Management > Package Manager** and click **FrameBoost**.
-2. Open the tab **Samples** and click **Import** next to **Materials**.
-3. You find them in `Assets/Samples/FrameBoost/2.4.0/Materials`.
+1. Open **Window > Package Management > Package Manager** and select **FrameBoost**.
+2. On the **Samples** tab, click **Import** next to **Materials**.
 
-You can delete the materials and pictures that you don't need. Unity only builds the ones into your game that a scene uses.
+They end up in `Assets/Samples/FrameBoost/2.4.0/Materials`. Delete whatever you don't need. Unity only includes materials in a build if a scene uses them.
 
-You may use all of them in games that you sell. `CREDITS.md` in the same folder says who made each file and which license it has.
+All of them can be used in commercial games. `CREDITS.md` in the same folder lists the author and license of each file.
 
-## Use one
+## Using a material
 
-1. Drag the material onto your object.
-2. Is the pattern too big or too small? Change **Repeat**. The table below says how wide one picture is in the real world. A wall that is 6 m wide needs a **Repeat** of 3 when the picture is 2 m wide.
-3. Want another color? Make a copy of the material with **Ctrl+D** and change **Color** in the copy.
+Drag it onto an object. If the pattern is too large or too small, change **Repeat**. The table lists the real-world width covered by one texture, so a 6 m wide wall with a 2 m texture needs a **Repeat** of 3.
 
-| Folder | Materials, and how wide one picture is |
+For a different color, duplicate the material with **Ctrl+D** and change **Color** on the copy.
+
+| Folder | Materials and texture width |
 |---|---|
 | Fabric | Felt (10 cm), Coarse Weave (10 cm), Herringbone (10 cm), Plain Weave (10 cm), Fine Contrast Weave (10 cm), Twill (5 cm), Contrast Twill (5 cm), Flecked Tweed (10 cm), Carpet (40 cm) |
 | Leather | Suede (10 cm), Leather Fine Grain (10 cm), Leather Coarse Grain (10 cm), Leather Perforated (10 cm) |
@@ -40,63 +39,63 @@ You may use all of them in games that you sell. `CREDITS.md` in the same folder 
 | Living | Skin, Wax |
 | Glass | Glass Pane, Glass Solid, Glass Frosted, Glass Green Bottle, Water |
 
-The sizes of cloth, leather, the first metals, plastic, rubber, plaster, marble, porcelain and paper are our estimate, because their makers don't publish one. The sizes of the materials from Poly Haven are the real ones.
+Widths for the Poly Haven materials are the published ones. The others are estimates.
 
-## The settings
+## Settings
 
 ![The Inspector of a material](images/material-inspector.jpg)
 
-| Setting | What it does |
+| Setting | Description |
 |---|---|
-| Color | the picture of the surface, and a color that is multiplied with it |
-| Bumps | a normal map. It makes small bumps visible |
-| Mask | one picture for three things. Red is metal, green is dark gaps, alpha is smoothness |
-| Metal | only without a mask. 1 is bare metal, 0 is everything else |
-| Smoothness | 0 is matt like chalk, 1 is a mirror. With a mask it is multiplied with the mask |
-| Dark gaps | how dark the gaps in the mask are |
-| Repeat | how often the pictures repeat. Higher numbers make the pattern smaller |
-| Clear coat | a layer of lacquer, for car paint and varnished wood. It costs time on the graphics card, so leave it at 0 if you don't need it |
-| Glow | the surface gives off light. With path tracing it lights the scene |
-| Kind | **Solid** for most things. **Cut out** for leaves and fences. **See-through** for thin plastic. Real glass has its own shader, **FrameBoost/Glass** |
+| Color | base color texture and tint |
+| Bumps | normal map |
+| Mask | packed texture: red is metallic, green is occlusion, alpha is smoothness |
+| Metal | metallic value when there is no mask. 1 is bare metal, 0 is everything else |
+| Smoothness | 0 is matte, 1 is a mirror. Multiplied with the mask if there is one |
+| Dark gaps | occlusion strength |
+| Repeat | texture tiling |
+| Clear coat | lacquer layer for car paint and varnished wood. It costs GPU time, so leave it at 0 if you don't need it |
+| Glow | emission. Lights the scene with path tracing |
+| Kind | **Solid**, **Cut out** (leaves, fences) or **See-through** (thin plastic). For real glass use the **FrameBoost/Glass** shader |
 
-Everything else is under **Rare settings**. Above all settings is **FrameBoost: light inside**, for [skin, wax, leaves and cloth](RAY_TRACING.md#light-inside-materials).
+Everything else is under **Rare settings**. At the very top, **FrameBoost: light inside** has the options for [skin, wax, leaves and cloth](RAY_TRACING.md#light-inside-materials).
 
-## Make your own from downloaded pictures
+## Create a material from textures
 
-1. Download a material as JPG or PNG from one of the websites below. You need the pictures for color, normal (take **GL** if you can choose), roughness, and if there are any, ambient occlusion and metalness. 2K is enough for most things.
-2. Drag the pictures into your project and select all of them.
+1. Download a texture set as JPG or PNG: color, normal (the **GL** version if there's a choice) and roughness, plus ambient occlusion and metalness if available. 2K is enough for most uses.
+2. Import the textures and select all of them.
 3. Click **Assets > Create > FrameBoost > Material from Pictures**.
 
-FrameBoost knows the pictures by the end of their names, like `_diff`, `_nor_gl`, `_rough` or `_Color`. It puts roughness, occlusion and metal into one mask, corrects the import settings and makes the material. The downloaded roughness, occlusion and metal pictures are not needed anymore after that.
+Textures are recognized by common name endings such as `_diff`, `_nor_gl`, `_rough` or `_Color`. FrameBoost packs roughness, occlusion and metalness into one mask, fixes the import settings and creates the material. You can delete the original roughness, occlusion and metalness textures afterwards.
 
-Leave out height and displacement pictures. Pictures in the formats EXR and TIFF can't go into the mask.
+Leave out height and displacement maps. EXR and TIFF files can't be packed into the mask.
 
-## Where to find more pictures
+## Texture sources
 
-We opened these pages and read their licenses on 2026-12-31. Look again before you use something, because pages change.
+Licenses as of 2026-12-31. Check the site before you use something.
 
-| Website | License, as the website says it | Pictures | Notes |
+| Website | License | Formats | Notes |
 |---|---|---|---|
-| [Poly Haven](https://polyhaven.com/textures) | [CC0 1.0](https://polyhaven.com/license) | JPG, PNG, EXR | real sizes on every page. Take Diffuse, Normal (GL) and Rough, or AO/Rough/Metal in one picture |
-| [ambientCG](https://ambientcg.com/) | [CC0 1.0](https://docs.ambientcg.com/license/) | JPG, PNG | a ZIP file with all pictures |
-| [LivePBR](https://livepbr.com/for/unity/) | [CC0 1.0](https://livepbr.com/license/) | PNG | computed patterns, no photos |
-| [cgbookcase](https://www.cgbookcase.com/textures) | [CC0 1.0](https://www.cgbookcase.com/textures) | 1K to 8K | the license is in the menu of that page |
-| [CC0 Materials](https://cc0materials.com/) | [CC0 1.0](https://cc0materials.com/license) | up to 4K | take the OpenGL normal map |
-| [ShareTextures](https://www.sharetextures.com/) | [its own rules](https://www.sharetextures.com/p/license), called "Custom CC0" | | fine in your game. You may not share the files in collections or plugins, and not download them with a program |
-| [NVIDIA SimReady Materials](https://github.com/NVIDIA-Omniverse/PhysicalAI-SimReady-Materials) | [MIT-0](https://github.com/NVIDIA-Omniverse/PhysicalAI-SimReady-Materials/blob/main/LICENSE.md) | JPG, in USD and MaterialX packages | 1,705 materials. Unity can't open the package itself, only use its pictures |
-| [AMD MaterialX Library](https://matlib.gpuopen.com/) | not readable now | MaterialX | closed on the day we looked: "The service is paused" |
+| [Poly Haven](https://polyhaven.com/textures) | [CC0 1.0](https://polyhaven.com/license) | JPG, PNG, EXR | lists real-world sizes. Get Diffuse, Normal (GL) and Rough, or the packed AO/Rough/Metal texture |
+| [ambientCG](https://ambientcg.com/) | [CC0 1.0](https://docs.ambientcg.com/license/) | JPG, PNG | one ZIP per material |
+| [LivePBR](https://livepbr.com/for/unity/) | [CC0 1.0](https://livepbr.com/license/) | PNG | procedural, not photo based |
+| [cgbookcase](https://www.cgbookcase.com/textures) | [CC0 1.0](https://www.cgbookcase.com/textures) | 1K to 8K | the license is in the page menu |
+| [CC0 Materials](https://cc0materials.com/) | [CC0 1.0](https://cc0materials.com/license) | up to 4K | get the OpenGL normal map |
+| [ShareTextures](https://www.sharetextures.com/) | ["Custom CC0"](https://www.sharetextures.com/p/license) | | fine in games. Redistribution in collections or plugins and automated downloads aren't allowed |
+| [NVIDIA SimReady Materials](https://github.com/NVIDIA-Omniverse/PhysicalAI-SimReady-Materials) | [MIT-0](https://github.com/NVIDIA-Omniverse/PhysicalAI-SimReady-Materials/blob/main/LICENSE.md) | JPG, in USD and MaterialX packages | 1,705 materials. Unity can't open the packages, only the textures inside |
+| [AMD MaterialX Library](https://matlib.gpuopen.com/) | | MaterialX | was offline at the time of writing |
 
-CC0 means that you can do what you want, also sell it, without naming anybody.
+CC0 lets you use the files for anything, including commercial work, without attribution.
 
-## Your old materials
+## Existing materials
 
-You don't have to change anything. URP's own materials keep working and look the same as before.
+URP's own materials keep working and look the same as before.
 
-If you want to change one anyway, choose **FrameBoost > Material** at the top of its Inspector. It keeps all of its values and pictures, because the shader has the same settings as URP's Lit. Leave materials in URP's **Specular** mode as they are, because this Inspector only knows metal.
+To convert one, choose **FrameBoost > Material** in its shader dropdown. Values and textures carry over because the shader has the same properties as URP's Lit. Don't convert materials in the **Specular** workflow, since this Inspector only supports metallic.
 
-## Good to know
+## Notes
 
-- The shaders are URP's own **Lit** and **Complex Lit** with a simpler Inspector. We compared them on an RTX 4090 and a small AMD chip: every pixel was the same, with and without path tracing.
-- Your first build with these materials takes longer, because Unity prepares the new shader once.
-- The rays don't know the special shine of velvet and silk, or stretched highlights like on a brushed pan. These materials look simpler than the real thing.
-- Every picture is 1024 x 1024. One material needs up to 4 MB on the graphics card.
+- The shaders are URP's **Lit** and **Complex Lit** with a simpler Inspector, and they render identically.
+- The first build with these materials takes longer because the new shader has to compile.
+- Sheen (velvet, silk) and anisotropic highlights (brushed metal) aren't supported in ray tracing, so those materials look simpler than the real thing.
+- All textures are 1024x1024. A material takes up to 4 MB of VRAM.

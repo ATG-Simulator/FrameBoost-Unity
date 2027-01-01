@@ -93,7 +93,7 @@ namespace FrameBoost.Samples
             if (_tourStation >= 0) TourUpdate(dt);
         }
 
-        // Only depends on the time, so every run looks the same.
+        // Depends only on the time, so every run is identical.
         void ApplyCamera()
         {
             if (benchCamera == null || stations == null || stations.Length == 0) return;

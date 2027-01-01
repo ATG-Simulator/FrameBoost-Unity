@@ -1,5 +1,5 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
-// Adds DLSS and FSR to URP's own list of upscalers. On a web page it is STP. URP runs them before Motion Blur, Bloom and tone mapping.
+// Registers DLSS and FSR (STP on the web) as URP upscalers. They run before Motion Blur, Bloom and tone mapping.
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
@@ -11,7 +11,7 @@ namespace FrameBoost
 #endif
     static class RegisterFrameBoost
     {
-        // URP reads its list at the very start, so we have to be early.
+        // URP reads its list very early at startup.
         static RegisterFrameBoost() => Register();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -19,7 +19,7 @@ namespace FrameBoost
     }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
-    // DLSS and FSR can't run in a browser. STP can, it comes with URP. We add the size and the sharpening.
+    // Browsers can't run DLSS or FSR, so this uses URP's STP and adds the render size and sharpening.
     sealed class FrameBoostUpscaler : STPIUpscaler
     {
         public const string Id = "atg-simulator.frameboost";
@@ -54,9 +54,9 @@ namespace FrameBoost
         public override string upscalerId => Id;
         public override string name => "FrameBoost";
         public override bool isTemporal => true;
-        public override bool supportsSharpening => true; // or URP sharpens the picture again
+        public override bool supportsSharpening => true; // otherwise URP sharpens the image again
 
-        // Empty, but URP logs a warning in every frame without it.
+        // Empty, but without it URP logs a warning every frame.
         sealed class Context : IUpscalerContext
         {
             public Vector2Int createdForDisplayResolution { get; set; }
@@ -71,8 +71,8 @@ namespace FrameBoost
         public override UpscalerResolutionInfo GetResolutionInfo(Vector2Int displayResolution, UpscalerOptions options) =>
             UpscalerResolutionInfo.Fixed(FrameBoostCamera.Rendering != null ? FrameBoostCamera.Rendering.RenderSize : displayResolution);
 
-        // Moves the picture by less than a pixel, a bit different in every frame (Halton sequence). NVIDIA wants at least 16 steps.
-        // We start at 1, because 0 would be the corner of the pixel.
+        // Sub-pixel jitter from a Halton sequence. NVIDIA wants at least 16 phases.
+        // Starts at 1, because index 0 is the corner of the pixel.
         public override void CalculateJitter(int frameIndex, float upscaleRatio, out Vector2 jitter, out bool allowScaling)
         {
             allowScaling = false;

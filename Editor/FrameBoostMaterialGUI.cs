@@ -6,8 +6,8 @@ using UnityEngine.Rendering;
 
 namespace FrameBoost.Editor
 {
-    // The Inspector of FrameBoost/Material and FrameBoost/Material Coat.
-    // Both have the properties of URP's Lit, this only shows them in a simpler way.
+    // Inspector for FrameBoost/Material and FrameBoost/Material Coat.
+    // Same properties as URP's Lit with a simpler layout.
     public class FrameBoostMaterialGUI : ShaderGUI
     {
         public const string Plain = "FrameBoost/Material", Coated = "FrameBoost/Material Coat";
@@ -52,7 +52,7 @@ namespace FrameBoost.Editor
 
             Texture before = mask.textureValue;
             editor.TexturePropertySingleLine(s_mask, mask);
-            // The mask is also the occlusion map, except if there is another picture for it.
+            // The mask doubles as the occlusion map unless a separate one is assigned.
             if (mask.textureValue != before && (occlusion.textureValue == null || occlusion.textureValue == before))
                 occlusion.textureValue = mask.textureValue;
             MaskWarning(mask.textureValue);
@@ -96,7 +96,7 @@ namespace FrameBoost.Editor
                     ValidateMaterial(m);
         }
 
-        // Unity also calls this when a script or an import changes a material.
+        // Also called when a script or an import changes the material.
         public override void ValidateMaterial(Material m) => BaseShaderGUI.SetMaterialKeywords(m, LitGUI.SetMaterialKeywords, Detail);
 
         public override void AssignNewShaderToMaterial(Material m, Shader before, Shader now)
@@ -105,7 +105,7 @@ namespace FrameBoost.Editor
             ValidateMaterial(m);
         }
 
-        // Clear coat needs the other shader. Everything else stays as it is, because both have the same properties.
+        // Clear coat needs the other shader. Both have the same properties, so nothing else changes.
         public static void SetCoat(Material m, float strength)
         {
             bool on = strength > 0;
@@ -122,7 +122,7 @@ namespace FrameBoost.Editor
             BaseShaderGUI.SetMaterialKeywords(m, LitGUI.SetMaterialKeywords, Detail);
         }
 
-        // URP keeps its own version of this to itself.
+        // URP's own version of this is private.
         static void Detail(Material m)
         {
             bool any = m.GetTexture("_DetailAlbedoMap") != null || m.GetTexture("_DetailNormalMap") != null, scaled = m.GetFloat("_DetailAlbedoMapScale") != 1;
@@ -146,7 +146,7 @@ namespace FrameBoost.Editor
                     SetCoat(m, strength);
                     EditorUtility.SetDirty(m);
                 }
-                // The Inspector has to be built again for the other shader.
+                // rebuild the Inspector for the new shader
                 GUIUtility.ExitGUI();
             }
             EditorGUI.showMixedValue = false;
@@ -194,7 +194,7 @@ namespace FrameBoost.Editor
                     editor.ShaderProperty(P("_Cutoff"), s_cutoff);
         }
 
-        // x and y of a texture's repeat (from = 0) or offset (from = 2)
+        // x and y of a texture's tiling (from = 0) or offset (from = 2)
         static void Two(GUIContent label, MaterialProperty map, int from)
         {
             Vector4 v = map.textureScaleAndOffset;

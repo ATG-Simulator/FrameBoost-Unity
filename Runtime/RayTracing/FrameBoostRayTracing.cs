@@ -1,8 +1,8 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
-// Ray tracing and path tracing for the camera with FrameBoostCamera. Three steps per frame:
-//   RaysPass      after the depth is there: send the rays and remove the noise
-//   PublishPass   before the lights: give shadows and ambient occlusion to URP
-//   RestorePass   after all solid objects: show the path traced picture and clean up
+// Ray tracing and path tracing for the camera with FrameBoostCamera, in three passes:
+//   RaysPass      after the depth pass: trace and denoise
+//   PublishPass   before lighting: pass shadows and ambient occlusion to URP
+//   RestorePass   after opaques: composite the path traced image and clean up
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -53,7 +53,7 @@ namespace FrameBoost
             _specular = new() { frames = 24, phi = 3, clamp = 2, mirror = true };
         FrameBoostRayScene _scene;
         RenderTexture _albedo, _normal, _emission, _specularAlbedo, _geoNormal, _oldNormal, _oldEmission, _swapA, _swapB, _glass, _focused, _coat, _inside;
-        readonly RenderTexture[] _amd = new RenderTexture[5]; // for AMD's noise filter: depth, motion, normals, specular color, color
+        readonly RenderTexture[] _amd = new RenderTexture[5]; // AMD denoiser inputs: depth, motion, normals, specular albedo, diffuse albedo
         readonly IntPtr[] _pAmd = new IntPtr[5];
         Vector2Int _size;
         RayEffects _effects;
@@ -154,7 +154,7 @@ namespace FrameBoost
             _recorded = false;
             renderer.EnqueuePass(_raysPass);
             renderer.EnqueuePass(_publishPass);
-            // The path traced picture replaces everything that was drawn before, so it has to come before all other passes at this point.
+            // The path traced image replaces everything drawn so far, so this has to run before all other passes at the same event.
             bool path = effects == RayEffects.PathTracing;
             _restorePass.renderPassEvent = path ? RenderPassEvent.AfterRenderingOpaques : RenderPassEvent.BeforeRenderingTransparents;
             if (path && s_passes != null)
@@ -260,7 +260,7 @@ namespace FrameBoost
             {
                 Release();
                 _size = size;
-                _albedo = Create(Half4, "ray albedo"); // 8 bits are not enough for dark colors
+                _albedo = Create(Half4, "ray albedo"); // 8 bits aren't enough for dark colors
                 _specularAlbedo = Create(Half4, "ray specular albedo");
                 _geoNormal = Create(GraphicsFormat.R32_UInt, "ray surface direction");
                 _normal = Create(Half4, "ray normal");
@@ -284,7 +284,7 @@ namespace FrameBoost
             EnsureAmd();
         }
 
-        // Which of the four effects this mask changes right now.
+        // The channels this mask affects right now.
         internal Vector4 MaskChannels(FrameBoostMask m) => new(
             m.shadows && Has(RayEffects.Shadows) ? 1 : 0,
             m.bounceLight && Has(RayEffects.GlobalIllumination) || m.ambientOcclusion && Has(RayEffects.AmbientOcclusion) || m.pathTracing
@@ -292,11 +292,11 @@ namespace FrameBoost
             m.reflections && Has(RayEffects.Reflections) ? 1 : 0,
             m.noiseFilter && Denoise && !Reconstruct && !Amd ? 1 : 0);
 
-        // The same for "Rays up to", which changes all of them.
+        // Same for "Rays up to", which affects all of them.
         internal Vector4 Channels => new(Has(RayEffects.Shadows) ? 1 : 0,
             Has(RayEffects.GlobalIllumination | RayEffects.AmbientOcclusion | RayEffects.PathTracing) ? 1 : 0, Has(RayEffects.Reflections) ? 1 : 0);
 
-        // AMD's filter can't do ambient occlusion alone.
+        // AMD's denoiser can't do ambient occlusion alone.
         bool Amd => Regenerate && !Reconstruct && Denoise && Has(~RayEffects.AmbientOcclusion);
 
         void EnsureAmd()
@@ -360,7 +360,7 @@ namespace FrameBoost
         static readonly int[] s_sky9 = { Shader.PropertyToID("_FB_SHAr"), Shader.PropertyToID("_FB_SHAg"), Shader.PropertyToID("_FB_SHAb"),
             Shader.PropertyToID("_FB_SHBr"), Shader.PropertyToID("_FB_SHBg"), Shader.PropertyToID("_FB_SHBb"), Shader.PropertyToID("_FB_SHC") };
         static readonly int s_fogColor = Shader.PropertyToID("_FB_FogColor"), s_fogParams = Shader.PropertyToID("_FB_FogParams");
-        // The names are from URP's own shaders.
+        // names from URP's own shaders
         static readonly int s_urpShadow = Shader.PropertyToID("_ScreenSpaceShadowmapTexture"),
             s_urpOcclusion = Shader.PropertyToID("_ScreenSpaceOcclusionTexture"), s_urpOcclusionParam = Shader.PropertyToID("_AmbientOcclusionParam");
         static readonly int s_urpShadowParams = Shader.PropertyToID("_MainLightShadowParams");
@@ -384,11 +384,11 @@ namespace FrameBoost
             public bool cascades, mapShadows;
         }
 
-        // URP uses our bounce light and reflections if these two textures are set. They are internal, so we need reflection.
+        // URP uses our bounce light and reflections if these two textures are set. Their setters are internal, hence the delegates.
         static readonly Action<UniversalResourceData, TextureHandle> s_setIrradiance = Setter("set_irradianceTexture"),
             s_setReflection = Setter("set_ssrTexture");
 
-        // URP's own values for shadows. Without them our shadows would stop at the Shadow Distance.
+        // URP's shadow parameters. Without them our shadows would stop at the Shadow Distance.
         static readonly Func<Light, UniversalCameraData, UniversalShadowData,
             Vector4> s_shadowParams = (Func<Light, UniversalCameraData, UniversalShadowData,
             Vector4>)typeof(UnityEngine.Rendering.Universal.Internal.MainLightShadowCasterPass)
@@ -406,7 +406,7 @@ namespace FrameBoost
             return (_, _) => { };
         }
 
-        // Has to run before Deferred draws the objects, because bounce light and reflections go into that picture.
+        // Has to run before the G-buffer pass of Deferred, which writes bounce light and reflections.
         sealed class RaysPass : ScriptableRenderPass
         {
             readonly FrameBoostRayTracing _owner;
@@ -432,7 +432,7 @@ namespace FrameBoost
                 d.depth = urp.cameraDepthTexture;
                 d.motion = urp.motionVectorColor;
                 d.view = camera.GetViewMatrix();
-                // "false": not upside down, the first row is the bottom of the picture.
+                // false = no vertical flip, bottom row first
                 d.viewProj = GL.GetGPUProjectionMatrix(camera.GetProjectionMatrix(), false) * d.view;
                 d.plainViewProj = GL.GetGPUProjectionMatrix(_owner._camera.projectionMatrix, false) * d.view;
                 Matrix4x4 plain = _owner._camera.projectionMatrix, shifted = camera.GetProjectionMatrix();
@@ -458,7 +458,7 @@ namespace FrameBoost
                 builder.UseTexture(d.motion);
                 if (_owner.MaskUsed.x > 0 && urp.mainShadowsTexture.IsValid())
                     builder.UseTexture(urp.mainShadowsTexture);
-                // behind "Rays up to", URP's own ambient occlusion comes back
+                // beyond "Rays up to", URP's own ambient occlusion is used
                 d.occlusion = FrameBoostRuntime.Settings.rayLimit > 0 ? urp.ssaoTexture : TextureHandle.nullHandle;
                 if (d.occlusion.IsValid())
                     builder.UseTexture(d.occlusion);
@@ -489,7 +489,7 @@ namespace FrameBoost
             bool bounce = Has(RayEffects.GlobalIllumination | RayEffects.PathTracing);
             _fast = bounce && FrameBoostRules.Runs(s.rayFast, nameof(s.rayFast), s);
             int turns = FrameBoostRules.WhyNot(nameof(s.rayCount), s) == null ? s.rayCount : 1;
-            float minSmoothness = Mathf.Clamp01(s.rayMinSmoothness); // everything rougher keeps URP's reflection probes
+            float minSmoothness = Mathf.Clamp01(s.rayMinSmoothness); // rougher surfaces keep URP's reflection probes
             _scene.Layers = RayLayers;
             _scene.OnlyForRays = OnlyForRays;
             _scene.Glass = Glass;
@@ -508,7 +508,7 @@ namespace FrameBoost
             cmd.SetRayTracingVectorParam(_rays, s_size, new Vector4(_size.x, _size.y, _fast ? 1 : 0));
             cmd.SetRayTracingVectorParam(_rays, s_fine,
                 new Vector4(s.rayDistance, s.rayLength > 0 ? s.rayLength : 1e5f, s.raySolidLeaves ? 1 : 0, s.rayKnownLight ? 1 : 0));
-            // The fast settings are only for bounce light, not for reflections alone.
+            // Fast rays only applies to bounce light, not to reflections alone.
             cmd.SetKeyword(_rays, _fineKeyword, bounce && (_fast || s.raySolidLeaves || s.rayKnownLight || s.rayDistance > 0 || s.rayLength > 0));
             cmd.SetRayTracingVectorParam(_rays, s_sunDir, d.sunDir);
             cmd.SetRayTracingVectorParam(_rays, s_sunColor, d.sunColor);
@@ -521,9 +521,9 @@ namespace FrameBoost
             SphericalHarmonicsL2 around = RenderSettings.ambientProbe; // same as in URP's GlobalShaderVariablesUploader.cs
             cmd.SetRayTracingVectorParam(_rays, "_FB_FlatReflection",
                 new Vector4(around[0, 0], around[1, 0], around[2, 0]) * RenderSettings.reflectionIntensity);
-            // rough surfaces show the bounce light then, see Finish in FrameBoostDenoise.compute
+            // rough surfaces use the bounce light then, see Finish in FrameBoostDenoise.compute
             bool noProbes = minSmoothness <= 0 || Has(RayEffects.GlobalIllumination);
-            cmd.SetRayTracingFloatParam(_rays, "_FB_CoatFrom", noProbes ? -1 : minSmoothness); // see Reflections() in FrameBoostRays.raytrace
+            cmd.SetRayTracingFloatParam(_rays, "_FB_CoatFrom", noProbes ? -1 : minSmoothness); // see Reflections() in FrameBoostRayPrograms.hlsl
             cmd.SetRayTracingVectorParam(_rays, s_ambientSky, RenderSettings.ambientSkyColor.linear);
             cmd.SetRayTracingVectorParam(_rays, s_ambientEquator, (flat ? RenderSettings.ambientSkyColor : RenderSettings.ambientEquatorColor).linear);
             cmd.SetRayTracingVectorParam(_rays, s_ambientGround, (flat ? RenderSettings.ambientSkyColor : RenderSettings.ambientGroundColor).linear);
@@ -536,7 +536,7 @@ namespace FrameBoost
             if (bounce)
                 _scene.FindGlow(eye);
             cmd.SetRayTracingIntParam(_rays, "_FB_GlowCount", bounce ? _scene.GlowCount : 0);
-            // The filters of NVIDIA and AMD get fewer aimed rays. With many, they show dark dots next to bright lamps.
+            // Aim fewer rays for NVIDIA's and AMD's denoisers. With more, they show dark dots next to bright lamps.
             cmd.SetRayTracingFloatParam(_rays, "_FB_GlowMost", Denoise && (Reconstruct || Amd) ? 0.1f : 0.5f);
             cmd.SetRayTracingVectorArrayParam(_rays, "_FB_Glow", _scene.Glow);
             cmd.SetRayTracingVectorArrayParam(_rays, "_FB_GlowGroup", _scene.GlowGroup);
@@ -553,8 +553,8 @@ namespace FrameBoost
             cmd.SetRayTracingTextureParam(_rays, s_emission, _emission);
             cmd.SetRayTracingTextureParam(_rays, s_specularAlbedo, _specularAlbedo);
             cmd.SetRayTracingTextureParam(_rays, "_FB_GeoNormal", _geoNormal);
-            // Set these for every effect, even if it doesn't use them. Or a texture from the last frame is still in this place.
-            // _FB_OldLight is the light of the last frame here, the noise filter comes later.
+            // Set these for every effect, used or not. Otherwise a texture from the last frame is still bound.
+            // _FB_OldLight is the lighting of the last frame here, the denoiser runs later.
             bool old = !_reset && _diffuse.result != null && !Has(RayEffects.AmbientOcclusion);
             cmd.SetRayTracingIntParam(_rays, s_oldKind, !old ? 0 : Has(RayEffects.PathTracing) ? 2 : 1);
             cmd.SetRayTracingTextureParam(_rays, s_oldLight, old ? _diffuse.result : Texture2D.blackTexture);
@@ -591,7 +591,7 @@ namespace FrameBoost
                 cmd.SetRayTracingVectorArrayParam(_rays, "_FB_Inside", _scene.Inside);
             }
             Trace(cmd, "Guides");
-            if (masked != Vector4.zero && Amd && !pathMask) // AMD's filter only knows the sky as "no rays here"
+            if (masked != Vector4.zero && Amd && !pathMask) // for AMD's denoiser, sky is the only way to say "no rays here"
                 cmd.SetRayTracingTextureParam(_rays, s_mask, Texture2D.blackTexture);
             bool glass = Glass && _scene.HasGlass;
             cmd.SetKeyword(_rays, _glassKeyword, glass);
@@ -652,7 +652,7 @@ namespace FrameBoost
             else
             {
                 Clean(cmd, d, _shadow, new Vector4(1, 0, 0, 0));
-                Clean(cmd, d, _diffuse, pathMask ? Vector4.zero : new Vector4(0, 1, 0, 0)); // with other effects a masked pixel already counts as sky
+                Clean(cmd, d, _diffuse, pathMask ? Vector4.zero : new Vector4(0, 1, 0, 0)); // with the other effects, masked pixels already count as sky
                 Clean(cmd, d, _specular, pathMask ? Vector4.zero : new Vector4(0, 0, 1, 0));
             }
             if (masked != Vector4.zero)
@@ -704,7 +704,7 @@ namespace FrameBoost
 
         Vector4 MaskUsed => Masks?.RaysUsed ?? Vector4.zero;
 
-        // the order of the passes in FrameBoostRayMix.shader
+        // pass order in FrameBoostRayMix.shader
         enum MixPass { Value = 0, Sky = 1, ShadowMap = 2, Raw = 3 }
 
         void Mix(CommandBuffer cmd, PassData d, Matrix4x4 clipToWorld, Vector4 masked)
@@ -771,7 +771,7 @@ namespace FrameBoost
                 if (!s.sharp)
                     cmd.GenerateMips(s.moments);
                 (s.moments, s.oldMoments) = (s.oldMoments, s.moments);
-                // The next frame starts from this picture. Shadows use the one before the filter, because it is sharper.
+                // History for the next frame. Shadows use the unfiltered version because it's sharper.
                 if (s.sharp)
                     (s.history, _swapA) = (_swapA, s.history);
                 else
@@ -799,7 +799,7 @@ namespace FrameBoost
             Bind(cmd, _finish, from, to);
             if (to == _specular.result && Has(RayEffects.Reflections))
             {
-                set.z = Mathf.Clamp01(FrameBoostRuntime.Settings.rayMinSmoothness); // 0 means URP's own reflection
+                set.z = Mathf.Clamp01(FrameBoostRuntime.Settings.rayMinSmoothness); // 0 = URP's own reflection
                 set.w = Has(RayEffects.GlobalIllumination) ? 1 : 0;
             }
             cmd.SetComputeTextureParam(_denoise, _finish, "_BounceLight", set.w == 1 ? _diffuse.result : Texture2D.blackTexture);
@@ -807,9 +807,9 @@ namespace FrameBoost
             Dispatch(cmd, _finish);
         }
 
-        // Nobody has tested AMD's filter on a Radeon RX 9000 yet.
+        // Not tested on a Radeon RX 9000 yet.
         const int Slots = 8;
-        static IntPtr s_slots; // the render thread reads this later, so never free it
+        static IntPtr s_slots; // read later by the render thread, so never freed
         static int s_slot;
 
         void CleanAmd(CommandBuffer cmd, PassData d, Vector3 eye)
@@ -878,7 +878,7 @@ namespace FrameBoost
             n->sunRadius = Mathf.Acos(Mathf.Min(1, d.sunDir.w));
             n->farClip = _camera.farClipPlane;
             n->view = d.view;
-            // AMD wants the top row first. Our picture is upside down for them, so turn the matrix around too.
+            // AMD expects the top row first. Our textures are bottom row first, so flip the projection as well.
             Matrix4x4 projection = GL.GetGPUProjectionMatrix(_camera.projectionMatrix, false);
             projection.SetRow(1, -projection.GetRow(1));
             n->projection = projection;
@@ -941,17 +941,17 @@ namespace FrameBoost
                 cmd.SetKeyword(s_shadows, false);
                 cmd.SetKeyword(s_shadowsCascade, false);
                 cmd.SetKeyword(s_shadowsScreen, true);
-                // Rays can see far, so the shadows don't have to fade out.
+                // Rays have no distance limit, so the shadows don't need to fade out.
                 if (d.shadowParams != Vector4.zero)
                     cmd.SetGlobalVector(s_urpShadowParams, new Vector4(d.shadowParams.x, d.shadowParams.y, 0, 0));
             }
-            // URP sets this back in every frame.
+            // URP resets this every frame.
             if (Has(RayEffects.GlobalIllumination))
                 cmd.SetKeyword(s_occlusion, false);
             if (Has(RayEffects.AmbientOcclusion))
             {
                 cmd.SetGlobalTexture(s_urpOcclusion, _diffuse.result);
-                cmd.SetGlobalVector(s_urpOcclusionParam, new Vector4(1, 0, 0, 0)); // on, but only for indirect light
+                cmd.SetGlobalVector(s_urpOcclusionParam, new Vector4(1, 0, 0, 0)); // on, indirect light only
                 cmd.SetKeyword(s_occlusion, true);
             }
         }
@@ -990,7 +990,7 @@ namespace FrameBoost
         {
             if (Has(RayEffects.PathTracing) && _diffuse.result != null)
             {
-                // Execute has swapped these two already.
+                // Execute has already swapped these two.
                 _compose.SetTexture(s_normal, _oldNormal);
                 _compose.SetTexture(s_emission, _oldEmission);
                 _compose.SetTexture(s_albedo, _albedo);
@@ -1021,7 +1021,7 @@ namespace FrameBoost
         static Vector4 FogParams => new(RenderSettings.fog ? (int)RenderSettings.fogMode : 0, RenderSettings.fogDensity,
             RenderSettings.fogStartDistance, RenderSettings.fogEndDistance);
 
-        // Other cameras must not draw the glass of this one.
+        // Other cameras must not draw this camera's glass.
         sealed class GlassOffPass : ScriptableRenderPass
         {
             sealed class Data { }

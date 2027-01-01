@@ -1,4 +1,4 @@
-// Saved settings with a name. Which Frame Generation runs is not saved here, because that needs a restart.
+// Named presets. The Frame Generation type isn't part of a preset, because changing it needs a restart.
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -80,7 +80,7 @@ namespace FrameBoost
             return true;
         }
 
-        /// <summary>1 = next preset, -1 = the one before. Starts over at the end.</summary>
+        /// <summary>1 = next preset, -1 = previous. Wraps around.</summary>
         public static bool Cycle(int step)
         {
             EnsureLoaded();

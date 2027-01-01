@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace FrameBoost.Editor
 {
-    // Adds the section "FrameBoost: light inside" to the Inspector of every URP material.
+    // Adds the "FrameBoost: light inside" section to the Inspector of every URP material.
     [InitializeOnLoad]
     static class FrameBoostMaterialEditor
     {
@@ -31,7 +31,7 @@ namespace FrameBoost.Editor
                 || m.GetTag("RenderPipeline", false) != "UniversalPipeline"))
                 return;
             bool mode = EditorGUIUtility.hierarchyMode;
-            EditorGUIUtility.hierarchyMode = false; // otherwise the arrow is outside the window
+            EditorGUIUtility.hierarchyMode = false; // otherwise the foldout arrow is drawn outside the window
             bool open = EditorGUILayout.Foldout(SessionState.GetBool(Open, false), s_title, true);
             EditorGUIUtility.hierarchyMode = mode;
             SessionState.SetBool(Open, open);

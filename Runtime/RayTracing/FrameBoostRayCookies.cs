@@ -1,6 +1,6 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
-// Light cookies for the rays. We can't use URP's own list, it only has the lights that the camera sees.
-// The matrices are the same as in URP's LightCookieManager.cs.
+// Light cookies for rays. URP's own list can't be used, it only contains lights visible to the camera.
+// The matrices match URP's LightCookieManager.cs.
 using System;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -16,8 +16,8 @@ namespace FrameBoost
 
         struct Data
         {
-            public Vector4 x, y, w; // rows of the matrix from the world to the light
-            public Vector4 kind;    // x: number of the picture, y: 0 = directional, 1 = spot, 2 = point, z: 1 = repeats
+            public Vector4 x, y, w; // rows of the world to light matrix
+            public Vector4 kind;    // x: cookie index, y: 0 = directional, 1 = spot, 2 = point, z: 1 = repeats
             public Vector4 z;
         }
 
@@ -59,7 +59,7 @@ namespace FrameBoost
             _frame++;
         }
 
-        // Returns the number of the cookie, starting at 1. 0 = no cookie.
+        // Returns the cookie index starting at 1, 0 = no cookie.
         public int Add(Light l, bool sun, CommandBuffer cmd)
         {
             Texture cookie = l != null ? l.cookie : null;
@@ -85,7 +85,7 @@ namespace FrameBoost
                 cone.SetColumn(2, cone.GetColumn(2) * -1);
                 m = cone * m;
             }
-            // URP always repeats the cookies of directional lights, only the sun follows the settings of the texture.
+            // URP always repeats the cookies of directional lights. Only the main light follows the texture's wrap mode.
             bool repeats = l.type == LightType.Directional && (!sun || cookie.wrapMode == TextureWrapMode.Repeat);
             _data[_count] = new Data { x = m.GetRow(0), y = m.GetRow(1), z = m.GetRow(2), w = m.GetRow(3),
                 kind = new Vector4(layer, l.type == LightType.Spot ? 1 : l.type == LightType.Point ? 2 : 0, repeats ? 1 : 0) };
@@ -124,7 +124,7 @@ namespace FrameBoost
                 _array.Create();
             }
             bool cube = cookie.dimension == TextureDimension.Cube;
-            // Cookies have one number per pixel, in red or in alpha. 54 and 55 are alpha formats, they have no name in GraphicsFormat.
+            // Cookies are single channel, in red or alpha. 54 and 55 are alpha formats that have no name in GraphicsFormat.
             bool alpha = (int)cookie.graphicsFormat is 54 or 55, red = !alpha && GraphicsFormatUtility.GetComponentCount(cookie.graphicsFormat) == 1;
             _props.SetTexture(cube ? s_cube : s_map, cookie);
             _props.SetVector(s_value, new Vector4(alpha ? 1 : 0, red ? 1 : 0,

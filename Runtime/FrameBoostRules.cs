@@ -1,5 +1,5 @@
-// Some settings need another setting, or don't work together. All of these rules are in this file.
-// The menu, the Inspector and the game ask here. What the PC can do is not checked here, see FrameBoostRuntime.
+// All dependencies and conflicts between settings. Used by the menu, the Inspector and the renderer.
+// Hardware support is a separate question, see FrameBoostRuntime.
 using UnityEngine;
 
 namespace FrameBoost
@@ -9,8 +9,8 @@ namespace FrameBoost
         internal const string ReflexNote = "DLSS Frame Generation needs Reflex. On NVIDIA cards the game switches it on.";
 
         /// <summary>
-        /// Returns a text that says why a setting does nothing right now, or null if it works.
-        /// field is the name of a field in <see cref="FrameBoostSettings"/>. dlssFrameGeneration is true if DLSS makes the extra frames.
+        /// Returns the reason why a setting currently has no effect, or null if it works.
+        /// field is a field name in <see cref="FrameBoostSettings"/>. dlssFrameGeneration is true if DLSS generates the frames.
         /// </summary>
         public static string WhyNot(string field, FrameBoostSettings s, bool dlssFrameGeneration = false)
         {
@@ -43,8 +43,8 @@ namespace FrameBoost
                 case nameof(s.raySolidLeaves):
                 case nameof(s.rayDistance):
                 case nameof(s.rayLength): return bounce ? null : "Needs Bounce light or Path tracing.";
-                case nameof(s.rayGlass): return bounce ? null : "Needs Bounce light or Path tracing."; // things behind the glass would be black in the shade
-                // without ray traced shadows, the light of the sun would be there twice
+                case nameof(s.rayGlass): return bounce ? null : "Needs Bounce light or Path tracing."; // otherwise things behind the glass would be black in shadow
+                // without ray traced shadows the sunlight would be added twice
                 case nameof(s.rayFocusedLight): return !bounce || !s.rayGlass ? "Needs Glass." : s.pathTracing || s.rayShadows ? null
                     : "Needs Shadows or Path tracing.";
                 case nameof(s.rayFocusedLightRays): return WhyNot(nameof(s.rayFocusedLight), s) ?? (s.rayFocusedLight ? null : "Needs Focused light.");
@@ -57,11 +57,11 @@ namespace FrameBoost
             }
         }
 
-        // on, and nothing is in the way
+        // enabled and without conflicts
         internal static bool Runs(bool on, string field, FrameBoostSettings s, bool dlssFrameGeneration = false) => on
             && WhyNot(field, s, dlssFrameGeneration) == null;
 
-        // Returns true if it had to turn Reflex on for DLSS Frame Generation.
+        // Returns true if it had to turn on Reflex for DLSS Frame Generation.
         internal static bool MakeValid(FrameBoostSettings s, bool dlssFrameGeneration)
         {
             s.frameGenMultiplier = Mathf.Clamp(s.frameGenMultiplier, 2, 6);

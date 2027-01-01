@@ -1,5 +1,5 @@
-// Runs when a ray hits something and tells the ray what is there.
-// The properties have the same names as in URP's Lit, so a MaterialPropertyBlock works here too.
+// Hit shader. Writes the surface data into the payload.
+// The property names match URP's Lit, so MaterialPropertyBlocks work here too.
 Shader "Hidden/FrameBoost/RayHit"
 {
     Properties
@@ -74,13 +74,13 @@ Shader "Hidden/FrameBoost/RayHit"
             float4 _FB_Maps; // x: normal map, y: metallic map, z: emission map, 1 = yes, 2 = made by FrameBoostRayMaterial.cs
             // w: 1 = smoothness is in the alpha of the base map, -1 = base map made by FrameBoostRayMaterial.cs
             float4 _FB_Kind; // x: unlit, y: specular workflow, w: use vertex colors
-            // z: see-through, 1 = mixed, 2 = added, 3 = multiplied, 4 and 5 = like 1 and 2, but the alpha is in the color already
-            float4 _FB_More; // x: has an occlusion map, y: switches from FrameBoostRays.hlsl, z: only the back is drawn
+            // z: transparency, 1 = alpha, 2 = additive, 3 = multiply, 4 and 5 = like 1 and 2 with the alpha already in the color
+            float4 _FB_More; // x: has an occlusion map, y: flags from FrameBoostRays.hlsl, z: only the back is drawn
             float _BumpScale, _Metallic, _Smoothness, _Cutoff, _OcclusionStrength;
-            // values: metallic, smoothness, where the smoothness comes from, strength of the normal map
+            // values: metallic, smoothness, smoothness source, normal map strength
             float4 _FB_LayerST[8], _FB_LayerColor[8], _FB_LayerValues[8];
             float _FB_LayerCount;
-            float4 _DetailAlbedoMap_ST, _FB_Detail; // x: has a detail map, y: strength of its color, z: strength of its normals, w: _Parallax
+            float4 _DetailAlbedoMap_ST, _FB_Detail; // x: has a detail map, y: albedo strength, z: normal strength, w: _Parallax
             float _Ior, _Thin, _ATDistance, _Caustics;
             float _ClearCoatMask, _ClearCoatSmoothness;
             }
@@ -119,7 +119,7 @@ Shader "Hidden/FrameBoost/RayHit"
                 }
             }
 
-            // area = how much of the texture the ray covers, so it picks the right mip level
+            // area = texture area covered by the ray, selects the mip level
             float4 Read(Texture2D map, SamplerState how, float2 uv, float area)
             {
                 float2 size;
@@ -127,7 +127,7 @@ Shader "Hidden/FrameBoost/RayHit"
                 return map.SampleLevel(how, uv, max(0, 0.5 * log2(max(area * size.x * size.y, 1e-20))));
             }
 
-            // works with both formats of Unity's normal maps
+            // handles both of Unity's normal map formats
             float3 MapNormal(float4 packed, float scale)
             {
                 float2 xy = float2(packed.r * packed.a, packed.g) * 2 - 1;
@@ -158,9 +158,9 @@ Shader "Hidden/FrameBoost/RayHit"
                             UnityRayTracingFetchVertexAttribute2(index.y, kVertexAttributeTexCoord0) * w.y +
                             UnityRayTracingFetchVertexAttribute2(index.z, kVertexAttributeTexCoord0) * w.z;
                 float4 c = _BaseMap.SampleLevel(sampler_BaseMap, uv * _BaseMap_ST.xy + _BaseMap_ST.zw, 0);
-                c.a = _FB_Maps.w > 0 ? 1 : _FB_Maps.y > 1 ? 1 - c.a : c.a; // 2 = the smoothness is in here, it comes from FrameBoostRayMaterial.cs
+                c.a = _FB_Maps.w > 0 ? 1 : _FB_Maps.y > 1 ? 1 - c.a : c.a; // 2 = contains the smoothness, baked by FrameBoostRayMaterial.cs
                 c *= _BaseColor * VertexColor(index, w);
-                // A see-through surface only stops some of the rays. On average that looks right.
+                // Transparent surfaces only stop some of the rays. The average is correct.
                 float limit = _FB_Kind.z > 0 ? frac(RayTMin() / RANDOM_TO_TMIN + Hash(PrimitiveIndex() + Hash(InstanceIndex())) * 2.3283064365e-10) : _Cutoff;
                 if ((_FB_Kind.z > 0 ? Cover(c) : c.a) <= limit)
                     IgnoreHit();
@@ -172,7 +172,7 @@ Shader "Hidden/FrameBoost/RayHit"
                 _FB_LayerNormal6, _FB_LayerNormal7;
             SamplerState sampler_FB_Control0;
 
-            // Like URP's terrain shader, but without mask maps and without blending by height.
+            // Like URP's terrain shader, but without mask maps and height blending.
             void Terrain(inout Payload p, float3 position, float2 uv, float3 normal, float3 geo, float cone)
             {
                 float total = 0;
@@ -216,7 +216,7 @@ Shader "Hidden/FrameBoost/RayHit"
             Texture2D _DetailMask, _DetailAlbedoMap, _DetailNormalMap, _ParallaxMap;
             SamplerState sampler_DetailMask, sampler_DetailAlbedoMap, sampler_DetailNormalMap, sampler_ParallaxMap;
 
-            // URP does this at the corners of the triangle, so we do the same.
+            // URP does this per vertex, so do the same.
             float3 ViewAt(Corner c)
             {
                 float3x3 toWorld = (float3x3)ObjectToWorld3x4();
@@ -265,7 +265,7 @@ Shader "Hidden/FrameBoost/RayHit"
 
                 float2 uv = (a.uv * w.x + b.uv * w.y + c.uv * w.z) * _BaseMap_ST.xy + _BaseMap_ST.zw;
                 float2 e0 = (b.uv - a.uv) * _BaseMap_ST.xy, e1 = (c.uv - a.uv) * _BaseMap_ST.xy;
-                // Pictures from FrameBoostRayMaterial.cs are a bit soft already, so take a sharper mip level.
+                // Textures from FrameBoostRayMaterial.cs are already a bit soft, so use a sharper mip level.
                 float covered = abs(e0.x * e1.y - e0.y * e1.x) / max(area, 1e-20) * cone * cone * (_FB_Maps.w < 0 ? 0.25 : 1);
 
                 float3 normal = normalize(mul(a.normal * w.x + b.normal * w.y + c.normal * w.z, (float3x3)WorldToObject3x4()));
@@ -307,7 +307,7 @@ Shader "Hidden/FrameBoost/RayHit"
                 base.rgb *= detail;
                 #endif
                 #ifdef FB_GLASS
-                // see ReadGlass in FrameBoostRays.raytrace
+                // see ReadGlass in FrameBoostRayPrograms.hlsl
                 p.albedoMetal = PackUnorm4(float4(sqrt(saturate(base.rgb)), _Thin > 0 ? 1 : 0));
                 p.normal = PackDirection(normal);
                 p.geoNormal = PackDirection(geo);
@@ -319,7 +319,7 @@ Shader "Hidden/FrameBoost/RayHit"
                 float3 f0 = 0;
                 if (_FB_Maps.y > 1)
                 {
-                    // URP has a color here in one mode and only one number in the other
+                    // URP has a color here in one workflow and a single value in the other
                     float4 drawn = Read(_MetallicGlossMap, sampler_MetallicGlossMap, uv, covered);
                     f0 = drawn.rgb;
                     specular = drawn.g + drawn.b > 0;
@@ -365,7 +365,7 @@ Shader "Hidden/FrameBoost/RayHit"
             ENDHLSL
         }
     }
-    SubShader // For browsers. Nobody draws with it, but Unity needs one that works, or the material loses its textures.
+    SubShader // For browsers. Never drawn, but without a working subshader Unity drops the material's textures.
     {
         Pass
         {

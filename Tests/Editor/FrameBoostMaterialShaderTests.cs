@@ -23,7 +23,7 @@ namespace FrameBoost.Editor.Tests
             Object.DestroyImmediate(_picture);
         }
 
-        // The rays read these properties by name, and a material keeps its values when you change the shader.
+        // Rays read these properties by name, and materials keep their values when the shader is switched.
         [TestCase(FrameBoostMaterialGUI.Plain, "Universal Render Pipeline/Lit")]
         [TestCase(FrameBoostMaterialGUI.Coated, "Universal Render Pipeline/Complex Lit")]
         public void SamePropertiesAsUrp(string ours, string urp)

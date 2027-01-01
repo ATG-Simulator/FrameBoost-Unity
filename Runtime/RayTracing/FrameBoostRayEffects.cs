@@ -8,7 +8,7 @@ namespace FrameBoost
 {
     sealed class FrameBoostRayEffects : FrameBoostRayScene.IExtra
     {
-        // Every effect needs a new mesh in every frame. That is slow, so we only take the nearest ones.
+        // Each effect is baked to a new mesh every frame. That's slow, so only take the nearest ones.
         const int MaxEffects = 32;
 
         sealed class Effect
@@ -134,7 +134,7 @@ namespace FrameBoost
             handle = -1;
             if (mesh.vertexCount == 0 || !FrameBoostRayScene.IsUsable(mesh, 0, material))
                 return;
-            // Some meshes are in world space and some are not. We compare the boxes to find out.
+            // Some baked meshes are in world space and some aren't. Compare the bounds to find out.
             mesh.RecalculateBounds();
             Vector3 at = e.renderer.transform.position, center = e.renderer.bounds.center;
             bool beside = (mesh.bounds.center + at - center).sqrMagnitude < (mesh.bounds.center - center).sqrMagnitude;

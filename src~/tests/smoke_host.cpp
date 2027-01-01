@@ -1,5 +1,5 @@
-// Tests the start of the plugin. Run it in a folder without NVIDIA's and AMD's DLLs, they have to be missing here.
-// Documentation~/TESTING.md says how to build it. Returns 0 if everything is fine.
+// Tests plugin startup. Run it in a folder without NVIDIA's and AMD's DLLs.
+// Build steps are in Documentation~/TESTING.md. Returns 0 on success.
 #include "fb.h"
 #include <cstdio>
 #include <string>

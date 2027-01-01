@@ -11,7 +11,7 @@ namespace FrameBoost.Editor.Tests
 {
     public class FrameBoostRulesTests
     {
-        // loses: the setting that gets turned off. dlssg: the extra frames come from DLSS. fields: what you have to turn on for the conflict.
+        // loses: the setting that gets ignored. dlssg: DLSS generates the frames. fields: what to enable to cause the conflict.
         static readonly (string loses, bool dlssg, string[] fields)[] Conflicts =
         {
             ("rayReconstruction", false, new[] { "rayGlobalIllumination=true", "rayFast=true", "rayReconstruction=true" }),
@@ -177,7 +177,7 @@ namespace FrameBoost.Editor.Tests
         }
 
         [Test]
-        public void MaskListFollowsTheComponents() // the list stays empty if no game is running
+        public void MaskListFollowsTheComponents() // the list stays empty outside of Play mode
         {
             var go = new GameObject("mask", typeof(FrameBoostMask));
             Assert.AreEqual(0, FrameBoostMask.Active.Count);
@@ -187,7 +187,7 @@ namespace FrameBoost.Editor.Tests
         [Test]
         public void StringLightsAreSplitIntoLamps([Values(2, 4)] int wide)
         {
-            // Two small triangles, 5 meters apart. There is some other data in front of them.
+            // Two small triangles 5 meters apart, with unrelated data in front of them.
             var points = new[] { Vector3.one * 99, Vector3.one * 99, Vector3.one * 99, new(0.1f, 0.1f, 0.1f), new(0.2f, 0.1f, 0.1f),
                 new(0.1f, 0.2f, 0.1f), new(5.1f, 0.1f, 0.1f), new(5.2f, 0.1f, 0.1f), new(5.1f, 0.2f, 0.1f) };
             byte[] vertices = points.SelectMany(p => new byte[12].Concat(BitConverter.GetBytes(p.x)).Concat(BitConverter.GetBytes(p.y)).Concat(BitConverter.GetBytes(p.z))).ToArray();
@@ -213,13 +213,13 @@ namespace FrameBoost.Editor.Tests
         [Test]
         public void GuideAndRulesNameTheSameFields()
         {
-            // the settings in the guide with something in the column "Not used when"
+            // settings with an entry in the guide's "Not used when" column
             string guide = File.ReadAllText("Packages/com.atg-simulator.frameboost/Documentation~/GUIDE.md");
             string tables = guide[guide.IndexOf("## Settings\n", StringComparison.Ordinal)..guide.IndexOf("## Start settings", StringComparison.Ordinal)];
             var named = new HashSet<string>(tables.Split('\n').Where(l => l.StartsWith("| `")).Select(l => l.Split('|'))
                 .Where(c => c[4].Trim() != "").Select(c => c[1].Trim(' ', '`')));
 
-            // all fields that can lose, or that are not used at first
+            // all fields that can lose, or that are unused by default
             var ruled = new HashSet<string>();
             var cases = Conflicts.Select(c => c.fields).Append(new string[0]).Append(new[] { "frameGeneration=true" }).Append(new[] { "reflex=0" });
             foreach (string[] fields in cases)

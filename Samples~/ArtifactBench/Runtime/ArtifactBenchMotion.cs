@@ -1,4 +1,4 @@
-// Everything only depends on the time, so if the time stops you always get the same picture.
+// Depends only on the time. Freezing it always gives the same frame.
 using UnityEngine;
 
 #pragma warning disable UAL0010, UAL0013 // ArtifactBench.Awake sets these again

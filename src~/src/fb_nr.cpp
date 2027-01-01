@@ -99,7 +99,7 @@ bool NR_Evaluate(ID3D12GraphicsCommandList* cl, const Frame& f, const Settings& 
     if (ok)
     {
         G().caps.dlssNrSupport = 0;
-        // We don't read this from the file. It is the only version that we have used.
+        // Hardcoded, because this is the only version we have used. It isn't read from the file.
         G().caps.dlssNrVersion[0] = 310;
         G().caps.dlssNrVersion[1] = 8;
         G().caps.dlssNrVersion[2] = 0;
@@ -121,7 +121,7 @@ void SetAmdState(int state, const char* text)
     strncpy_s(G().caps.dlssNrAmdText, text, _TRUNCATE);
 }
 
-// Runs in the first frame with DLSS 5. The DLL stays loaded, because it may still be working in the background.
+// Runs on the first frame with DLSS 5. The DLL stays loaded, because it may still be working in the background.
 bool OpenAmd()
 {
     const std::wstring dir = PluginDirectory();
@@ -139,13 +139,13 @@ bool OpenAmd()
     const std::wstring log = UserDataDirectory() + L"\\dlss5_amd.txt";
     FbNrAmdOpen o{sizeof(FbNrAmdOpen), FB_NR_AMD_ABI, dir.c_str(), log.c_str(), G().device, G().queue, G().device->GetAdapterLuid()};
     Log(kLogInfo, "DLSS 5 on AMD: starting (experimental). Its log is %%LOCALAPPDATA%%\\FrameBoost\\dlss5_amd.txt");
-    open(&o); // if this fails, the first Run tells us why
+    open(&o); // on failure, the first Run reports the reason
     g_amdClose = close;
     return true;
 }
 }
 
-// Only checks if it is an AMD card. FrameBoostNrAmd.dll finds out if the card is new enough.
+// Only checks for an AMD card. FrameBoostNrAmd.dll decides whether it's new enough.
 void NRAmd_Probe()
 {
     if (G().caps.isEditor || G().caps.vendorId != 0x1002)

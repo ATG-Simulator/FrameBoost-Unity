@@ -52,7 +52,7 @@ namespace FrameBoost.Editor
                 EditorGUILayout.HelpBox("Tick at least one effect.", MessageType.Info);
         }
 
-        // In a closed mesh, every edge belongs to two triangles. This counts the edges that don't, so we can warn about holes.
+        // In a closed mesh every edge is shared by two triangles. Counts the edges that aren't.
         internal static int OpenEdges(Mesh mesh)
         {
             var numbers = new Dictionary<Vector3, int>();

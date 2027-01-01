@@ -1,307 +1,311 @@
 # Architecture
 
-This page is for people who want to change FrameBoost. It says which file does what, and why some things are done in a strange way. Signs and directions (jitter, motion vectors, matrices) are in [CONVENTIONS.md](CONVENTIONS.md).
+How the code is organized, and the reasons behind the parts that look odd. Signs and directions (jitter, motion vectors, matrices) are in [CONVENTIONS.md](CONVENTIONS.md).
 
 - [Files](#files)
-- [What happens at the start](#what-happens-at-the-start)
-- [What happens in a frame](#what-happens-in-a-frame)
-- [Between C# and C++](#between-c-and-c)
-- [The swap chain](#the-swap-chain)
+- [Startup](#startup)
+- [Frame flow](#frame-flow)
+- [C# and C++ interop](#c-and-c-interop)
+- [Adding a setting](#adding-a-setting)
+- [Swap chain](#swap-chain)
 - [Config files](#config-files)
-- [DLLs from other companies](#dlls-from-other-companies)
-- [Threads](#threads)
+- [Third-party DLLs](#third-party-dlls)
+- [Threading](#threading)
 - [DLSS 5 on AMD](#dlss-5-on-amd)
 - [Ray tracing](#ray-tracing)
-- [Faults we found](#faults-we-found)
+- [Pitfalls](#pitfalls)
 
 ## Files
 
-There are three parts: C# code in `Runtime` and `Editor`, shaders in `Runtime/Resources/FrameBoost`, and a C++ plugin in `src~`.
+There are three parts: C# in `Runtime` and `Editor`, shaders in `Runtime/Resources/FrameBoost`, and a C++ plugin in `src~`.
 
 **C#, `Runtime`**
 
-| File | What it does |
+| File | Purpose |
 |---|---|
-| `FrameBoost.cs` | the settings, and `FrameBoostRuntime` with everything that scripts can call |
-| `FrameBoostCamera.cs` | the component on the camera. Sends the pictures to the plugin |
-| `FrameBoostUpscaler.cs` | tells URP that FrameBoost is an upscaler |
-| `FrameBoostNative.cs` | the functions and structs of the C++ plugin |
-| `FrameBoostRules.cs` | which setting needs which other one. The menu, the Inspector and the renderer all ask here |
-| `FrameBoostMenu.cs`, `FrameBoostGui.cs` | the menu, and how it looks |
-| `FrameBoostPresets.cs` | the presets of the menu |
-| `FrameBoostMask.cs`, `FrameBoostMasks.cs` | the mask component, and the code that draws all masks into one texture |
-| `RayTracing/FrameBoostRayTracing.cs` | all passes for the rays |
-| `RayTracing/FrameBoostRayScene.cs` | the scene as the rays see it: meshes, characters, materials, lamps |
-| `RayTracing/FrameBoostRayMaterial.cs` | copies the materials for the rays |
+| `FrameBoost.cs` | settings, and `FrameBoostRuntime` with the public API |
+| `FrameBoostCamera.cs` | camera component, passes the frame's textures to the plugin |
+| `FrameBoostUpscaler.cs` | registers FrameBoost as a URP upscaler |
+| `FrameBoostNative.cs` | P/Invoke declarations and structs for the C++ plugin |
+| `FrameBoostRules.cs` | dependencies between settings. Used by the menu, the Inspector and the renderer |
+| `FrameBoostMenu.cs`, `FrameBoostGui.cs` | the menu and its IMGUI controls |
+| `FrameBoostPresets.cs` | menu presets |
+| `FrameBoostMask.cs`, `FrameBoostMasks.cs` | mask component, and the code that renders all masks into textures |
 | `FrameBoostMaterial.cs` | light inside materials |
+| `RayTracing/FrameBoostRayTracing.cs` | render passes for ray tracing |
+| `RayTracing/FrameBoostRayScene.cs` | acceleration structure: meshes, characters, materials, lights |
+| `RayTracing/FrameBoostRayMaterial.cs` | converts materials for the hit shader |
 | `RayTracing/FrameBoostRayTerrain.cs` | terrain, trees and grass |
 | `RayTracing/FrameBoostRayEffects.cs` | particles, trails and lines |
 | `RayTracing/FrameBoostRayCookies.cs` | light cookies |
-| `RayTracing/FrameBoostSoftScene.cs`, `RayTracing/FrameBoostSoftRays.cs` | the same for web pages, where the rays run in a compute shader |
-| `RayTracing/FrameBoostRayTracingFeature.cs` | a renderer feature that does nothing in the game. It only tells the build to keep the shaders |
+| `RayTracing/FrameBoostSoftScene.cs`, `RayTracing/FrameBoostSoftRays.cs` | software BVH and compute shader tracing for WebGPU |
+| `RayTracing/FrameBoostRayTracingFeature.cs` | renderer feature that only exists to keep shader variants in builds |
 
-**Shaders, `Runtime/Resources/FrameBoost`** (the glass is in `Runtime/Shaders`)
+**Shaders, `Runtime/Resources/FrameBoost`** (glass is in `Runtime/Shaders`)
 
-| File | What it does |
+| File | Purpose |
 |---|---|
-| `FrameBoostBlit.shader` | copies pictures between URP and the plugin, sharpens after DLSS |
-| `FrameBoostMask.shader` | draws the masks, and the distance for **Rays up to** |
-| `RayTracing/FrameBoostRayPrograms.hlsl` | all rays start here, and all light is calculated here |
-| `RayTracing/FrameBoostRays.raytrace` | starts the rays on Windows |
-| `RayTracing/FrameBoostSoftRays.compute`, `RayTracing/FrameBoostSoftRays.hlsl` | start the rays on a web page, and find what they hit |
-| `RayTracing/FrameBoostSoftCopy.shader`, `RayTracing/FrameBoostSoftRead.compute` | copy textures and meshes for the rays on a web page |
-| `RayTracing/FrameBoostRays.hlsl` | the code that the ray shaders share |
-| `RayTracing/FrameBoostRayHit.shader` | runs when a ray hits something, and reads the material there |
-| `RayTracing/FrameBoostDenoise.compute` | the noise filter |
-| `RayTracing/FrameBoostRayCompose.shader` | puts the path traced picture into URP's picture |
-| `RayTracing/FrameBoostRayMix.shader` | shows URP's own light in the places where a mask switches an effect off |
-| `FrameBoostGlass.shader`, `FrameBoostGlass.hlsl` | the glass material |
+| `FrameBoostBlit.shader` | copies between URP and the plugin, sharpening after DLSS |
+| `FrameBoostMask.shader` | renders masks and the **Rays up to** distance |
+| `RayTracing/FrameBoostRayPrograms.hlsl` | all ray generation shaders and lighting |
+| `RayTracing/FrameBoostRays.raytrace` | entry point on Windows |
+| `RayTracing/FrameBoostSoftRays.compute`, `RayTracing/FrameBoostSoftRays.hlsl` | entry point and BVH traversal on WebGPU |
+| `RayTracing/FrameBoostSoftCopy.shader`, `RayTracing/FrameBoostSoftRead.compute` | texture and mesh copies for WebGPU |
+| `RayTracing/FrameBoostRays.hlsl` | payload and shared code |
+| `RayTracing/FrameBoostRayHit.shader` | hit shader, reads the material |
+| `RayTracing/FrameBoostDenoise.compute` | denoiser |
+| `RayTracing/FrameBoostRayCompose.shader` | writes the path traced result into URP's color target |
+| `RayTracing/FrameBoostRayMix.shader` | restores URP's lighting where a mask turns an effect off |
+| `FrameBoostGlass.shader`, `FrameBoostGlass.hlsl` | glass material |
 
 **C#, `Editor`**
 
-| File | What it does |
+| File | Purpose |
 |---|---|
-| `FrameBoostSetup.cs` | the Setup window |
-| `FrameBoostCameraEditor.cs`, `FrameBoostMaskEditor.cs`, `FrameBoostMaterialEditor.cs` | the Inspectors |
-| `FrameBoostMaterialGUI.cs` | the Inspector of the shaders `FrameBoostMaterial.shader` and `FrameBoostMaterialCoat.shader`. They are copies of URP's Lit and Complex Lit. With a new URP version, copy them again: `FrameBoostMaterialShaderTests` fails when their properties are different |
-| `FrameBoostMaterialMaker.cs` | makes a material from downloaded pictures |
-| `FrameBoostBuildHooks.cs`, `FrameBoostBuildSettings.cs` | check your project before a build and write the config file into it |
-| `FrameBoostRayTracingBuild.cs` | keeps the shaders that the rays need |
-| `FrameBoostDlss5Amd.cs` | puts DLSS 5 for AMD into the build |
+| `FrameBoostSetup.cs` | Setup window |
+| `FrameBoostCameraEditor.cs`, `FrameBoostMaskEditor.cs`, `FrameBoostMaterialEditor.cs` | Inspectors |
+| `FrameBoostMaterialGUI.cs` | Inspector for `FrameBoostMaterial.shader` and `FrameBoostMaterialCoat.shader`. Both are copies of URP's Lit and Complex Lit and have to be copied again when URP changes. `FrameBoostMaterialShaderTests` fails if their properties no longer match |
+| `FrameBoostMaterialMaker.cs` | creates a material from downloaded textures |
+| `FrameBoostBuildHooks.cs`, `FrameBoostBuildSettings.cs` | pre-build checks, writes the config file into the build |
+| `FrameBoostRayTracingBuild.cs` | protects ray tracing shader variants from stripping |
+| `FrameBoostDlss5Amd.cs` | adds DLSS 5 for AMD to the build |
 
-**C++, `src~/src`** (becomes `GfxPluginFrameBoost.dll`, build it with `src~/build.bat`)
+**C++, `src~/src`** (`GfxPluginFrameBoost.dll`, built with `src~/build.bat`)
 
-| File | What it does |
+| File | Purpose |
 |---|---|
-| `fb_plugin.cpp` | what Unity calls |
-| `fb_dxgi.cpp` | takes over the swap chain |
-| `fb_sl.cpp` | everything from NVIDIA: DLSS, Ray Reconstruction, Frame Generation, Reflex |
-| `fb_ffx.cpp` | everything from AMD: FSR, Frame Generation, Ray Regeneration |
+| `fb_plugin.cpp` | Unity entry points and exports |
+| `fb_dxgi.cpp` | swap chain hook |
+| `fb_sl.cpp` | NVIDIA: DLSS, Ray Reconstruction, Frame Generation, Reflex |
+| `fb_ffx.cpp` | AMD: FSR, Frame Generation, Ray Regeneration |
 | `fb_nr.cpp` | DLSS 5 |
-| `fb_util.cpp` | log, paths, config files, signature check |
-| `fb.h` | the structs that C# and C++ share |
-| `nvngx_bridge.cpp` | becomes our own `nvngx.dll`, which loads `nvngx_dlssnr.dll` |
+| `fb_util.cpp` | logging, paths, config files, signature check |
+| `fb.h` | structs shared with C# |
+| `nvngx_bridge.cpp` | builds FrameBoost's own `nvngx.dll`, which loads `nvngx_dlssnr.dll` |
 
-`src~/amd` has the DLL that runs DLSS 5 on AMD cards.
+`src~/amd` contains the DLL that runs DLSS 5 on AMD cards.
 
-## What happens at the start
+## Startup
 
-1. Unity loads `GfxPluginFrameBoost.dll` before it creates the graphics device. This only works because the plugin has "Load on startup" and its name starts with `GfxPlugin`.
-2. In a game, the plugin loads the DLLs from NVIDIA and AMD and puts a hook on `CreateSwapChain`. In the Editor it only loads AMD's DLLs, because the Editor has swap chains of its own.
-3. Unity creates its swap chain and lands in our hook. The plugin tries DLSS Frame Generation first, then FSR Frame Generation, then a normal swap chain.
-4. `FrameBoostRuntime.Initialize` runs before the first scene. It loads the settings and adds three functions to Unity's PlayerLoop.
+1. Unity loads `GfxPluginFrameBoost.dll` before it creates the graphics device. This requires "Load on startup" and the `GfxPlugin` name prefix.
+2. In a build, the plugin loads the NVIDIA and AMD DLLs and hooks `CreateSwapChain`. In the Editor it only loads AMD's, because the Editor manages its own swap chains.
+3. Unity creates its swap chain and ends up in the hook. The plugin tries DLSS Frame Generation, then FSR Frame Generation, then a regular swap chain.
+4. `FrameBoostRuntime.Initialize` runs before the first scene loads. It reads the settings and adds three callbacks to Unity's PlayerLoop.
 
-The swap chain is made only once. That's why another kind of Frame Generation needs a restart.
+The swap chain is created only once, which is why changing the Frame Generation type needs a restart.
 
-## What happens in a frame
+## Frame flow
 
-| When | What |
+| When | What happens |
 |---|---|
-| start of the frame | `FB_BeginFrame`: Reflex waits here if it has to. C# fetches new log lines |
-| after your scripts | tells NVIDIA that the simulation is done |
-| before a camera renders | `FrameBoostCamera` checks if URP can upscale this camera, and chooses our upscaler for it |
-| the camera renders | Unity's normal work, with fewer pixels |
-| URP's upscaler step | copies depth, motion vectors and color, then runs DLSS or FSR, then DLSS 5 |
-| after post-processing, before the UI | only for Frame Generation: keeps a copy of the picture without UI |
-| after the camera | URP gets its own upscaler back, so other cameras are not changed |
-| Present | Frame Generation adds its pictures |
+| start of frame | `FB_BeginFrame`, where Reflex may sleep. C# collects new log lines |
+| after scripts | sends the simulation end marker to Reflex |
+| before a camera renders | `FrameBoostCamera` checks whether URP can upscale this camera and selects FrameBoost's upscaler |
+| camera rendering | regular URP rendering at the lower resolution |
+| URP's upscaler step | copies depth, motion vectors and color, runs DLSS or FSR, then DLSS 5 |
+| after post-processing, before UI | Frame Generation only: keeps a copy of the image without UI |
+| after the camera | restores URP's own upscaler so other cameras aren't affected |
+| Present | Frame Generation inserts its frames |
 
-Things that look strange but have a reason:
+Things to know before changing this:
 
-- `UniversalRenderPipeline.SetUpscaler` counts for all cameras. So we set it for our camera only and put it back.
-- Sometimes URP skips its upscaler without telling anyone, for example when Post Processing is off. The picture would stay small then. `FrameBoostCamera.CanRun` looks for these cases first.
-- The plugin's work could run before the commands that Unity has not sent yet. DLSS would then get the picture of the last frame. The flags `FlushCommandBuffers` and `SyncWorkerThreads` in `fb_plugin.cpp` stop that.
-- DLSS Frame Generation needs `GetCurrentBackBufferIndex` in every frame. Unity doesn't always call it, so our swap chain does.
-- With Graphics Jobs, frame N+1 can start before frame N is on the screen. So Present takes the oldest frame that is waiting and not the newest.
-- FSR doesn't wait for the graphics card when it is destroyed. After a new window size, `fb_ffx.cpp` keeps the old one until the card is done with it. Without this the game can crash on AMD cards, even when it is fine on NVIDIA.
+- `UniversalRenderPipeline.SetUpscaler` is global, so it's set right before our camera renders and restored right after.
+- URP sometimes skips its upscaler without a warning, for example when Post Processing is off, and would leave a small image on screen. `FrameBoostCamera.CanRun` checks for those cases.
+- Without `FlushCommandBuffers` and `SyncWorkerThreads` in `fb_plugin.cpp`, the plugin's command list can execute before Unity's pending commands, and DLSS would read the previous frame.
+- DLSS Frame Generation needs `GetCurrentBackBufferIndex` to be called every frame. Unity doesn't always do that, so the swap chain wrapper does.
+- With Graphics Jobs, frame N+1 can begin before frame N is presented. Present therefore takes the oldest pending frame.
+- FSR doesn't wait for the GPU when a context is destroyed. After a resize, `fb_ffx.cpp` keeps the old context alive until the GPU is done with it. Without that it can crash, typically on AMD cards only.
 
 ### Render events
 
-C# sends these to the plugin with `IssuePluginEventAndData`:
+Sent from C# with `IssuePluginEventAndData`:
 
-| Number | Name | What it does |
+| Number | Name | Purpose |
 |---|---|---|
 | `0x46420001` | BeginRender | start marker |
-| `0x46420002` | EndRender | end marker, and puts the frame into the queue for Present |
+| `0x46420002` | EndRender | end marker, queues the frame for Present |
 | `0x46420003` | Upscale | DLSS or FSR |
-| `0x46420004` | FrameGeneration | gives the pictures to Frame Generation |
-| `0x46420005` | FrameGenerationOff | switches it off |
+| `0x46420004` | FrameGeneration | passes the textures to Frame Generation |
+| `0x46420005` | FrameGenerationOff | turns it off for this frame |
 | `0x46420006` | Dlss5 | DLSS 5, after Upscale |
 | `0x46420007` | Denoise | FSR Ray Regeneration |
-| `0x46420008` | UiAlpha | tells DLSS Frame Generation where the UI is |
+| `0x46420008` | UiAlpha | UI mask for DLSS Frame Generation |
 
-The plugin records its own command lists, 16 in turn. Every texture is in the state `COMMON` before and after.
+The plugin records its own command lists from a ring of 16. All textures are in the `COMMON` state before and after an event.
 
-C# writes the data of each frame into one of 16 slots and sends the pointer. This memory is never freed, because the render thread may still read it.
+C# writes each frame's data into one of 16 slots and passes the pointer. That memory is never freed, since the render thread may still be reading it.
 
-## Between C# and C++
+## C# and C++ interop
 
-The structs are in `src~/src/fb.h` and in `Runtime/FrameBoostNative.cs`. Always change both, in the same order.
+The structs are declared in both `src~/src/fb.h` and `Runtime/FrameBoostNative.cs`. Change them together and keep the field order.
 
-| C++ | C# | Bytes | What is in it |
+| C++ | C# | Bytes | Contents |
 |---|---|---|---|
-| `Settings` | `NativeSettings` | 92 | the settings |
-| `Frame` | `NativeFrame` | 592 | the pictures of a frame, sizes, jitter, the camera |
-| `Denoise` | `NativeDenoise` | 296 | the pictures for FSR Ray Regeneration |
-| `Caps` | `NativeCaps` | 1044 | what works on this PC, versions, the last error |
+| `Settings` | `NativeSettings` | 92 | settings |
+| `Frame` | `NativeFrame` | 592 | textures, sizes, jitter and camera of one frame |
+| `Denoise` | `NativeDenoise` | 296 | inputs for FSR Ray Regeneration |
+| `Caps` | `NativeCaps` | 1044 | hardware support, versions, last error |
 
-`fb.h` checks the sizes when it compiles, and the tests check them in C#.
+Sizes are checked by `static_assert` in `fb.h` and by the unit tests in C#.
 
-`Frame.flags`: 1 = forget the old pictures, 2 = the game is not paused, 4 = depth is reversed, 8 = Frame Generation is on for this frame.
+`Frame.flags`: 1 = reset history, 2 = gameplay frame (not paused), 4 = reversed depth, 8 = generate frames.
 
-## The swap chain
+## Adding a setting
 
-Unity doesn't get the real swap chain. It gets `SwapChainWrapper` from `fb_dxgi.cpp`, which passes everything on and does a bit more:
+1. Add a field to `FrameBoostSettings`, with a tooltip.
+2. Add a row to the menu and to the table in the [guide](GUIDE.md#settings).
+3. If it depends on another setting, add a rule to `FrameBoostRules`. A test compares the guide with the rules.
 
-- `Present` sends NVIDIA's markers and switches Frame Generation on and off.
-- Before the window changes its size, it switches DLSS Frame Generation off. NVIDIA's guide wants that, and the driver could crash without it.
-- When Unity asks for a waitable object that belongs to Streamline, it says that there is none.
+An effect that is off must not add a pass or allocate a texture.
+
+## Swap chain
+
+Unity gets a `SwapChainWrapper` (`fb_dxgi.cpp`) that forwards everything to the real swap chain and adds the following:
+
+- `Present` sends the Reflex markers and toggles Frame Generation.
+- DLSS Frame Generation is turned off before a resize, as NVIDIA's guide requires. Skipping this can crash the driver.
+- It reports no waitable object when that object belongs to Streamline.
 
 ## Config files
 
-| File | Who writes it | What is in it |
+| File | Written by | Contents |
 |---|---|---|
 | `<Game>_Data/Plugins/x86_64/FrameBoost.boot.cfg` | the build | `fg_provider` (0 off, 1 auto, 2 DLSS, 3 FSR), `streamline`, `ffx`, `allow_ota`, `verbose_log`, `project_id`, `engine_version` |
-| `%LOCALAPPDATA%\FrameBoost\<game>.cfg` | the menu | the same, but this file wins |
-| `%LOCALAPPDATA%\FrameBoost\<game>.log` | the plugin | the log |
+| `%LOCALAPPDATA%\FrameBoost\<game>.cfg` | the menu | same keys, overrides the build's file |
+| `%LOCALAPPDATA%\FrameBoost\<game>.log` | the plugin | log |
 | `%LOCALAPPDATA%\FrameBoost\dlss5_amd.txt` | DLSS 5 on AMD | its log |
-| `Library/FrameBoost/dlss5-amd` | the build | the network from `nvngx_dlssnr.dll` |
+| `Library/FrameBoost/dlss5-amd` | the build | network extracted from `nvngx_dlssnr.dll` |
 
-NVIDIA usually gives each game a number. We don't have one, so we send Unity's project id. Streamline accepts that.
+NVIDIA normally assigns an application ID to each game. FrameBoost passes Unity's project ID instead, which Streamline accepts.
 
-## DLLs from other companies
+## Third-party DLLs
 
-- They are always loaded from the folder of the plugin, with the full path.
-- `sl.interposer.dll` has to pass NVIDIA's own signature check. AMD's files need a valid signature from AMD.
-- `nvngx_dlssnr.dll` is **not checked**. It only runs when the DLL that calls it is named `nvngx.dll`. That's why our bridge has this name, and why it changes `GetModuleFileNameW` in the import table of that one file.
+- They are always loaded from the plugin's folder by full path.
+- `sl.interposer.dll` has to pass NVIDIA's signature check. AMD's files need a valid AMD signature.
+- `nvngx_dlssnr.dll` is **not verified**. It only works if the calling DLL is named `nvngx.dll`, hence the name of the bridge. The bridge also patches `GetModuleFileNameW` in that DLL's import table.
 
-## Threads
+## Threading
 
-- The `FB_` functions run on the main thread, the render events on the render thread.
-- `Caps` and `Settings` have a lock (`G().lock`). The queue from EndRender to Present has its own (`G().presentLock`).
-- `g_fgLock` in `fb_ffx.cpp` keeps FSR Frame Generation and Present apart. AMD's documents ask for that.
+- The `FB_` functions run on the main thread, render events on the render thread.
+- `Caps` and `Settings` are protected by `G().lock`, the queue from EndRender to Present by `G().presentLock`.
+- `g_fgLock` in `fb_ffx.cpp` serializes FSR Frame Generation and Present, as AMD's documentation requires.
 
 ## DLSS 5 on AMD
 
-Nobody has run this on a real RX 9000 card. [TESTING.md](TESTING.md#dlss-5-on-amd-rx-9000) says what we tested.
+NVIDIA's DLL only runs on NVIDIA cards. [DLSSNR-AMD](https://gitlab.com/mochizuki0323/DLSSNR-AMD) runs the same network in Vulkan. This path hasn't been tested on an RX 9000 card.
 
-NVIDIA's file only runs on NVIDIA cards. [DLSSNR-AMD](https://gitlab.com/mochizuki0323/DLSSNR-AMD) runs the same neural network in Vulkan.
+- At build time, `FrameBoostDlss5Amd` extracts the network from `nvngx_dlssnr.dll`. Only versions 310.9.16 and 310.8.0 are accepted. If that fails, the build continues with a warning.
+- At runtime, the first frame starts a worker thread that prepares the network. Until it's ready, frames pass through unchanged. It gives up after three failed attempts.
+- Each frame is copied into textures shared between Direct3D 12 and Vulkan. If any step fails, the frame is shown without DLSS 5.
 
-- In the build, `FrameBoostDlss5Amd` reads the network out of your `nvngx_dlssnr.dll`. It knows the versions 310.9.16 and 310.8.0 and refuses all others. If something goes wrong you get a warning, and the build goes on.
-- In the game, the first frame starts a thread that prepares the network. The player sees the normal picture until it is ready. After three failed tries it stays off.
-- Each frame is copied into textures that Direct3D 12 and Vulkan share. If a step fails, the player sees the normal picture.
-
-`dlssNrAmdState`: 0 = off, 1 = preparing, 2 = this frame was left out, 3 = running. The preset and the global tone do nothing on AMD.
+`dlssNrAmdState`: 0 = off, 1 = preparing, 2 = frame skipped, 3 = running. The preset and global tone settings have no effect on AMD.
 
 ## Ray tracing
 
-The rays run in C# and shaders, with Unity's own functions. The C++ plugin is only needed for the noise filters of NVIDIA and AMD. When all effects are off there is no pass and no texture.
+Ray tracing is C# and HLSL on top of Unity's ray tracing API. The C++ plugin is only involved for the NVIDIA and AMD denoisers. With all effects off, no passes are added and no textures are allocated.
 
-### The scene
+### Scene
 
-URP's shaders can't run on rays. So `FrameBoostRayScene` makes a second scene with the same meshes and copies of the materials. All copies use one shader, `FrameBoostRayHit.shader`, which only says what a ray has hit. The light is calculated later, in `FrameBoostRays.raytrace`, with the same formulas as in URP.
+URP's shaders can't be used as hit shaders, so `FrameBoostRayScene` builds its own acceleration structure from the same meshes, with converted copies of the materials. All copies use `FrameBoostRayHit.shader`, which only returns surface data. Lighting happens in the ray generation shaders in `FrameBoostRayPrograms.hlsl`, using URP's formulas.
 
-- **Moving things** are found in every frame. Other changes (another mesh, another material) are checked in turns when there are more than 500 objects. Then it takes 10 frames at most.
-- **Characters:** Unity gives us the vertices in the space of the root bone, without its scale. `Place` makes the right matrix from that. When a character is mirrored, its triangles are turned over.
-- **Other shaders:** `Twin` draws the material onto a square and gives that picture to the rays. Lit shaders use their `UniversalGBuffer` pass. The others use their Meta pass, the same one as for baking lightmaps. Unity removes Meta passes from a build, so there is an [extra step](RAY_TRACING.md#your-own-shaders) for them.
-- **Terrain** becomes a mesh with up to 1025 x 1025 points. Trees are copies of their prefab.
-- **Particles, trails and lines** are turned into meshes by Unity in every frame.
+- **Movement** is checked every frame. Other changes (a new mesh, a new material) are checked round-robin in scenes with more than 500 objects and can take up to 10 frames to show up.
+- **Skinned meshes:** Unity returns the vertices relative to the root bone without its scale. `Place` builds the matching matrix and flips the winding for mirrored characters.
+- **Other shaders:** `Twin` renders the material onto a quad and uses the resulting textures. Lit shaders use their `UniversalGBuffer` pass, all others the Meta pass that lightmapping uses. Unity strips Meta passes from builds, so those need an [extra step](RAY_TRACING.md#custom-shaders).
+- **Terrain** is converted to a mesh with up to 1025x1025 vertices. Trees are instances of their prefab.
+- **Particles, trails and lines** are baked to meshes every frame.
 
-Every object has a mask, so that a ray can skip it: 1 = the camera sees it, 2 = throws a shadow, 4 = only for rays after the first one, 8 = two-sided shadow, 16 = glass, 32 = glass with a shadow, 64 = **Only For Rays**.
+Instance mask bits: 1 = visible to the camera, 2 = casts shadows, 4 = secondary rays only, 8 = two-sided shadow, 16 = glass, 32 = glass with shadow, 64 = **Only For Rays**.
 
-### Light
+### Lighting
 
-- **Lamps:** what the camera sees gets light from up to 256 lamps. After the first bounce, a ray picks 16 of them by chance and makes them brighter, so the sum stays right.
-- **Glowing things:** `AddGlow` keeps the boxes of the 128 most important ones. By chance, a bounce ray flies to one of them or in any direction. `Aim` then weighs the light so that the average stays right. When a mesh has many lamps in it, like a string of lights, `Split` cuts its box into pieces of half a meter. `GroupGlow` puts 8 neighbors into one group, because it takes too long when every ray looks at 128 lamps. A ray looks at the groups first and then only into the ones it needs.
-- **Fewer aimed rays for the filters of NVIDIA and AMD:** our own filter gets up to half of the rays aimed, theirs only a tenth (`_FB_GlowMost`). With more, they show dark dots next to bright lamps.
-- **Indirect Multiplier** counts once for a whole path, as in Unity's own path tracer. The last bounce takes its light from the last frame, which already has the direct light in it. So the rays only add what is missing.
-- **Rough metal** would be too dark, because the usual formula forgets light that jumps between tiny bumps. `ManyBounces` adds it (Turquin 2019).
-- **Normal maps:** some rays would fly into the surface. `HitSurface` and `Outside` bend them back. Without that, bumpy metal gets dark edges.
-- **Light inside:** each different setting has a number from 1 to 31. Thin things need no extra ray. For solid ones, `AddInside` sends two short rays: one finds out how thick the thing is, the other where the light went in. The formula is the one from HDRP (Burley).
-- **Glass:** a material is glass when its shader has the number `_Ior`. The camera's first ray doesn't see it. `CameraGlass` sends one ray for the reflection and one through the glass. `FocusedLight` sends rays from the sun through the glass and adds up where they land.
-- **Cracks:** some models have gaps that are thinner than a pixel. URP doesn't show them, but a ray flies through. When `Guides` finds nothing although URP has drawn something there, it tries again right beside it.
+- **Lights:** primary hits evaluate up to 256 lights. After the first bounce, a ray picks 16 of them at random and weights them accordingly.
+- **Emitters:** `AddGlow` keeps the bounding boxes of the 128 most important emissive objects. Bounce rays are randomly sent to one of them or in a BSDF direction, and `Aim` applies the weights for both. `Split` breaks up meshes with many separate lamps, such as string lights, into half-meter boxes. `GroupGlow` clusters 8 neighbors so that a ray tests the groups before the individual lamps.
+- **Share of emitter samples:** up to half of the rays with FrameBoost's denoiser, a tenth with Ray Reconstruction and Ray Regeneration (`_FB_GlowMost`). Both show dark dots next to bright lights if the share is higher.
+- **Indirect Multiplier** is applied once per path, as in Unity's path tracer. The last bounce reads the previous frame, which already includes direct light, so only the missing part is added.
+- **Rough metal** loses energy with single-scattering GGX. `ManyBounces` compensates for it (Turquin 2019).
+- **Normal maps** can point rays into the surface. `HitSurface` and `Outside` bend them back, otherwise bumpy metal gets dark edges.
+- **Light inside:** each distinct combination of values gets an index from 1 to 31. Translucency needs no extra ray. For scattering, `AddInside` traces two short rays, one for the thickness and one for the entry point, with HDRP's Burley profile.
+- **Glass** is detected by the `_Ior` property. Primary rays skip it. `CameraGlass` traces one reflected and one refracted ray, and `FocusedLight` traces rays from the sun through the glass and accumulates where they land.
+- **Cracks:** some models have sub-pixel gaps that rays slip through even though URP fills them. If `Guides` misses where URP has drawn something, it retries right next to it.
 
-### Rules for the ray shader
+ReSTIR was tried and removed. Compared with sampling the emitters directly it flickered more, cost about 16 % more time and didn't work well with Ray Reconstruction.
 
-We learned these the hard way:
+### Rules for the ray shaders
 
-- Use as few `TraceRay` calls as you can, best one in a loop. Every call that follows light can make AMD's driver compile longer.
-- A ray program must always get the same kinds of materials, see [below](#faults-we-found). If you add a keyword to `FrameBoostRayHit.shader`, add it to `s_kinds` in `FrameBoostRayScene` too. A test checks this.
-- Write each pixel of a texture once per program. When we wrote it twice, the first value stayed.
-- Path tracing with 1 bounce, a sun and exactly one lamp: on the RTX 4090 that lamp went out after a while. `FrameBoostRayScene` adds an empty second lamp for this case. Leave it in.
-- New features go behind a keyword (`FB_FINE`, `FB_MASK`, `FB_COOKIES`, `FB_GLASS`, `FB_COAT`, `FB_INSIDE`), so that scenes without them stay fast.
+- Keep the number of `TraceRay` calls low, ideally one inside a loop. Each lighting call can increase compile time on AMD's driver.
+- The set of material types in the acceleration structure must never change, see [Pitfalls](#pitfalls). A new keyword in `FrameBoostRayHit.shader` also has to be added to `s_kinds` in `FrameBoostRayScene`. A test checks this.
+- Write each pixel of a texture only once per dispatch. With two writes, the first value can win.
+- Windows and WebGPU share `FrameBoostRayPrograms.hlsl`. Check both if you change it.
+- `FrameBoostRayScene` adds an empty second light when path tracing runs with 1 bounce, a sun and exactly one light. Don't remove it, see [Pitfalls](#pitfalls).
+- Put new features behind a keyword (`FB_FINE`, `FB_MASK`, `FB_COOKIES`, `FB_GLASS`, `FB_COAT`, `FB_INSIDE`) so scenes that don't use them don't pay for them.
 
-The struct that a ray carries has 32 bytes. Some numbers in it have two meanings, see `PackMore` and `PackCoat` in `FrameBoostRays.hlsl`.
+The ray payload is 32 bytes. Some fields hold more than one value, see `PackMore` and `PackCoat` in `FrameBoostRays.hlsl`.
 
-### The passes
+### Passes
 
-| Pass | When | What |
+| Pass | When | What it does |
 |---|---|---|
-| Rays | after URP's depth pass | updates the scene, traces the rays, removes the noise |
-| Rays Publish | before the lights | gives shadows and ambient occlusion to URP |
-| Rays Restore | before see-through things | puts the path traced picture in, and tidies up |
+| Rays | after URP's depth pass | updates the scene, traces, denoises |
+| Rays Publish | before lighting | passes shadows and ambient occlusion to URP |
+| Rays Restore | before transparents | composites the path traced image, cleans up |
 
-### How URP gets the light
+### URP integration
 
-URP already has places for effects like these. We put our textures there:
+The effects are fed into URP through its own textures and keywords:
 
-| Effect | URP's texture | Keyword |
+| Effect | URP texture | Keyword |
 |---|---|---|
 | Shadows | `_ScreenSpaceShadowmapTexture` | `_MAIN_LIGHT_SHADOWS_SCREEN` |
 | Ambient occlusion | `_ScreenSpaceOcclusionTexture` | `_SCREEN_SPACE_OCCLUSION` |
 | Bounce light | `irradianceTexture` | `_SCREEN_SPACE_IRRADIANCE` |
 | Reflections | `ssrTexture` | `_SCREEN_SPACE_REFLECTION` |
 
-The last two are internal in URP 17.7.0, so we set them with reflection. If a new URP doesn't have them, there is an error in the Console and the other effects still work.
+The last two are internal in URP 17.7.0 and set through reflection. If a future URP version renames them, an error is logged and the other effects keep working.
 
-The alpha of the reflections decides who wins: 1 is ours, 0 is URP's reflection probe. Surfaces that are too rough for a reflection of their own show the bounce light instead (`_BounceLight`).
+The alpha channel of the reflections blends between ray traced (1) and URP's reflection probe (0). Surfaces too rough for their own reflection rays use the bounce light instead (`_BounceLight`).
 
-Path tracing doesn't need any of this. It writes the finished light into the picture itself.
+Path tracing bypasses all of this and writes the final lighting to the color target.
 
-URP throws away the shader versions for these keywords when it thinks that nobody uses them. `FrameBoostRayTracingStripper` stops that, but only when the renderer has the feature **FrameBoost Ray Tracing**.
+URP strips shader variants for these keywords when it considers them unused. `FrameBoostRayTracingStripper` keeps them if the renderer has the **FrameBoost Ray Tracing** feature.
 
-### Rays up to
+### Distance limit
 
-`FrameBoostMask.shader` writes the distance into the texture of the masks. So the rays, the mixing and path tracing treat the far part like a mask. Only the noise filter doesn't read the texture for it: `Guides` marks far pixels as sky, and the filter skips the sky anyway. If the filter read the texture for every neighbor pixel, that would cost 1.1 to 1.5 ms at 2560x1440 on an RTX 4090.
+`FrameBoostMask.shader` writes the **Rays up to** distance into the mask textures, so tracing, mixing and path tracing treat the far part like a mask. The denoiser is the exception. `Guides` marks far pixels as sky, which the denoiser skips anyway. Sampling the mask texture for every neighbor would cost 1.1 to 1.5 ms at 2560x1440 on an RTX 4090.
 
-**Can URP skip the pixels that the rays do?** When the rays do an effect, URP's own version of it is still calculated for the whole picture, and then we replace it. This goes for ambient occlusion, screen space reflections and Surface Cache. We looked for a way to skip it and found no good one:
+URP's own ambient occlusion, screen space reflections and Surface Cache still run for the full screen even if ray tracing replaces them. Its passes are full-screen and can't skip pixels by stencil or tile without modifying URP, and tracing only the gaps in screen space reflections leaves flickering seams. Turn off the URP effects you don't need in your volume.
 
-- **Skip pixels with stencil or depth:** URP's passes always draw the whole screen. We would have to change URP's files.
-- **Split the screen into tiles:** URP's passes know no tiles. We would have to write our own effects.
-- **URP's reflections first, rays only for the gaps:** the seams flicker, and the noise filter gets holes in its old pictures.
+### Denoiser
 
-So if you don't need URP's effect, switch it off in your volume.
+Shadows, diffuse and specular are filtered separately with albedo divided out, so textures stay sharp. `FrameBoostDenoise.compute` is based on [SVGF](https://research.nvidia.com/publication/2017-07_spatiotemporal-variance-guided-filtering-real-time-reconstruction-path-traced): temporal accumulation followed by an edge-aware blur in several steps.
 
-### The noise filter
+- `Temporal` never rescales or clamps history toward the new frame, it only shortens it. Clamping loses energy from rare bright samples and leaves dark patches.
+- History is 32 frames, up to 128 in noisy areas.
+- Lighting changes are detected from the last 6 frames, both in the pixel's neighborhood and averaged over a 32x32 tile. The tile catches light that only arrives through a few samples.
+- On thin edges such as leaves, history is searched in a 3x3 neighborhood, because jitter moves them every frame.
+- `Blur` uses symmetric weights between pixel pairs, which conserves energy.
+- `Calm` suppresses single bright outliers in the displayed image only. Feeding its result back would lose energy every frame.
 
-Shadows, matte light and reflections are filtered separately and without the color of the surface, so textures stay sharp. `FrameBoostDenoise.compute` is built like [SVGF](https://research.nvidia.com/publication/2017-07_spatiotemporal-variance-guided-filtering-real-time-reconstruction-path-traced). First it mixes old frames, then it blurs in several steps that stop at edges.
+When you change the denoiser, compare the brightness with the average of many unfiltered frames. A filter can look stable and still be too dark.
 
-- `Temporal` never makes old light darker or brighter. It only forgets it sooner. Every other way that we tried left dark spots, because rare bright rays got lost.
-- It mixes 32 frames, and up to 128 where the light is noisy.
-- It knows in two ways that the light has changed: from the last 6 frames of the pixels around, and from the last 6 frames of a tile of 32 x 32 pixels. The tile is for light that comes in few rays.
-- At the edge of a leaf it looks for old light in 3 x 3 pixels, because the upscaler moves the picture a little in every frame.
-- `Blur` gives two pixels the same weight for each other. So light moves, but none gets lost.
-- `Calm` stops single bright dots. It only changes the picture on the screen. The next frame starts without it, or light would get lost in every frame.
+With DLSS, Ray Reconstruction replaces all of this. FSR Ray Regeneration runs through the `Denoise` event and falls back to this denoiser if it fails.
 
-With DLSS, Ray Reconstruction does all of this. For FSR Ray Regeneration the plugin gets the event `Denoise`. If it fails, our own filter takes over.
+## Pitfalls
 
-## Faults we found
+Problems that were hard to track down, and the code that prevents them. Check this table before you simplify something that looks unnecessary.
 
-We list them here so that nobody brings them back by accident. All of them are fixed.
-
-| What went wrong | Why | What we do now |
+| Symptom | Cause | Handled by |
 |---|---|---|
-| On AMD cards, ray traced shadows or bounce light were missing, or glass looked solid. It started after a change of the scene | Unity builds a ray program again when the scene gets or loses a kind of material, for example the first glass. AMD's driver thinks that both versions are the same program, and takes the wrong one | `FrameBoostRayScene` keeps one hidden triangle for each kind of material (`s_kinds`), so the kinds never change |
-| On AMD cards, about half of all games with **Glass** closed when they built the ray programs for the first time (`0x887A0020`). If not, it took up to 6 minutes | We don't know what the driver does there. It happened when a program knew only some kinds of materials | The hidden triangles repaired this too. Now it takes a few seconds |
-| The rays saw characters in the wrong place or size | Unity gives us the vertices in the space of the root bone, without its scale | `Place` makes the matrix from the root bone |
-| Shiny things that the rays don't see had black reflections | `Reflections` wrote black for them, and URP showed it | The rays mark these pixels, and URP keeps its own reflection there |
-| White dots in leaves, fences and thin cracks | The camera saw something there, but the ray flew past it | `Guides` tries again right beside it, and ignores holes in textures for that |
-| On an RTX 4090 a lamp went out after a while, with path tracing, 1 bounce, a sun and exactly one lamp | We don't know. The data for the shader was right all the time | `UpdateLights` adds an empty second lamp in this case |
-| The frame limit did nothing on AMD cards | FrameBoost gave the limit to Reflex, and only NVIDIA cards have that | `ReflexAvailable` also checks that the card is from NVIDIA |
-| Dark dots beside bright lamps, only with Ray Reconstruction | Half of all rays were aimed at lamps. The filter thought that the few other pixels were detail | Only a tenth of the rays is aimed for the filters of NVIDIA and AMD (`_FB_GlowMost`) |
-| Dark patches that stayed | Our noise filter made old light darker when it was too bright, but never brighter when it was too dark | The filter never changes old light. It only forgets it sooner |
-| Dark edges on bumpy metal | A normal map can send a ray into the surface | `HitSurface` and `Outside` bend it back |
-| False shadows on grass and leaves | We guessed the direction of a surface from the pixels around it. On thin things these belong to something else | `Guides` saves the real direction of the surface |
-| A web page ran out of memory with a very big scene | The rays need their own copy of all triangles, and a browser gives a page only a few GB | The rays take at most 1.5 million triangles there, and the Console says when a scene has more |
-| With the Web platform chosen, some objects were missing for the rays in the Editor, with an `IndexOutOfRangeException` | `Split` sorts the triangles into 12 boxes. The Editor calculates a little more exactly than a `float` can hold, so a triangle could land in box 13 | `Bin` keeps the number between 0 and 11 |
-| Path tracing got much slower with many small lamps | Every ray looked at up to 128 lamps | `GroupGlow` puts 8 neighbors into one group, and a ray looks at the groups first |
+| AMD: ray traced shadows or bounce light missing, or glass looks opaque, after the scene changes | Unity rebuilds the ray tracing pipeline when a new material type appears, and AMD's driver confuses the old and new version | one hidden triangle per material type (`s_kinds` in `FrameBoostRayScene`), so the set never changes |
+| AMD: crash with `0x887A0020` or minutes of compiling on first use of **Glass** | happens when a pipeline contains only some of the material types, exact cause unknown | the same hidden triangles |
+| Characters in the wrong place or at the wrong scale for rays | Unity returns skinned vertices relative to the root bone, without its scale | `Place` |
+| Smooth objects that rays can't hit have black reflections | `Reflections` wrote black for them | these pixels are flagged and keep URP's reflection |
+| White dots in foliage, fences and thin cracks | the primary ray misses geometry that URP has drawn | `Guides` retries next to the pixel and ignores cutouts |
+| RTX 4090: with path tracing, 1 bounce, a sun and exactly one light, that light goes out after a while | unknown, the shader inputs are correct | `UpdateLights` adds an empty second light |
+| Frame limit has no effect on AMD cards | the limit was passed to Reflex, which is NVIDIA only | `ReflexAvailable` checks the vendor |
+| Dark dots next to bright lights with Ray Reconstruction | too many rays aimed at emitters, and the denoiser treats the rest as detail | lower `_FB_GlowMost` for the NVIDIA and AMD denoisers |
+| Dark patches that don't go away | the denoiser darkened history but never brightened it | history is only shortened, never rescaled |
+| Dark edges on bumpy metal | normal maps reflecting rays into the surface | `HitSurface`, `Outside` |
+| False shadows on grass and leaves | geometric normal reconstructed from neighboring depth, which fails on thin objects | `Guides` stores the real geometric normal |
+| Web: page runs out of memory in large scenes | rays need their own copy of all triangles | cap of 1.5 million triangles, with a Console warning |
+| Web platform in the Editor: `IndexOutOfRangeException`, objects missing for rays | higher float precision in the Editor put a triangle into a 13th SAH bin | `Bin` clamps to 0 to 11 |
+| Path tracing slows down with many small lights | every ray tested up to 128 emitters | `GroupGlow` |

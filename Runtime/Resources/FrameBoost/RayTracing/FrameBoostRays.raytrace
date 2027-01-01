@@ -1,4 +1,4 @@
-// The rays for Windows. The code is in FrameBoostRayPrograms.hlsl.
+// Ray tracing shaders for Windows. The code is in FrameBoostRayPrograms.hlsl.
 #pragma max_recursion_depth 1
 #pragma only_renderers d3d11
 #pragma multi_compile _ FB_FINE // the settings under "Fine tuning"

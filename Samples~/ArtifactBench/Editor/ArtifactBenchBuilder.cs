@@ -488,7 +488,7 @@ namespace FrameBoost.Samples
         }
 
         // mode: 0 = solid, 1 = with holes, 2 = fade
-        // surface: bumps and smoothness from the folder Surfaces, they repeat with the picture. Concrete and WallPaint are 2 m wide
+        // surface: normal map and smoothness from the Surfaces folder, tiled with the base texture. Concrete and WallPaint are 2 m wide
         static Material Mat(string name, Color color, Texture2D tex = null, Vector2? tiling = null, int mode = 0, float smoothness = 0.35f,
             float metallic = 0f, Color? emission = null, Texture2D emissionTex = null, Texture2D normal = null, string surface = null)
         {

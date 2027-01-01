@@ -1,361 +1,374 @@
 # FrameBoost for Unity 6.7+ (URP)
 
-FrameBoost makes your Unity game run faster and look better. It adds DLSS, FSR, Frame Generation, Reflex, ray tracing and path tracing to the Universal Render Pipeline (URP).
+FrameBoost adds DLSS, FSR, Frame Generation, Reflex, ray tracing and path tracing to Unity's Universal Render Pipeline. It's free, including for commercial games, and the full source is in this repository.
 
-It is free, also for games that you sell. All of the code is here.
+![A street at night in front of a restaurant, twice. Left: URP. Right: path tracing, with warmer light and fence shadows on the ground](Documentation~/images/path.jpg)
 
-![A street at night in front of a restaurant, twice. Left: URP. Right: path tracing, with warmer light and shadows of the fence on the ground](Documentation~/images/path.jpg)
+*Same street, same lights, nothing baked. Left: URP. Right: path tracing.*
 
-*The same street with the same lamps, and no baked light. Left: URP. Right: FrameBoost's path tracing. Look at the ground: every lamp now throws shadows through the fence.*
+Using the Built-in Render Pipeline? Take the [`BiRP` branch](https://github.com/ATG-Simulator/FrameBoost-Unity/tree/BiRP) instead.
 
-**Your project uses the Built-in Render Pipeline?** Then take the [branch `BiRP`](https://github.com/ATG-Simulator/FrameBoost-Unity/tree/BiRP). This version is only for URP.
-
-- [What is in it](#what-is-in-it)
-- [What you need](#what-you-need)
+- [Features](#features)
+- [Requirements](#requirements)
 - [Install](#install)
 - [Ray tracing](#ray-tracing)
 - [DLSS 5](#dlss-5-optional)
-- [Before you release a game](#before-you-release-a-game)
-- [Limits](#limits)
-- [Problems and fixes](#problems-and-fixes)
+- [Shipping your game](#shipping-your-game)
+- [Known limitations](#known-limitations)
+- [Troubleshooting](#troubleshooting)
 - [License](#license)
 
-## What is in it
+## Features
 
-- NVIDIA DLSS: upscaling, DLAA and Frame Generation
-- AMD FSR: upscaling and Frame Generation
-- NVIDIA Reflex, for less delay between mouse and screen
-- [Ray tracing and path tracing](#ray-tracing) for NVIDIA and AMD cards
-- a menu in the game, so you and your players can change everything while playing
-- [54 realistic materials](Documentation~/MATERIALS.md) that you can use in your game
-- DLSS 5 as an experiment. It [needs one extra file](#dlss-5-optional)
+- NVIDIA DLSS upscaling, DLAA and Frame Generation
+- AMD FSR upscaling and Frame Generation
+- NVIDIA Reflex
+- [Ray tracing and path tracing](#ray-tracing) on NVIDIA and AMD cards
+- An in-game settings menu that you can ship to your players
+- [54 PBR materials](Documentation~/MATERIALS.md)
+- Experimental DLSS 5 support, which [needs a file you provide](#dlss-5-optional)
 
-FrameBoost looks at the graphics card and picks what fits. NVIDIA RTX cards get DLSS, all others get FSR.
+RTX cards use DLSS by default, everything else uses FSR.
 
-![A turning wheel, enlarged: drawn in full size, with Unity's plain filter, with FSR and with DLSS](Documentation~/images/upscaling.jpg)
+![Close-up of a spinning wheel: native resolution, Unity's TAA, FSR and DLSS](Documentation~/images/upscaling.jpg)
 
-*The game renders 1280x720 pixels and the picture is made bigger to 1920x1080. The first wheel shows how it should look.*
+*Rendered at 1280x720 and upscaled to 1920x1080. The first image is native 1080p for reference.*
 
-[ImDanoush](#author) makes FrameBoost. NVIDIA, AMD and Unity have nothing to do with it.
+## Requirements
 
-## What you need
+- Unity 6.7 (6000.7) or newer with URP. For a new project, pick the **Universal 3D** template in Unity Hub.
+- Windows 10 or 11 (64-bit) and a Direct3D 12 graphics card
+- DLSS: an NVIDIA RTX card with a recent driver
+- DLSS Frame Generation: RTX 40 series or newer
+- Ray tracing: NVIDIA RTX, or Radeon RX 6000 and newer
 
-- Unity 6.7 (6000.7) and a project with URP. For a new project, choose the template **Universal 3D** in Unity Hub.
-- 64-bit Windows 10 or 11 and a graphics card with Direct3D 12.
-- For DLSS: an NVIDIA RTX card and a new driver.
-- For DLSS Frame Generation: an RTX 40 card or newer.
-- For ray tracing: NVIDIA RTX, or AMD Radeon RX 6000 or newer.
+HDRP isn't supported. To check which pipeline your project uses, look at **Render Pipeline Asset** in **Project Settings > Quality** and **Project Settings > Graphics**. If both are empty, you're on the Built-in Render Pipeline.
 
-Older Unity versions and HDRP don't work. You are not sure what your project uses? Open **Edit > Project Settings > Quality** and look at **Render Pipeline Asset**. If it is empty there and in **Graphics** too, you have the Built-in Render Pipeline.
-
-Is your game also on a web page? Most of FrameBoost [runs in the browser too](Documentation~/WEB.md). On Android and on consoles it does nothing, see [Other platforms](#other-platforms).
+Upscaling and ray tracing also [run in the browser](Documentation~/WEB.md) with WebGPU. See [Other platforms](#other-platforms) for everything else.
 
 ## Install
 
 ### 1. Add the package
 
-You need [Git](https://git-scm.com/downloads) for this.
+With [Git](https://git-scm.com/downloads) installed:
 
-1. In Unity, open **Window > Package Management > Package Manager**.
-2. Click **+** and then **Install package from git URL**.
-3. Paste this and click **Install**:
+1. Open **Window > Package Management > Package Manager**.
+2. Click **+ > Install package from git URL**.
+3. Paste this URL and click **Install**:
 
    ```
    https://github.com/ATG-Simulator/FrameBoost-Unity.git
    ```
 
-No Git? Click **Code > Download ZIP** at the top of this page and unpack it. In the Package Manager, click **+ > Install package from disk** and choose `package.json` in that folder. Keep the folder, your project uses it from there.
+Without Git, use **Code > Download ZIP** on this page, unpack it somewhere permanent (the project references that folder), then choose **+ > Install package from disk** and select its `package.json`.
 
-You can also get it from [OpenUPM](https://openupm.com). Open **Edit > Project Settings > Package Manager** and add a scoped registry with the URL `https://package.openupm.com` and the scope `com.atg-simulator.frameboost`. Then choose **+ > Install package by name** and type `com.atg-simulator.frameboost`. Unity will say that the package has no signature. That's fine, it isn't signed yet.
+FrameBoost is also on [OpenUPM](https://openupm.com). In **Project Settings > Package Manager**, add a scoped registry with the URL `https://package.openupm.com` and the scope `com.atg-simulator.frameboost`, then use **+ > Install package by name** with `com.atg-simulator.frameboost`. Unity will mention that the package isn't signed, which is expected.
 
-### 2. Switch it on
+### 2. Set up your scene
 
 1. Open the scene with your main camera.
-2. Open **Tools > FrameBoost > Setup**. Click the buttons next to everything that is red.
+2. Open **Tools > FrameBoost > Setup** and click the fix button next to anything red.
 
    ![The Setup window with green check marks, and a red cross next to Post Processing is on](Documentation~/images/setup.png)
 
 3. Click **Tools > FrameBoost > Add Menu to Scene** and save the scene.
-4. Press Play, then press **Shift+F10**. The menu opens.
+4. Enter Play mode and press **Shift+F10** to open the menu.
 
    ![The FrameBoost menu in a running game, with the rows Upscaling, DLSS 5, Frame Generation, Reflex and Ray tracing](Documentation~/images/menu.jpg)
 
-The row **Upscaling** should say FSR now. If it says "no camera uses FrameBoost", look into the Console. The reason is there.
+**Upscaling** should say FSR. If it says "no camera uses FrameBoost", the Console has the reason.
 
-### 3. Build your game
+### 3. Make a build
 
-The Unity Editor can only run FSR and ray tracing. For DLSS, Reflex and Frame Generation you have to build the game:
+Only FSR upscaling and ray tracing run in the Editor. DLSS, Reflex and Frame Generation need a build:
 
-1. Open **File > Build Profiles** and choose **Windows**.
-2. Click **Build And Run**.
-3. Press **Shift+F10** in the game. On an RTX card, the row **Upscaling** says DLSS now.
+1. In **File > Build Profiles**, choose **Windows** and click **Build And Run**.
+2. Press **Shift+F10** in the game. On an RTX card, **Upscaling** now says DLSS.
 
-You and your players don't have to download anything else.
+All DLLs except the one for DLSS 5 come with the package, so there's nothing else to download.
 
 ### 4. Frame Generation
 
-Switch it on in the menu, in the row **Frame Generation**. With DLSS, Reflex has to be on too. It is on from the start, so just leave it on.
+Turn it on in the **Frame Generation** row of the menu. DLSS Frame Generation requires Reflex, which is on by default. You don't need a frame limit.
 
-Frame Generation does not need a frame limit.
+### FSR versions
 
-### Which FSR do my players get?
-
-AMD's file decides that. It takes the newest version that runs on the card.
+AMD's loader picks the newest version the card supports:
 
 | Graphics card | Upscaler |
 |---|---|
-| Radeon RX 9000, 7000 and 6000, Ryzen AI Max 300 and 400 | FSR 4 (4.1.2). [AMD says so](https://gpuopen.com/learn/amd-fsr-sdk-2-4-rx-6000-ryzen-apus/), we have none of these cards and could not test it |
-| All others, also NVIDIA | FSR 3.1.6 |
+| Radeon RX 9000, 7000 and 6000, Ryzen AI Max 300 and 400 | FSR 4 (4.1.2), [according to AMD](https://gpuopen.com/learn/amd-fsr-sdk-2-4-rx-6000-ryzen-apus/) |
+| Everything else, including NVIDIA | FSR 3.1.6 |
 
-The tab **Statistics** in the menu shows which one is running.
+The **Statistics** tab of the menu shows which one is running.
 
 ## Ray tracing
 
-All of this is off at first, because rays cost time in every frame. Switch it on in three steps:
+Everything here is off by default. To turn it on:
 
-1. Open **Tools > FrameBoost > Setup** and tick **Ray tracing in builds**. Your next build then takes longer, because Unity has to build more shaders.
-2. Press **Shift+F10** in the game and switch on **Ray tracing**.
-3. Click the row to open it, and choose the effects.
+1. Open **Tools > FrameBoost > Setup** and tick **Ray tracing in builds**. Builds take longer after this because more shader variants are kept.
+2. Press **Shift+F10** in the game and turn on **Ray tracing**.
+3. Expand the row and pick the effects you want.
 
-You can also set everything in the Inspector: click your camera and look for **Ray tracing** in the component **FrameBoost Camera**. Your materials and your scene can stay as they are.
+The same settings are in the Inspector, on the camera's **FrameBoost Camera** component. Your materials and scene don't need changes.
 
-The easiest knob is **Ray quality**. It has four buttons: Fast, Balanced, High and Ultra. FrameBoost starts with Balanced. What each setting costs is in [Looks or speed](Documentation~/RAY_TRACING.md#looks-or-speed).
-
-These are all the effects.
+**Ray quality** (Fast, Balanced, High, Ultra) is the setting to start with. Balanced is the default. For what each option costs, see [Quality and performance](Documentation~/RAY_TRACING.md#quality-and-performance).
 
 ### Path tracing
 
-All light at once: sun, lamps, sky, glowing things, shadows and reflections. It looks best. It takes longer than each effect below, but less time than shadows, bounce light and reflections together. It replaces the next four effects. The picture at the top of this page shows it.
+Computes all lighting in one pass: sun, lamps, sky, emissive surfaces, shadows and reflections. It gives the best image, and it's cheaper than running shadows, bounce light and reflections together. It replaces those three and ambient occlusion. The image at the top of this page uses it.
 
 ### Shadows
 
 ![A living room in the sun. Left: URP's shadows. Right: ray traced shadows, sharp at the object and soft further away](Documentation~/images/shadows.jpg)
 
-Shadows of the main light. They are sharp where things touch, and get softer further away.
+Main light shadows that are sharp at the contact point and soften with distance.
 
 ![The same shadow with a sun size of 0, 0.5 and 3](Documentation~/images/sunsize.jpg)
 
-**Sun size** decides how soft. The real sun has 0.5.
+**Sun size** sets the softness. The real sun is about 0.5 degrees.
 
 ### Bounce light
 
 ![A living room. Left: without bounce light. Right: the sun on the floor lights up the whole room](Documentation~/images/bounce.jpg)
 
-Light that comes back from walls and floors. You don't have to bake anything.
+Real-time global illumination, no baking required.
 
 ![The same breakfast room with 1, 2 and 4 bounces](Documentation~/images/bounces.jpg)
 
-**Bounces** is how often the light goes on from wall to wall. More bounces make dark corners brighter.
+More **Bounces** brighten corners and other areas that only get indirect light.
 
 ### Ambient occlusion
 
-![A living room. Left: without. Right: the corners and the places under the furniture are darker](Documentation~/images/occlusion.jpg)
+![A living room. Left: without. Right: the corners and the areas under the furniture are darker](Documentation~/images/occlusion.jpg)
 
-Darker corners. You don't need it together with bounce light, which already has them.
+Bounce light already includes it, so use this one on its own.
 
 ### Reflections
 
 ![Mirror balls in a living room. Left: URP's blurry reflections. Right: the balls show the room](Documentation~/images/reflections.jpg)
 
-They also show things that the camera doesn't see.
+Unlike screen space reflections, these include objects outside the camera's view.
 
-### Glowing materials
+### Emissive materials
 
-![A dark room with a neon ring, a glowing ball and a light strip. Left: they glow but light nothing. Right: they light up the room](Documentation~/images/glow.jpg)
+![A dark room with a neon ring, a glowing ball and a light strip. Left: they light nothing. Right: they light up the room](Documentation~/images/glow.jpg)
 
-Everything with **Emission** becomes a real lamp. Works with bounce light and path tracing.
+Anything with **Emission** lights the scene. Needs bounce light or path tracing.
 
 ### Glass
 
-![A glass ball, a blue glass ring and an orange block in front of a checkered wall. Above as ordinary see-through things, below with bent light and bright spots on the floor](Documentation~/images/refraction.jpg)
+![A glass ball, a blue glass ring and an orange block in front of a checkered wall. Top: plain transparency. Bottom: refraction, with caustics on the floor](Documentation~/images/refraction.jpg)
 
-Give the object a material with the shader **FrameBoost/Glass**, and switch on **Glass** in the menu. Glass can be clear, colored, frosted, thick or thin. **Focused light** adds the bright spot behind a glass ball. [More about glass](Documentation~/RAY_TRACING.md#glass)
+Assign a material with the **FrameBoost/Glass** shader and turn on **Glass** in the menu. It can be clear, tinted, frosted, solid or a thin sheet. **Focused light** adds caustics. [More about glass](Documentation~/RAY_TRACING.md#glass)
 
 ### Light inside materials
 
-![A ball with the color of skin in front of a lamp, a wax candle with a marble ball and a jade ring, and curtains in the sun. Above without light inside, below with it](Documentation~/images/inside.jpg)
+![A skin-colored ball in front of a lamp, a wax candle with a marble ball and a jade ring, and curtains in the sun. Top: without light inside. Bottom: with it](Documentation~/images/inside.jpg)
 
-Leaves, cloth and paper glow when light is behind them. In skin, wax and marble the light spreads under the surface. Click a material and open **FrameBoost: light inside** at the top of its Inspector. [Good values to start with](Documentation~/RAY_TRACING.md#light-inside-materials)
+Translucency for leaves, cloth and paper, and subsurface scattering for skin, wax and marble. Select a material and open **FrameBoost: light inside** at the top of its Inspector. [Suggested values](Documentation~/RAY_TRACING.md#light-inside-materials)
 
-### Your materials
+### Materials
 
-![Five balls: rough metal, a normal map, a metallic map, an occlusion map and an emission map. Above with URP, below with path tracing](Documentation~/images/materials.jpg)
+![Five balls: rough metal, a normal map, a metallic map, an occlusion map and an emission map. Top: URP. Bottom: path tracing](Documentation~/images/materials.jpg)
 
-The rays read your URP materials with all of their maps. Materials from Shader Graph work too.
+URP materials work with all of their maps, and so do Lit graphs from Shader Graph.
 
-You need new ones? FrameBoost has [54 realistic materials](Documentation~/MATERIALS.md), and can make one from pictures that you download.
+The package also has a [library of 54 materials](Documentation~/MATERIALS.md) and a tool that builds a material from downloaded textures.
 
 ![Balls with all materials of the library, from cloth and wood to metal and glass](Documentation~/images/library.jpg)
 
 ![Three dark red balls with a clear coat of 0, 0.5 and 1](Documentation~/images/coat.jpg)
 
-**Clear Coat** from the shader Complex Lit works as well. It is the clear layer on top of car paint.
+**Clear Coat** from Complex Lit is supported.
 
 ### Light cookies
 
 ![A lamp with a striped cookie in a living room. Left: URP. Right: path tracing, the stripes light up the room](Documentation~/images/cookies.jpg)
 
-The rays know the **Cookie** of your lights.
+The **Cookie** of a light also affects its bounced light.
 
-### Terrain, trees, grass, characters and particles
+### Terrain, vegetation, characters and particles
 
-![A lake in front of hills with trees and a campfire. Left: URP. Right: the lake shows the hills and the trees](Documentation~/images/nature.jpg)
+![A lake in front of hills with trees and a campfire. Left: URP. Right: the lake reflects the hills and the trees](Documentation~/images/nature.jpg)
 
-The rays see all of them. For particles, trails and lines you have to [switch it on](Documentation~/RAY_TRACING.md#particles-trails-and-lines) first.
+All of these are visible to rays. Particles, trails and lines [have to be enabled per renderer](Documentation~/RAY_TRACING.md#particles-trails-and-lines).
 
-### Noise filters
+### Denoising
 
 ![A bar at night with one ray per pixel: noisy without a filter, clean with FrameBoost's filter and with DLSS Ray Reconstruction](Documentation~/images/denoisers.jpg)
 
-One ray per pixel gives a noisy picture. FrameBoost has its own filter for that, which runs on every card. With DLSS it uses NVIDIA's Ray Reconstruction instead. For Radeon RX 9000 cards there is AMD's Ray Regeneration, but nobody has tested it yet.
+FrameBoost has its own denoiser that runs on every card. With DLSS it uses Ray Reconstruction instead. AMD's Ray Regeneration for Radeon RX 9000 is available as an experimental option.
 
 ![The same bar with 1 and 4 rays per pixel without a filter, and with 1 ray and the filter](Documentation~/images/rays.jpg)
 
-More **Rays per pixel** give less noise from the start. Every ray costs time, so 1 is right for most games.
+Raising **Rays per pixel** reduces noise at the source, but the cost grows with every ray. 1 is fine for most games.
 
-### Only in some places
+### Masks
 
-![Two mirror balls and a green box. In the lower picture a mask covers the right half, so the ball there has no ray traced reflections](Documentation~/images/masks.jpg)
+![Two mirror balls and a green box. In the lower image a mask covers the right half, so the ball there has no ray traced reflections](Documentation~/images/masks.jpg)
 
-A mask switches effects off in one part of the picture, or on only there. Make one with **GameObject > FrameBoost > Mask**. [More about masks](Documentation~/GUIDE.md#masks)
+A mask turns effects off in part of the image, or on only there. Create one with **GameObject > FrameBoost > Mask**. [More about masks](Documentation~/GUIDE.md#masks)
 
-![A dark room. Left: nothing. Right: the light of a ball that you can only see in the mirrors](Documentation~/images/onlyrays.jpg)
+![A dark room. Left: nothing. Right: lit by a ball that is only visible in the mirrors](Documentation~/images/onlyrays.jpg)
 
-**Only For Rays** on the camera is for things that only the rays should see. Here a glowing ball lights the room and shows up in the mirrors, but you don't see the ball itself.
+**Only For Rays** on the camera picks layers that rays can hit but the camera doesn't draw. In this example a glowing ball lights the room and shows up in the mirrors without being visible itself.
 
 ### Faster rays
 
-![The same bar with Fast rays off and on. With it the picture is a little less clean](Documentation~/images/fast.jpg)
+![The same bar with Fast rays off and on. With it the image is slightly noisier](Documentation~/images/fast.jpg)
 
-With **Fast rays**, path tracing takes about half the time and has more noise. **Solid leaves** helps when your scene has many leaves and fences. **Bounce up to** stops bounce light far away. All of them are under **Fine tuning**. In wide places, [**Rays up to**](Documentation~/RAY_TRACING.md#only-near-the-camera) helps the most: everything further away is URP's normal picture and needs no rays.
+These are under **Fine tuning**:
 
-[Everything else about ray tracing](Documentation~/RAY_TRACING.md): costs, glass, materials, own shaders and limits.
+- **Fast rays** cuts path tracing time roughly in half, with more noise.
+- **Solid leaves** helps in scenes with a lot of foliage or fences.
+- **Bounce up to** limits how far from the camera bounce light is traced.
+- [**Rays up to**](Documentation~/RAY_TRACING.md#limiting-rays-by-distance) limits all rays by distance. In large open scenes this one saves the most.
+
+Costs, glass, custom shaders and limitations are covered in the [ray tracing docs](Documentation~/RAY_TRACING.md).
 
 ## DLSS 5 (optional)
 
-DLSS 5 is one more AI step at the end of each frame. It is an experiment. You don't need it for anything else.
+DLSS 5 is an extra AI pass at the end of the frame. Support for it is experimental, and nothing else depends on it.
 
-It needs a file that is not in this package: `nvngx_dlssnr.dll`. We found no public download from NVIDIA and we may not share it, so you have to bring your own.
+It needs `nvngx_dlssnr.dll`, which can't be redistributed and has no public download from NVIDIA that we know of. If you have a copy:
 
-1. Put your `nvngx_dlssnr.dll` directly into the folder `Assets` of your project, so that it is `YourProject/Assets/nvngx_dlssnr.dll`.
-2. Build your game and run it.
-3. Press **Shift+F10** and switch on **DLSS 5**.
+1. Put it directly in your project's `Assets` folder (`YourProject/Assets/nvngx_dlssnr.dll`).
+2. Build and run the game.
+3. Press **Shift+F10** and turn on **DLSS 5**.
 
-Please read this first:
+A few things to know first:
 
-- Only use a copy that you trust. A DLL can do anything on your computer, and FrameBoost doesn't check this one. Don't ask for it or post it in the issues.
-- It may not run on your card. People say that the original file runs on RTX 50 cards, and that RTX 20, 30 and 40 cards need a changed one. We don't have a changed one for you.
-- NVIDIA does not support this way of using it.
-- Unity copies the file into your game. Take it out before you share your game or upload your project, unless NVIDIA allows it.
+- FrameBoost doesn't verify this DLL, so only use a copy from a source you trust.
+- The original file reportedly runs on RTX 50 cards only. RTX 20, 30 and 40 cards need a modified version.
+- NVIDIA doesn't support using it this way.
+- Unity copies the DLL into your build. Remove it before sharing the build or the project, unless NVIDIA has given you permission.
 
 ### DLSS 5 on AMD RX 9000 cards
 
-**Nobody has tested this.** We don't have such a card. If it doesn't run on yours, the code is in `src~/src/fb_nr.cpp`, `src~/amd` and `src~/third_party/dlssnr-amd`.
+NVIDIA's file doesn't run on AMD hardware, so FrameBoost uses [DLSSNR-AMD](https://gitlab.com/mochizuki0323/DLSSNR-AMD) by mochizuki0323, which is included in the package. This path hasn't been tested on an RX 9000 card yet.
 
-NVIDIA's file doesn't run on AMD cards. FrameBoost uses [DLSSNR-AMD](https://gitlab.com/mochizuki0323/DLSSNR-AMD) by mochizuki0323 for that. It is in the package, you don't have to install it.
+1. Install the latest AMD driver.
+2. Put `nvngx_dlssnr.dll` in `Assets` as above. It has to be version 310.9.16 (faster) or 310.8.0.
+3. Build the game. The Console confirms with "This build has DLSS 5 for AMD Radeon RX 9000 too", or shows a warning with the reason if something went wrong.
+4. Run the game and press **Shift+F10**. The **DLSS 5** row shows whether it's running. Details are logged to `%LOCALAPPDATA%\FrameBoost\dlss5_amd.txt`.
 
-1. Install the newest AMD driver.
-2. Put your `nvngx_dlssnr.dll` into `Assets`, as above. It has to be version 310.9.16 or 310.8.0. The first one is faster.
-3. Build your game. The Console says "This build has DLSS 5 for AMD Radeon RX 9000 too", or a yellow message tells you what is wrong.
-4. Run the game and press **Shift+F10**. The row **DLSS 5** shows if it runs, or why it doesn't. There is more in the file `%LOCALAPPDATA%\FrameBoost\dlss5_amd.txt`.
+This adds about 200 MB to the build. To leave it out, turn off **DLSS 5 for AMD RX 9000** in **Tools > FrameBoost > Setup**.
 
-Your build gets about 200 MB bigger. If you don't want that, switch off **DLSS 5 for AMD RX 9000** in **Tools > FrameBoost > Setup**. The build also has NVIDIA's neural network from your file in it, so don't share it without NVIDIA's permission. NVIDIA's license allows these tools only on computers with NVIDIA cards. Think about that before you publish a game with it.
+The build also contains NVIDIA's neural network, extracted from your DLL. NVIDIA's license restricts it to computers with NVIDIA cards, so check the terms before distributing a build like this.
 
-## Files from NVIDIA and AMD
+The relevant source is in `src~/src/fb_nr.cpp`, `src~/amd` and `src~/third_party/dlssnr-amd`.
 
-They are in `Runtime/Plugins/x86_64`, unchanged, from the companies' own pages on GitHub.
+## Third-party files
 
-| Files | From |
+Unmodified copies from each project's own releases, in `Runtime/Plugins/x86_64` unless noted otherwise:
+
+| Files | Source |
 |---|---|
-| `sl.*.dll`, `nvngx_dlss.dll`, `nvngx_dlssg.dll`, `nvngx_dlssd.dll` | [NVIDIA Streamline 2.14.1](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.1), folder `bin/x64` |
-| `amd_fidelityfx_*.dll` | [AMD FSR SDK 2.4.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/v2.4.0/Kits/FidelityFX/signedbin), folder `Kits/FidelityFX/signedbin` |
-| `GfxPluginFrameBoost.dll`, `nvngx.dll` | FrameBoost. The code is in `src~` |
+| `sl.*.dll`, `nvngx_dlss.dll`, `nvngx_dlssg.dll`, `nvngx_dlssd.dll` | [NVIDIA Streamline 2.14.1](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.1), `bin/x64` |
+| `amd_fidelityfx_*.dll` | [AMD FSR SDK 2.4.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/v2.4.0/Kits/FidelityFX/signedbin), `Kits/FidelityFX/signedbin` |
 | `DLSS5-AMD~/dlssnr-amd` | [DLSSNR-AMD 0.1.2-alpha-hotfix](https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.2-alpha-hotfix) |
-| `DLSS5-AMD~/FrameBoostNrAmd.dll`, `DLSS5-AMD~/dlssnr_extract_model.exe` | built by us from the code of DLSSNR-AMD, in `src~/amd` and `src~/third_party/dlssnr-amd` |
 
-### Can I remove the NVIDIA files?
+Built from source in this repository:
 
-Yes. FSR and ray tracing still work without them. DLSS, Reflex and DLSS 5 don't.
+| Files | Source |
+|---|---|
+| `GfxPluginFrameBoost.dll`, `nvngx.dll` | `src~` |
+| `DLSS5-AMD~/FrameBoostNrAmd.dll`, `DLSS5-AMD~/dlssnr_extract_model.exe` | `src~/amd` and `src~/third_party/dlssnr-amd` |
 
-1. Install FrameBoost from a folder (the ZIP). If it comes from Git or OpenUPM, Unity locks the files.
+### Removing the NVIDIA files
+
+FSR and ray tracing work without them. DLSS, Reflex and DLSS 5 don't.
+
+1. Install FrameBoost from disk (the ZIP). Unity keeps Git and OpenUPM packages read-only.
 2. Close Unity.
-3. In `Runtime/Plugins/x86_64`, delete the 7 files that start with `sl.` and the 3 files `nvngx_dlss.dll`, `nvngx_dlssg.dll` and `nvngx_dlssd.dll`. Delete their `.meta` files too.
+3. In `Runtime/Plugins/x86_64`, delete the 7 files starting with `sl.`, plus `nvngx_dlss.dll`, `nvngx_dlssg.dll` and `nvngx_dlssd.dll`, along with their `.meta` files.
 
-To get them back, download [streamline-sdk-v2.14.1.zip](https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.1/streamline-sdk-v2.14.1.zip) and copy the 10 files from `bin/x64` into that folder. Don't take the ones from the folder `development`.
+To put them back, download [streamline-sdk-v2.14.1.zip](https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.1/streamline-sdk-v2.14.1.zip) and copy the same 10 files from `bin/x64` (not from the `development` folder).
 
 ## Other platforms
 
-**Web pages:** upscaling, ray tracing and path tracing also run in a browser with WebGPU. DLSS, FSR and Frame Generation don't. [This page](Documentation~/WEB.md) shows how to switch it on, how fast it is and what is missing.
+**Web:** upscaling, ray tracing and path tracing run in browsers with WebGPU. DLSS, FSR and Frame Generation don't. See [FrameBoost on the web](Documentation~/WEB.md) for setup, performance and limits.
 
-On Android, iOS, Linux, macOS and consoles FrameBoost does nothing. You can leave it in your project when you build for them. Those builds contain none of its libraries and shaders, and the picture is the same as without it. Your scripts still compile.
+**Android, iOS, Linux, macOS, consoles:** FrameBoost stays inactive. You can leave the package installed. Its libraries and shaders are stripped from those builds, and scripts that use its API still compile.
 
-Play mode acts like the platform that you choose in **File > Build Profiles**. So if FrameBoost is off in the Editor, look there first.
+Play mode follows the platform selected in **File > Build Profiles**, so check that first if FrameBoost is off in the Editor.
 
-## Before you release a game
+## Shipping your game
 
-Your game then contains files from NVIDIA and AMD, so their licenses count for your game too. The texts are in [LICENSE](LICENSE). Please read them.
+Your build contains files from NVIDIA and AMD, so their licenses apply to it. The full texts are in [LICENSE](LICENSE).
 
-- NVIDIA wants its logo on your splash screen, in your credits and in your "About" box. You also have to [tell NVIDIA](https://developer.nvidia.com/sw-notification) before you sell the game.
-- Say somewhere in your game that it uses FrameBoost, and put the file `LICENSE` into it. The texts that AMD, NVIDIA and DLSSNR-AMD want are in there too.
+- NVIDIA requires its logo on your splash screen, in the credits and in the About box. You also have to [notify NVIDIA](https://developer.nvidia.com/sw-notification) before a commercial release.
+- Mention FrameBoost somewhere in the game and include the `LICENSE` file. It also contains the notices required by AMD, NVIDIA and DLSSNR-AMD.
 
-If DLSS and FSR don't start on a player's computer, the [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) is missing. It is free, and most computers have it.
+DLSS and FSR need the [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) on the player's PC. Most have it already. If neither starts, this is the first thing to install.
 
-## Limits
+## Known limitations
 
-- One camera, full screen. No split screen, no VR. Other cameras, like one for a minimap, stay as they are.
-- The camera needs **Post Processing**, and its **Stack** has to be empty. Setup tells you.
-- Moving things need **Motion Vectors: Per Object Motion**. Without it they can leave trails. Particles and see-through things can always leave faint ones.
-- Pause Frame Generation in menus and loading screens: `FrameBoostRuntime.GameplayFrames = false;`
-- Ray tracing has [its own list](Documentation~/RAY_TRACING.md#limits).
+- One full-screen camera. Split screen and VR aren't supported. Other cameras, such as a minimap, aren't affected.
+- The camera needs **Post Processing** on and an empty camera **Stack**. Setup checks both.
+- Moving objects need **Motion Vectors: Per Object Motion**, otherwise they can leave trails. Particles and transparent objects can ghost slightly either way.
+- Pause Frame Generation in menus and loading screens with `FrameBoostRuntime.GameplayFrames = false;`
+- Ray tracing has [its own list](Documentation~/RAY_TRACING.md#limitations).
 
-We tested on one PC: Windows 11, an NVIDIA RTX 4090, and the small AMD chip (RDNA 2) in its processor. Mono, IL2CPP and CoreCLR work, and so do Forward, Forward+, Deferred and Deferred+. We could not test FSR 4, FSR Ray Regeneration, DLSS 5 on AMD, Intel cards, or any other NVIDIA or AMD card. [Everything we tested](Documentation~/TESTING.md)
+FrameBoost is developed and tested on an RTX 4090 and an integrated AMD RDNA 2 GPU. FSR 4, FSR Ray Regeneration, DLSS 5 on AMD and Intel GPUs are untested. [Testing](Documentation~/TESTING.md) lists the covered configurations.
 
-## Problems and fixes
+## Troubleshooting
 
-| Problem | Try this |
+| Problem | Solution |
 |---|---|
-| Nothing happens at all | Open **Tools > FrameBoost > Setup** and fix what is red. |
-| No DLSS | The menu says why. You need an RTX card and a new driver. In the Editor there is never DLSS, build the game. |
-| No Frame Generation | Choose it in the menu and start the game again. Also switch on "Hardware-accelerated GPU scheduling" in Windows. |
-| Frame Generation is on, but the game isn't smoother | Click on the game window. NVIDIA pauses it when another window is in front. |
-| I can only switch on path tracing | Tick **Ray tracing in builds** in **Tools > FrameBoost > Setup** and build again. |
-| The game stands still when I switch on ray tracing on an AMD card | The driver prepares the ray programs. That happens once for each computer and takes [a few seconds](Documentation~/RAY_TRACING.md#first-start-on-amd-cards). |
+| Nothing happens | Open **Tools > FrameBoost > Setup** and fix whatever is red. |
+| No DLSS | The menu shows the reason. DLSS needs an RTX card, a recent driver and a build. It never runs in the Editor. |
+| No Frame Generation | Select it in the menu and restart the game. Also enable "Hardware-accelerated GPU scheduling" in Windows. |
+| Frame Generation is on, but the game isn't smoother | Click the game window. NVIDIA pauses Frame Generation when the window loses focus. |
+| Path tracing is the only ray tracing option | Tick **Ray tracing in builds** in **Tools > FrameBoost > Setup** and rebuild. |
+| The game freezes briefly when ray tracing is turned on (AMD) | The driver is compiling shaders. This happens once per PC and takes [a few seconds](Documentation~/RAY_TRACING.md#first-start-on-amd-cards). |
 | Particles are missing in reflections | Their **Ray Tracing Mode** is off. [How to change it](Documentation~/RAY_TRACING.md#particles-trails-and-lines) |
-| No DLSS and no FSR on some computers | Install the [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe). |
-| Something else | In the menu, open **Log** and click **Copy diagnostics**. It shows what runs and what failed. |
+| DLSS and FSR both missing on some PCs | Install the [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe). |
+| Anything else | Open **Log** in the menu and click **Copy diagnostics**. |
 
-## More to read
+## Documentation
 
-- [Guide](Documentation~/GUIDE.md): the menu, all settings, scripts and masks
-- [Ray tracing](Documentation~/RAY_TRACING.md): costs, materials, glass and limits
-- [Materials](Documentation~/MATERIALS.md): the library, the settings and how to make your own
-- [FrameBoost on a web page](Documentation~/WEB.md): setup, speed and limits
-- [Testing](Documentation~/TESTING.md): what we tested, with all numbers
-- [Architecture](Documentation~/ARCHITECTURE.md) and [conventions](Documentation~/CONVENTIONS.md): how the code works
-- [Working on FrameBoost](AGENTS.md): start here when you or your coding agent want to change something
+- [Guide](Documentation~/GUIDE.md): menu, settings, scripting API, masks
+- [Ray tracing](Documentation~/RAY_TRACING.md): performance, materials, glass, limitations
+- [Materials](Documentation~/MATERIALS.md): the library and making your own
+- [Web](Documentation~/WEB.md): WebGPU setup and limits
+- [Testing](Documentation~/TESTING.md): covered configurations and how to run the tests
+- [Architecture](Documentation~/ARCHITECTURE.md) and [conventions](Documentation~/CONVENTIONS.md): for working on the code
 - [Changelog](CHANGELOG.md)
 
-The sample **Artifact Bench** is a scene full of things that are hard for upscalers. You find it in the Package Manager, in the tab **Samples** of FrameBoost.
+The **Artifact Bench** sample is a test scene for upscalers. You'll find it in the Package Manager, on FrameBoost's **Samples** tab.
 
-## This project comes as it is
+## Contributing
 
-There is no warranty, and nobody promises updates, fixes or answers. If something doesn't work on your card, or something is missing, please build it yourself. You have all the code. Make a fork and share it if you like.
+Help is especially useful with:
 
-These would be nice to have. Nobody is working on them:
+- Testing on Radeon RX 6000, 7000 and 9000, and on RTX cards other than the 4090
+- Wind animation for vegetation in the ray tracing scene, which is currently static
+- Visual Effect Graph support in the ray tracing scene
+- Sharper shadows from many small lights, which the denoiser currently blurs
 
-- Tests on other cards: Radeon RX 6000, 7000 and 9000, and any RTX that isn't a 4090.
-- Plants that move in the wind, for the rays. Now they stand still.
-- Effects from the Visual Effect Graph, for the rays.
-- Sharp shadows of many small lamps. Our noise filter makes them soft.
-- ReSTIR. We tried it and took it out again, because the picture flickered more in most scenes. [What we found](Documentation~/TESTING.md#restir)
+### Development setup
 
-## AI in this project
+1. Create a URP project with Unity 6000.7 on Windows, with Direct3D 12 as the first graphics API.
+2. Clone this repository and add it with **+ > Install package from disk** in the Package Manager.
+3. [Enable the tests](Documentation~/TESTING.md#editor-tests) in the project's manifest.
 
-We use AI to write and test FrameBoost. We would not have the time and the money to make a project of this size without it. It also makes the code better, because it reads and tests everything much more often than we could. People decide what gets built, look at the pictures and publish every version.
+[Architecture](Documentation~/ARCHITECTURE.md) explains the code. Read [Conventions](Documentation~/CONVENTIONS.md) before you touch jitter, motion vectors, depth or matrices. The C++ plugin is in `src~` and has [its own build steps](Documentation~/TESTING.md#native-plugin).
 
-## Pictures
+### Pull requests
 
-The scenes in the pictures are not in the package. We changed some of their materials and lights.
+- Run the EditMode tests, then try your change in the Editor and in a build. DLSS, Reflex, Frame Generation and DLSS 5 only run in a build.
+- Move the camera and check the edges. Most mistakes only show up in motion.
+- Test ray tracing changes on both an AMD and an NVIDIA card, at the same resolution, with everything enabled, and while the scene changes at runtime. Read [Pitfalls](Documentation~/ARCHITECTURE.md#pitfalls) first.
+- Add a line to the [changelog](CHANGELOG.md).
+- Every file needs its `.meta` file, except in folders ending with `~`.
+- Don't modify files from URP, NVIDIA or AMD, and never commit `nvngx_dlssnr.dll`.
+- List the graphics cards you tested on and anything you couldn't test.
+
+## Image credits
+
+The scenes in the screenshots aren't part of the package. Some of their materials and lights were changed.
 
 - Street and bar: *Amazon Lumberyard Bistro*, [NVIDIA ORCA](https://developer.nvidia.com/orca/amazon-lumberyard-bistro), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - Passage with the curtains: *Sponza* by Frank Meinl and Crytek, with work by Morgan McGuire, Kristijonas Jalnionis and [alexmalyutindev](https://github.com/alexmalyutindev/sponza-unity-urp), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
@@ -363,15 +376,15 @@ The scenes in the pictures are not in the package. We changed some of their mate
 
 ## License
 
-FrameBoost's own code has the GNU LGPL, version 3. In short:
+FrameBoost's own code is licensed under the GNU LGPL v3 with a linking exception:
 
-- You can use it for free, also in games that you sell.
-- The code of your game stays yours.
-- If you change FrameBoost and share it, you have to share your changes with the same license.
+- Free to use, including in commercial games.
+- Your game's code stays yours.
+- If you distribute a modified FrameBoost, you have to share your changes under the same license.
 
-The real terms are in [LICENSE](LICENSE). The files from NVIDIA, AMD, Unity and DLSSNR-AMD have their own licenses. They are in the same file.
+The full terms are in [LICENSE](LICENSE), along with the separate licenses for the files from NVIDIA, AMD, Unity and DLSSNR-AMD. FrameBoost comes without warranty.
 
-NVIDIA, GeForce RTX, DLSS, Reflex and Streamline belong to NVIDIA Corporation. AMD, FidelityFX and FSR belong to Advanced Micro Devices, Inc. Unity belongs to Unity Technologies.
+FrameBoost is an independent project and isn't affiliated with NVIDIA, AMD or Unity. NVIDIA, GeForce RTX, DLSS, Reflex and Streamline are trademarks of NVIDIA Corporation. AMD, FidelityFX and FSR are trademarks of Advanced Micro Devices, Inc. Unity is a trademark of Unity Technologies.
 
 ## Author
 

@@ -1,6 +1,6 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
-// Keeps the list of everything that the rays can hit: objects, materials and lights.
-// Every object goes in with the copies of its materials, see FrameBoostRayMaterial.cs.
+// The acceleration structure for all rays, plus materials and lights.
+// Every object is added with the twins of its materials, see FrameBoostRayMaterial.cs.
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -19,11 +19,11 @@ namespace FrameBoost
 {
     sealed class FrameBoostRayScene : IDisposable
     {
-        // same numbers as in FrameBoostRays.raytrace
+        // must match FrameBoostRayPrograms.hlsl
         internal const uint Visible = 1, CastsShadows = 2, OnlyIndirect = 4, CastsShadowsTwoSided = 8, GlassSeen = 16, GlassShadow = 32, StandIn = 64, NoRay = 128;
 
         bool _glass;
-        // on: glass bends the light, off: it is only see-through
+        // on: glass refracts, off: plain transparency
         internal bool Glass
         {
             get => _glass;
@@ -36,7 +36,7 @@ namespace FrameBoost
                     if (t.Key != null)
                         Copy(t.Key, t.Value);
                 foreach (Entry e in _meshes)
-                    e.mesh = null; // so the copy is made again
+                    e.mesh = null; // forces the copy to be rebuilt
                 foreach (Entry e in _characters)
                     e.mesh = null;
             }
@@ -57,7 +57,7 @@ namespace FrameBoost
         internal int FocusCount { get; private set; }
         internal readonly Vector4[] FocusAt = new Vector4[MaxFocus], FocusSize = new Vector4[MaxFocus];
 
-        // Finds the nearest glass objects that can focus the light of the sun.
+        // Finds the nearest glass objects that can cast caustics from the main light.
         internal void FindFocus(Vector3 eye)
         {
             FocusCount = 0;
@@ -94,7 +94,7 @@ namespace FrameBoost
 
         internal const int MaxGlow = 128, GlowSize = 7;
         internal int GlowCount { get; private set; }
-        internal readonly Vector4[] Glow = new Vector4[MaxGlow * GlowSize]; // read by _FB_Glow in FrameBoostRays.raytrace
+        internal readonly Vector4[] Glow = new Vector4[MaxGlow * GlowSize]; // _FB_Glow in FrameBoostRayPrograms.hlsl
         readonly float[] _glowOrder = new float[MaxGlow];
         readonly Vector4[] _found = new Vector4[MaxGlow * GlowSize];
         internal const int GroupSize = 8;
@@ -103,9 +103,9 @@ namespace FrameBoost
 
         readonly Dictionary<(Mesh, int), List<Bounds>> _lamps = new();
 
-        // String lights are often one big mesh with a lot of air in between. This splits it into a box for each lamp.
-        // The mesh is on the graphics card, so the answer comes a few frames later.
-        // shortcut: we read each mesh only once. If a script changes the mesh later, the boxes stay the same.
+        // String lights are often one big mesh that is mostly air. This splits it into one box per lamp.
+        // The mesh is on the GPU, so the readback arrives a few frames later.
+        // shortcut: each mesh is read only once. If a script changes it later, the boxes stay the same.
         List<Bounds> Lamps(Mesh mesh, int sub, float scale)
         {
             if (_lamps.TryGetValue((mesh, sub), out List<Bounds> lamps))
@@ -135,7 +135,7 @@ namespace FrameBoost
         const float LampCell = 0.5f; // in meters
         const int MaxLamps = 1024;
 
-        // Puts every triangle into a cell of a grid. Each cell with triangles makes one box.
+        // Sorts the triangles into a grid. Each cell with triangles becomes one box.
         internal static void Split(byte[] triangles, int wide, int first, NativeArray<byte> vertices, int stride, int at, float cell, List<Bounds> lamps)
         {
             var cells = new Dictionary<Vector3Int, Bounds>();
@@ -150,7 +150,7 @@ namespace FrameBoost
                 box.Encapsulate(c);
                 cells[key] = box;
                 if (cells.Count > MaxLamps)
-                    return; // this is a glowing landscape and not a lamp
+                    return; // an emissive landscape, not a lamp
 
                 Vector3 Corner(int n) => MemoryMarshal.Read<Vector3>(vertices.AsReadOnlySpan().Slice((first
                     + (wide == 2 ? BitConverter.ToUInt16(triangles, t + n * 2) : BitConverter.ToInt32(triangles, t + n * 4))) * stride + at, 12));
@@ -158,7 +158,7 @@ namespace FrameBoost
             lamps.AddRange(cells.Values);
         }
 
-        // Finds the brightest glowing objects around the camera, so the rays can aim at them.
+        // Finds the brightest emitters around the camera, so that rays can be aimed at them.
         internal void FindGlow(Vector3 eye)
         {
             GlowCount = 0;
@@ -171,7 +171,7 @@ namespace FrameBoost
             GroupGlow();
         }
 
-        // Brings lamps that are close to each other into the same group.
+        // Groups lamps that are close to each other.
         void GroupGlow()
         {
             for (int i = 0; i < GlowCount; i++)
@@ -179,7 +179,7 @@ namespace FrameBoost
             SortGlow(0, GlowCount);
             for (int i = 0; i < GlowCount; i++)
                 Array.Copy(_found, _place[i] * GlowSize, Glow, i * GlowSize, GlowSize);
-            Array.Clear(Glow, GlowCount * GlowSize, Glow.Length - GlowCount * GlowSize); // the last group can have empty places
+            Array.Clear(Glow, GlowCount * GlowSize, Glow.Length - GlowCount * GlowSize); // the last group can have empty slots
             for (int first = 0; first < GlowCount; first += GroupSize)
             {
                 int end = Mathf.Min(first + GroupSize, GlowCount);
@@ -204,7 +204,7 @@ namespace FrameBoost
             }
         }
 
-        // Cuts the lamps in two halves where they are the furthest apart, again and again.
+        // Splits the lamps in half along their longest axis, recursively.
         void SortGlow(int first, int count)
         {
             if (count <= GroupSize)
@@ -249,7 +249,7 @@ namespace FrameBoost
         {
             Vector3 at = place.MultiplyPoint3x4(b.center), x = place.GetColumn(0) * b.extents.x, y = place.GetColumn(1) * b.extents.y,
                 z = place.GetColumn(2) * b.extents.z;
-            float least = Mathf.Max(x.magnitude, Mathf.Max(y.magnitude, z.magnitude)) * 0.01f + 1e-4f; // flat things need a bit of thickness
+            float least = Mathf.Max(x.magnitude, Mathf.Max(y.magnitude, z.magnitude)) * 0.01f + 1e-4f; // flat objects need some thickness
             if (x.magnitude < least) x = Vector3.Cross(y, z).normalized * least;
             if (y.magnitude < least) y = Vector3.Cross(z, x).normalized * least;
             if (z.magnitude < least) z = Vector3.Cross(x, y).normalized * least;
@@ -257,10 +257,10 @@ namespace FrameBoost
             if (volume == 0)
                 return true;
             if (Mathf.Abs(volume) > 2.5f)
-                return false; // more than 20 cubic meters, most of that is air
+                return false; // over 20 cubic meters, most of that is air
             Vector3 rowX = Vector3.Cross(y, z) / volume, rowY = Vector3.Cross(z, x) / volume, rowZ = Vector3.Cross(x, y) / volume, to = eye - at;
             if (Mathf.Abs(Vector3.Dot(rowX, to)) < 1 && Mathf.Abs(Vector3.Dot(rowY, to)) < 1 && Mathf.Abs(Vector3.Dot(rowZ, to)) < 1)
-                return true; // we are inside of it, like in a sky dome, so aiming doesn't help
+                return true; // the camera is inside, as with a sky dome, so aiming doesn't help
             float size = x.sqrMagnitude + y.sqrMagnitude + z.sqrMagnitude;
             float power = glow * 2 * (Vector3.Cross(x, y).magnitude + Vector3.Cross(y, z).magnitude + Vector3.Cross(z, x).magnitude),
                 order = power / (to.sqrMagnitude + size);
@@ -285,12 +285,12 @@ namespace FrameBoost
 
         static Vector4 V(Vector3 v, float w) => new(v.x, v.y, v.z, w);
 
-        internal const int MaxInside = 31; // the shader only has 5 bits for this number
+        internal const int MaxInside = 31; // the shader has 5 bits for this index
         internal readonly Vector4[] Inside = new Vector4[(MaxInside + 1) * 2];
         internal bool HasInside { get; private set; }
         bool _toldInside;
 
-        // Every different setting gets a number. Materials with the same setting share it.
+        // Each distinct setting gets an index. Materials with the same setting share it.
         void NumberInside()
         {
             int count = 0;
@@ -337,8 +337,8 @@ namespace FrameBoost
 
         bool IsGlass(Material m) => _glass && m.HasFloat(s_ior);
 
-        internal int Layers = ~0; // rays ignore objects on all other layers
-        internal int OnlyForRays; // the camera can't see these, but reflections and bounce light can
+        internal int Layers = ~0; // rays ignore objects on other layers
+        internal int OnlyForRays; // hidden from the camera, visible in reflections and bounce light
         internal bool Exists(int layer) => (Layers & 1 << layer) != 0;
 
         public bool TwoSidedShadows { get; private set; }
@@ -348,11 +348,11 @@ namespace FrameBoost
             TwoSidedShadows |= mode == ShadowCastingMode.TwoSided;
             return mode switch { ShadowCastingMode.Off => 0, ShadowCastingMode.TwoSided => CastsShadowsTwoSided, _ => CastsShadows };
         }
-        // Looking for new objects in every frame is too slow in big scenes.
-        // Most new objects are found right away, but children of other objects and lights can take up to 10 frames.
+        // Searching for new objects every frame is too slow in big scenes.
+        // Most are found right away, but children of other objects and lights can take up to 10 frames.
         const int SearchEvery = 10;
-        // We check about this many objects per frame. Big scenes check more, so that everybody gets a turn in time.
-        // Movement is different: a job checks that for all objects in every frame.
+        // Objects checked per frame. Big scenes check more, so that every object gets its turn in time.
+        // Movement is separate: a job checks all objects every frame.
         const int ObjectsPerFrame = 256;
         const int MaxLights = 256;
         const int MaterialsPerFrame = 64;
@@ -414,9 +414,9 @@ namespace FrameBoost
         readonly ComputeShader _compute;
         readonly int _skinKernel;
         readonly HashSet<Renderer> _known = new();
-        // _transforms and the two arrays below have the same order as _meshes
+        // _transforms and the two arrays below use the same order as _meshes
         readonly List<Entry> _meshes = new(), _characters = new(), _now = new();
-        readonly List<Entry> _again = new(); // characters that just got their first pose, AMD cards need them a second time
+        readonly List<Entry> _again = new(); // characters that just got their first pose, AMD cards need them built a second time
         readonly TransformAccessArray _transforms = new(256);
         NativeArray<Matrix4x4> _last = new(256, Allocator.Persistent);
         NativeArray<bool> _moved = new(256, Allocator.Persistent);
@@ -428,7 +428,7 @@ namespace FrameBoost
         Light[] _lights = Array.Empty<Light>();
         float[] _lightOrder = Array.Empty<float>();
         GraphicsBuffer _lightBuffer;
-        // every combination of keywords that FrameBoostRayHit.shader gets from us
+        // every keyword combination we use with FrameBoostRayHit.shader
         internal static readonly string[] s_kinds = { "", "FB_COAT", "FB_DETAIL", "FB_DETAIL FB_COAT", "FB_GLASS", "FB_TERRAIN" };
         readonly Material[] _kinds = new Material[s_kinds.Length];
         readonly Mesh _hidden;
@@ -437,7 +437,7 @@ namespace FrameBoost
         public RayTracingAccelerationStructure Structure => _structure;
         public GraphicsBuffer Lights => _lightBuffer;
         public int LightCount { get; private set; }
-        // The smallest Indirect Multiplier of all lights, but never more than 1.
+        // Smallest Indirect Multiplier of all lights, at most 1.
         public float LeastIndirectBaked { get; private set; }
         public float LeastIndirect { get; private set; }
 
@@ -463,8 +463,8 @@ namespace FrameBoost
             _structure = new RayTracingAccelerationStructure(new RayTracingAccelerationStructure.Settings(
                 RayTracingAccelerationStructure.ManagementMode.Manual, RayTracingAccelerationStructure.RayTracingModeMask.Everything, ~0));
 #endif
-            // One triangle for each kind of material, and no ray can see them. So a ray program always gets the same kinds.
-            // AMD's driver needs that. If the kinds change, it takes the wrong version of the program.
+            // One hidden triangle per kind of material, so that the set of kinds in a ray tracing pipeline never changes.
+            // If it does, AMD's driver picks the wrong version of the pipeline. See Pitfalls in ARCHITECTURE.md.
             _hidden = new Mesh { hideFlags = HideFlags.HideAndDontSave, vertices = new[] { Vector3.zero, Vector3.up, Vector3.right }, triangles = new[] { 0, 1, 2 } };
             for (int i = 0; i < _kinds.Length; i++)
             {
@@ -505,7 +505,7 @@ namespace FrameBoost
         public void Update(CommandBuffer cmd, Camera camera, Light sun)
         {
             _frame++;
-            // Remove old objects before we add new ones. Unity can give the number of a deleted object to a new one.
+            // Remove old objects before adding new ones. Unity can reuse the id of a destroyed object.
             for (int i = _meshes.Count - 1; i >= 0; i--)
             {
                 if (!IsGone(_meshes[i]))
@@ -711,13 +711,13 @@ namespace FrameBoost
 
         static Transform Root(SkinnedMeshRenderer r) => r.rootBone != null ? r.rootBone : r.transform;
 
-        // The vertices of a character belong to its root bone and have no scale in them.
+        // Skinned vertices are relative to the root bone, without its scale.
         // Renderer.localToWorldMatrix would be wrong here, unless the character has no bones.
         static Matrix4x4 Place(Renderer r)
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
             if (r is SkinnedMeshRenderer)
-                return r.transform.localToWorldMatrix; // that is how BakeMesh wants it
+                return r.transform.localToWorldMatrix; // matches BakeMesh
 #endif
             if (r is not SkinnedMeshRenderer s || s.sharedMesh == null || s.sharedMesh.bindposeCount == 0)
                 return r.localToWorldMatrix;
@@ -745,7 +745,7 @@ namespace FrameBoost
                 QualitySettings.lodBias);
         }
 
-        // Returns the level of detail. lods.Length means too small to draw.
+        // Returns the LOD index. lods.Length means culled.
         internal static int Lod(LOD[] lods, float size, Vector3 at, Camera camera, float bias)
         {
             float distance = Vector3.Distance(at, camera.transform.position);
@@ -764,7 +764,7 @@ namespace FrameBoost
         static bool IsTwoSided(Material m) => m.HasProperty("_Cull") && m.GetFloat("_Cull") == (float)CullMode.Off;
         bool OnlyBack(Material m) => m.HasProperty("_Cull") && m.GetFloat("_Cull") == (float)CullMode.Front && !IsGlass(m);
 
-        // The camera draws see-through things later, so its rays have to ignore them. All other rays see them.
+        // The camera draws transparents later, so primary rays have to skip them. All other rays see them.
         uint MaskFor(Material m, uint mask)
         {
             if (IsGlass(m))
@@ -811,7 +811,7 @@ namespace FrameBoost
         }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
-        // On a web page the rays need the triangles in normal memory, so Unity calculates the pose there.
+        // On the web, rays need the triangles in CPU memory, so Unity calculates the pose there.
         void AddSkinned(Entry e, SkinnedMeshRenderer r, Mesh mesh)
         {
             e.skin = new Skin();
@@ -883,7 +883,7 @@ namespace FrameBoost
                     layer = r.gameObject.layer,
                     subMeshFlags = SubMesh(m),
                     enableTriangleCulling = !IsTwoSided(m) && !IsGlass(m),
-                    frontTriangleCounterClockwise = OnlyBack(m) != e.mirrored, // a mirrored character has its triangles the wrong way around
+                    frontTriangleCounterClockwise = OnlyBack(m) != e.mirrored, // mirroring flips the winding
                     rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry,
                 };
                 e.handles.Add(_structure.AddInstance(config, e.matrix));
@@ -963,7 +963,7 @@ namespace FrameBoost
         static Texture Map(Material m, int id) => m.HasTexture(id) ? m.GetTexture(id) : null;
         static float Number(Material m, int id, float otherwise) => m.HasFloat(id) ? m.GetFloat(id) : otherwise;
 
-        // like Material.mainTexture, but without an error if there is no texture
+        // like Material.mainTexture, but without an error if there is none
         static int MainMap(Shader shader)
         {
             for (int i = 0; i < shader.GetPropertyCount(); i++)
@@ -997,7 +997,7 @@ namespace FrameBoost
             twin.SetFloat(s_metallic, Number(m, s_metallic, 0));
             twin.SetFloat(s_smoothness, Number(m, s_smoothness, 0));
             twin.SetFloat(s_cutoff, Number(m, s_cutoff, 0.5f));
-            // URP turns emission off with a keyword, the color can still be there
+            // URP turns emission off with a keyword, the color can still be set
             bool emits = m.HasColor(s_emissionColor) && m.IsKeywordEnabled("_EMISSION");
             Texture emission = emits ? Map(m, s_emissionMap) : null;
             if (emission != null)
@@ -1018,7 +1018,7 @@ namespace FrameBoost
                 || m.GetTag("UniversalMaterialType", false) == "Unlit";
             int seeThrough = !IsTransparent(m) ? 0 : Number(m, s_dstBlend, 0) == (float)BlendMode.One ? 2
                 : Number(m, s_srcBlend, 0) == (float)BlendMode.DstColor ? 3 : 1;
-            // particles have their color in the mesh, URP's Lit ignores it
+            // particles have their color in the mesh, URP's Lit ignores vertex colors
             twin.SetVector(s_kind, new Vector4(unlit ? 1 : 0, specular ? 1 : 0, seeThrough, name.Contains("Particles") || name.StartsWith("Sprites/") ? 1 : 0));
             CopyDetail(m, twin);
             copy.glass = IsGlass(m);
@@ -1049,7 +1049,7 @@ namespace FrameBoost
             copy.FindGlow(unlit);
         }
 
-        // Only copy what the Inspector of URP's Lit has turned on.
+        // Only copy what is enabled in the Inspector of URP's Lit.
         static void CopyDetail(Material m, Material twin)
         {
             bool scaled = m.IsKeywordEnabled("_DETAIL_SCALED"), detail = scaled || m.IsKeywordEnabled("_DETAIL_MULX2");
@@ -1145,7 +1145,7 @@ namespace FrameBoost
                 _lightData[LightCount++] = d;
             }
             Cookies.End(cmd);
-            // Don't remove this. With exactly one light, that light goes out after a while on an RTX 4090. A second black light fixes it.
+            // Don't remove. With exactly one light, that light goes out after a while on an RTX 4090. A second black light fixes it.
             if (LightCount == 1)
                 _lightData[LightCount++] = default;
             cmd.SetBufferData(_lightBuffer, _lightData, 0, 0, Mathf.Max(1, LightCount));

@@ -1,7 +1,7 @@
-// Starts nvngx_dlssnr.dll, the file for DLSS 5. We build this as nvngx.dll, because NVIDIA's file checks the name of the DLL that calls it.
-// It asks Windows for that name, so we give the answer: GetModuleFileNameW gets replaced, only inside of that one DLL.
+// Loads nvngx_dlssnr.dll (DLSS 5). Built as nvngx.dll, because NVIDIA's DLL checks the name of its caller.
+// It gets that name from GetModuleFileNameW, which is replaced with our own version inside that one DLL.
 //
-// The names of the settings are in NVIDIA's DLL, and in the projects openNR (MIT) and OptiScaler. We didn't copy any code from them.
+// The parameter names are in NVIDIA's DLL, and in the projects openNR (MIT) and OptiScaler. No code was copied from them.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -56,7 +56,7 @@ wchar_t g_selfPath[MAX_PATH] = {};
 PFN_Create g_create = nullptr;
 PFN_Eval g_eval = nullptr;
 PFN_Release g_release = nullptr;
-// Things for the old size. The GPU may still use them, so we free them 8 calls later.
+// Resources for the old size. The GPU may still use them, so they are released 8 calls later.
 struct Retired
 {
     void* handles[kFbNrMaxPasses];
@@ -69,7 +69,7 @@ int g_retiredCount = 0;
 unsigned long long g_runs = 0;
 NgxParameter* g_params = nullptr;
 void* g_handles[kFbNrMaxPasses] = {};
-int g_passesLast = 0;                  // passes in the last frame, a new one has to start fresh
+int g_passesLast = 0;                  // passes in the last frame, additional ones have to start without history
 ID3D12Resource* g_out = nullptr;
 unsigned g_w = 0, g_h = 0;
 bool g_failed = false;
@@ -251,7 +251,7 @@ void ReleaseRetired(bool all)
 }
 }
 
-// Returns 1 if it worked. 0 means that it didn't even start.
+// Returns 1 on success, 0 if it didn't start at all.
 extern "C" __declspec(dllexport) int __cdecl FB_DLSSNR_Run(const FbNrInput* in)
 {
     if (!in || !Ensure(in->device))
@@ -267,7 +267,7 @@ extern "C" __declspec(dllexport) int __cdecl FB_DLSSNR_Run(const FbNrInput* in)
         if (g_out)
         {
             if (g_retiredCount == static_cast<int>(std::size(g_retired)))
-                ReleaseRetired(true); // the size changed too often, so free them now
+                ReleaseRetired(true); // resized too often in a row, release them now
             Retired& r = g_retired[g_retiredCount++];
             memcpy(r.handles, g_handles, sizeof(g_handles));
             r.out = g_out;
@@ -296,7 +296,7 @@ extern "C" __declspec(dllexport) int __cdecl FB_DLSSNR_Run(const FbNrInput* in)
     g_params->Set("DLSSNR.Width", width);
     g_params->Set("DLSSNR.Height", height);
     g_params->Set("DLSSNR.ScalingRatio", 1.0f);
-    // Same names and defaults as in OptiScaler. Below 0 = don't set it.
+    // Same names and defaults as in OptiScaler. Below 0 = not set.
     g_params->Set("DLSSNR.Intensity", in->intensity);
     if (in->style >= 0)
         g_params->Set("DLSSNR.Style", in->style);
@@ -329,11 +329,11 @@ extern "C" __declspec(dllexport) int __cdecl FB_DLSSNR_Run(const FbNrInput* in)
         g_params->Set("DLSSNR.MVec", in->motion);
         g_params->Set("DLSSNR.MVecSubrectWidth", in->renderWidth);
         g_params->Set("DLSSNR.MVecSubrectHeight", in->renderHeight);
-        // In pixels. NVIDIA doesn't say what it wants, so if motion looks wrong, try UV here.
+        // In pixels. NVIDIA doesn't document the unit, so if motion looks wrong, try UV here.
         g_params->Set("DLSSNR.MVecScaleX", in->mvScaleX);
         g_params->Set("DLSSNR.MVecScaleY", in->mvScaleY);
     }
-    // With more passes, DLSS 5 runs again on its own result. So copy every result back into color.
+    // With several passes, DLSS 5 runs again on its own result, so copy every result back into color.
     const int passes = in->passes < 1 ? 1 : in->passes > kFbNrMaxPasses ? kFbNrMaxPasses : in->passes;
     for (int p = 0; p < passes; ++p)
     {

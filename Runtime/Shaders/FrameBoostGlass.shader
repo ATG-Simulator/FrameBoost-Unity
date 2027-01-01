@@ -1,4 +1,4 @@
-// Real glass needs Ray tracing and the setting Glass. Without them this is just a shiny see-through surface.
+// Refraction needs ray tracing and the Glass setting. Without them this is a smooth transparent surface.
 Shader "FrameBoost/Glass"
 {
     Properties

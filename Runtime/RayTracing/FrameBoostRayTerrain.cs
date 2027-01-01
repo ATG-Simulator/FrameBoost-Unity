@@ -14,7 +14,7 @@ namespace FrameBoost
 {
     sealed class FrameBoostRayTerrain : FrameBoostRayScene.IExtra
     {
-        // Bigger terrains use every 2nd or 4th point, or the mesh gets too big for the memory.
+        // Bigger terrains use every 2nd or 4th point to keep the mesh size in check.
         const int MaxSamples = 1025;
         const int MaxLayers = 8, TreesPerFrame = 512, TreeTurns = 20, PatchesPerFrame = 8;
 
@@ -109,7 +109,7 @@ namespace FrameBoost
             Object.Destroy(_blade);
         }
 
-        // synched is true if the CPU can read the new heights already
+        // synched is true if the CPU can already read the new heights
         void OnHeights(Terrain terrain, RectInt region, bool synched) => Changed(terrain, synched);
         void OnTexture(Terrain terrain, string name, RectInt region, bool synched) => Changed(terrain, synched && name == TerrainData.HolesTextureName);
 
@@ -280,7 +280,7 @@ namespace FrameBoost
                 {
                     if (!solid[y * step, x * step])
                         continue;
-                    int a = y * width + x, b = a + width; // Unity cuts the squares in the same direction
+                    int a = y * width + x, b = a + width; // same diagonal as in Unity's terrain
                     indices[n++] = a; indices[n++] = b + 1; indices[n++] = a + 1;
                     indices[n++] = a; indices[n++] = b; indices[n++] = b + 1;
                 }
@@ -416,7 +416,7 @@ namespace FrameBoost
 
         RayTracingMeshInstanceConfig Config(Part p, uint mask) => _scene.Config(p.mesh, p.sub, p.material, mask, p.layer, RayTracingMode.DynamicTransform);
 
-        // Grass is only for reflections and bounce light. It has no shadow, like in Unity, and it doesn't move in the wind.
+        // Grass is only visible in reflections and bounce light. As in Unity, it casts no shadow. It doesn't move in the wind.
         void Grass(Tile t, Camera camera, bool search, bool moved)
         {
             DetailPrototype[] prototypes = null;
@@ -511,7 +511,7 @@ namespace FrameBoost
             {
                 _blade = new Mesh { name = "FrameBoost grass", hideFlags = HideFlags.HideAndDontSave };
                 _blade.SetVertices(new Vector3[] { new(-0.5f, 0), new(-0.5f, 1), new(0.5f, 1), new(0.5f, 0) });
-                _blade.SetNormals(new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up }); // grass gets its light like the ground below, same as in Unity
+                _blade.SetNormals(new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up }); // lit like the ground below, same as in Unity
                 _blade.SetUVs(0, new Vector2[] { new(0, 0), new(0, 1), new(1, 1), new(1, 0) });
                 _blade.SetTriangles(new[] { 0, 1, 2, 0, 2, 3 }, 0);
             }

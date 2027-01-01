@@ -1,5 +1,5 @@
-// Add this to your renderer if you want ray traced shadows, bounce light or reflections in a build. Setup does it for you.
-// It draws nothing. It only tells Unity to keep the shaders for them. Path tracing doesn't need it.
+// Add this to your renderer to get ray traced shadows, bounce light and reflections in builds. Setup can do it for you.
+// It renders nothing, it only keeps the shader variants for them. Path tracing doesn't need it.
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -15,7 +15,7 @@ namespace FrameBoost
     public sealed class FrameBoostRayTracingFeature : ScriptableRendererFeature
     {
 #if UNITY_EDITOR
-        // SelectIf alone is not enough, URP would still remove them
+        // SelectIf alone isn't enough, URP would still strip them
         [UnityEditor.ShaderKeywordFilter.SelectIf(true, keywordNames: "_MAIN_LIGHT_SHADOWS_SCREEN")]
         const bool Shadows = true;
         [UnityEditor.ShaderKeywordFilter.SelectIf(true, overridePriority: true, keywordNames: new[] { "", "_SCREEN_SPACE_OCCLUSION" })]

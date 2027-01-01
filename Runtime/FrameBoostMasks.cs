@@ -1,5 +1,5 @@
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_WEBGL
-// Draws all masks and "Rays up to" into two textures before the rays start. The textures say how much of each effect is off in a pixel.
+// Renders all masks and "Rays up to" into two textures before tracing. Each channel holds how much of an effect is off in that pixel.
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -16,7 +16,7 @@ namespace FrameBoost
 {
     sealed class FrameBoostMasks : ScriptableRenderPass, IDisposable
     {
-        // the order of the passes in FrameBoostMask.shader
+        // pass order in FrameBoostMask.shader
         const int Volume = 0, ObjectsMore = 1, ObjectsLess = 2, Floor = 3, Limit = 4;
         const int SoftSteps = 8;
         const float SearchEvery = 1; // in seconds
@@ -58,15 +58,15 @@ namespace FrameBoost
         readonly RenderTargetIdentifier[] _targets = new RenderTargetIdentifier[2];
         RenderTexture _rays, _dlss5;
 
-        /// <summary>x: shadows, y: bounce light, ambient occlusion or path tracing, z: reflections, w: noise filter. 0 = on, 1 = off</summary>
+        /// <summary>x: shadows, y: bounce light, ambient occlusion or path tracing, z: reflections, w: denoiser. 0 = on, 1 = off</summary>
         public Texture Rays => _rays;
         public Texture Dlss5 => _dlss5;
-        /// <summary>Which of the four numbers are used in this frame.</summary>
+        /// <summary>The channels in use this frame.</summary>
         public Vector4 RaysUsed { get; private set; }
-        /// <summary>False if only "Rays up to" is in the textures. Its far pixels count as sky, so the noise filter doesn't have to read them.</summary>
+        /// <summary>False if the textures only contain "Rays up to". Far pixels count as sky, so the denoiser doesn't have to sample them.</summary>
         public bool AnyMask { get; private set; }
         public bool Dlss5Used { get; private set; }
-        /// <summary>The texture is drawn with jitter, so add this when you read it.</summary>
+        /// <summary>The texture is rendered with jitter. Add this when sampling it.</summary>
         public Vector2 Jitter { get; private set; }
 
         public static FrameBoostMasks Create(FrameBoostCamera owner)
@@ -157,7 +157,7 @@ namespace FrameBoost
             }
             d.owner = this;
             d.depth = urp.cameraDepthTexture;
-            // has to be the same matrix as in FrameBoostRayTracing
+            // must match the matrix in FrameBoostRayTracing
             Matrix4x4 projection = GL.GetGPUProjectionMatrix(camera.GetProjectionMatrix(), false),
                 plain = GL.GetGPUProjectionMatrix(camera.camera.projectionMatrix, false);
             Jitter = new Vector2(plain.m02 - projection.m02, plain.m12 - projection.m12) * 0.5f;
@@ -181,7 +181,7 @@ namespace FrameBoost
 
         void Execute(PassData d, CommandBuffer cmd)
         {
-            // First the masks with "Only inside": they start with everything off. Then all others add to it.
+            // "Only Inside" masks go first and start with everything off. The others add to that.
             Vector4 rays = Vector4.zero;
             float dlss5 = 0;
             bool more = false, less = false;

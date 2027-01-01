@@ -1,126 +1,119 @@
 # Changelog
 
+## Unreleased
+
+- Rewrote the documentation and code comments. Notes for contributors are now in the README. No code changes.
+
 ## 2.4.0
 
-### New
+### Added
 
-- **54 realistic materials.** Cloth, leather, wood, metal, plastic, stone, tiles, glass, skin and more, with their pictures. They are a sample, so you only get them when you click **Import** in the Package Manager. [How to use them](Documentation~/MATERIALS.md)
-- **A simpler material.** The shader **FrameBoost/Material** looks exactly like URP's Lit and costs the same, but its Inspector has only a few settings with plain names. Clear coat is one of them.
-- **Material from Pictures.** Select the pictures that you downloaded from a texture website and click **Assets > Create > FrameBoost > Material from Pictures**.
+- Library of 54 PBR materials (cloth, leather, wood, metal, plastic, stone, tiles, glass, skin and more). It's a package sample, so it's only added to your project when you click **Import** in the Package Manager. See [Materials](Documentation~/MATERIALS.md).
+- **FrameBoost/Material** shader. Renders the same as URP's Lit at the same cost, with a simpler Inspector and optional clear coat.
+- **Assets > Create > FrameBoost > Material from Pictures** creates a material from downloaded textures.
 
 ### Changed
 
-- The sample Artifact Bench uses the new materials. Its patterns are the same.
+- The Artifact Bench sample uses the new materials.
 
 ### Fixed
 
-- Web builds could stop with the error "Specified argument was out of the range of valid values. Parameter name: subshaderIndex".
-
-Your own materials and scenes look the same as in 2.3.0.
+- Web builds could fail with "Specified argument was out of the range of valid values. Parameter name: subshaderIndex".
 
 ## 2.3.0
 
-### New
+### Added
 
-- **Rays up to.** A distance in meters for all ray effects and path tracing. Everything further away is URP's normal picture and needs no rays. It saves time in wide places, see [Only near the camera](Documentation~/RAY_TRACING.md#only-near-the-camera). It is off at first, and then the picture is the same as in 2.2.0.
+- **Rays up to** limits all ray effects and path tracing to a distance from the camera. Pixels beyond it use URP's normal rendering. Off by default. See [Limiting rays by distance](Documentation~/RAY_TRACING.md#limiting-rays-by-distance).
 
 ### Changed
 
-- The setting **Ray distance** is now called **Bounce up to**, because it only stops the bounce light. In scripts it is still `rayDistance`, and your presets keep working.
+- **Ray distance** is now called **Bounce up to** in the menu, since it only affects bounce light. The script name is still `rayDistance`, and existing presets keep working.
 
 ## 2.2.0
 
-### New
+### Added
 
-- **Web pages.** Upscaling, sharpening, ray tracing, path tracing, masks and the menu now also run in a browser with WebGPU. The upscaler there is Unity's own STP. [This page](Documentation~/WEB.md) shows how to set it up.
-
-On Windows nothing changes.
+- Web support with WebGPU: upscaling (with Unity's STP), sharpening, ray tracing, path tracing, masks and the menu. See [FrameBoost on the web](Documentation~/WEB.md).
 
 ## 2.1.0
 
-If your game uses ray tracing, the picture changes: it flickers much less, and shaded places are brighter. New effects are off until you switch them on. Without ray tracing nothing looks different.
+Ray tracing looks different after this update: much less flicker, and brighter indirect lighting. New effects are off by default. Nothing changes if you don't use ray tracing.
 
-### New
+### Added
 
-- **Glass.** The shader **FrameBoost/Glass** bends light and can be clear, colored or frosted. **Focused light** adds the bright spot behind a glass ball.
-- **Light inside materials.** Light can go through leaves and cloth, and into skin, wax and marble. You find it in the Inspector of every opaque material.
-- **Rays per pixel** and **Ray quality.** More rays make less noise and cost more time. Ray quality has four levels, from Fast to Ultra.
-- **Masks.** Put a box, a ball or another shape into the scene and choose which effects work inside it. A mask can also belong to objects, layers or tags.
-- **Ray Layers** and **Only For Rays.** You choose which objects the rays see, and you can give them objects that the camera doesn't see.
-- **Settings for more speed:** Fast rays, Solid leaves, Ray distance, Ray length, Reuse known light, and the smoothness from which things get ray traced reflections.
-- **Start settings** in the Inspector of the FrameBoost Camera. If a player changes a setting in the menu, the player's choice wins.
-
-### Better
-
-- **Much less flicker** in path tracing and bounce light. In our test street at night with many small lamps, 0.2 % of the picture flickers. In 2.0.2 it was 4.4 %. The rays now aim at glowing materials, and the noise filter is new.
-- **Materials** look right in path tracing and in reflections with all settings of URP's Lit shader. Before, rough metal was too dark, for example.
-- The rays know **detail maps, height maps, clear coat and light cookies**.
-- **Lit graphs from Shader Graph** work in a built game without an extra step.
-- Rough things reflect the light of the room when Bounce light and Reflections are both on. Before, they reflected the sky, even in a closed room.
-- AMD's files are from **FSR SDK 2.4.0**. AMD says that its AI upscaler now runs on Radeon RX 6000 cards too. We could not test that.
-- Settings that don't work together are gray in the menu, and it says why. If a script switches on DLSS Frame Generation without Reflex, FrameBoost switches Reflex on.
-
-### Fixed
-
-- On AMD cards, ray traced shadows, bounce light or the look through glass could be missing after a change of the scene. The driver mixed up two versions of the same ray program.
-- Some characters were in the wrong place or had the wrong size in shadows, reflections and path tracing.
-- Shiny things that the rays don't see turned black when ray traced reflections were on.
-- With path tracing, there were bright dots in leaves and fences far away, and single white dots in thin cracks of a model.
-- With path tracing, 1 bounce, a sun and exactly one more light, that light could go out on an RTX 4090.
-- The frame limit did nothing on AMD cards, and the menu showed Reflex there as if it worked.
-
-The reasons, and what fixed each one, are in [Faults we found](Documentation~/ARCHITECTURE.md#faults-we-found).
+- **Glass:** the **FrameBoost/Glass** shader refracts light and can be clear, tinted or frosted. **Focused light** adds caustics.
+- **Light inside materials:** translucency and subsurface scattering for leaves, cloth, skin, wax and marble, set in the Inspector of any opaque material.
+- **Rays per pixel**, and **Ray quality** presets from Fast to Ultra.
+- **Masks** that limit effects to a volume, an object, layers or a tag.
+- **Ray Layers** and **Only For Rays** to choose which objects rays can hit.
+- Performance settings: Fast rays, Solid leaves, Ray distance, Ray length, Reuse known light, and a smoothness threshold for reflections.
+- **Start settings** in the FrameBoost Camera Inspector. Choices the player makes in the menu take priority.
+- Support for detail maps, height maps, clear coat and light cookies in ray tracing.
 
 ### Changed
 
-- Light bounces twice when you start with FrameBoost. In 2.0.2 it was once, and shaded places were too dark. Set **Bounces** to 1 if you want the speed back.
-- FrameBoost only saves the settings when something changes.
-- We wrote all documents again, shorter and in simple words.
-- All licenses are in one file now, [LICENSE](LICENSE).
+- New denoiser, and rays are now aimed at emissive objects. Both reduce flicker in path tracing and bounce light considerably.
+- Ray traced materials match URP's Lit shader across all of its settings. Rough metal used to be too dark.
+- Lit Shader Graphs work in builds without an extra step.
+- With Bounce light and Reflections both on, rough surfaces reflect the room's lighting instead of the sky.
+- Updated to FSR SDK 2.4.0. According to AMD, its AI upscaler now also runs on Radeon RX 6000 cards.
+- Settings that conflict are grayed out in the menu, with the reason shown.
+- DLSS Frame Generation turns Reflex on automatically when it's enabled from a script.
+- The default is now 2 bounces instead of 1. Set **Bounces** to 1 to get the old speed back.
+- Settings are only saved when something changed.
+- All licenses are now in one file, [LICENSE](LICENSE).
+
+### Fixed
+
+- AMD: ray traced shadows, bounce light or refraction could go missing after the scene changed.
+- Some skinned characters had the wrong position or scale in shadows, reflections and path tracing.
+- Smooth objects that rays can't hit turned black with ray traced reflections on.
+- Path tracing: bright dots in distant foliage and fences, and white dots in thin cracks between triangles.
+- Path tracing with 1 bounce, a sun and exactly one other light: that light could go out on an RTX 4090.
+- The frame limit had no effect on AMD cards, and the menu showed Reflex as available there.
+
+The causes are explained in [Pitfalls](Documentation~/ARCHITECTURE.md#pitfalls).
 
 ## 2.0.2
 
-- Ray tracing now uses the **Indirect Multiplier** of your lights. Bounce light and path tracing ignored it before. With 2, a light gives twice as much bounced light, with 0 none. What the light shines on directly does not change.
-  If some of your lights have another value than 1, your picture changes.
-- **Changed:** light now bounces once instead of twice when you start with FrameBoost. That is faster: in our test room at 1920x1080 on an RTX 4090, bounce light takes 2.0 ms instead of 2.6
-  and path tracing 3.8 instead of 4.2. For better looks, set **Bounces** to 3 or 4 in the menu. Settings and presets that a player has already saved keep their value.
-- The README has pictures now.
+- Bounce light and path tracing now respect the **Indirect Multiplier** of your lights. Lighting changes if you have lights with a value other than 1.
+- The default is now 1 bounce instead of 2, which is faster. Raise **Bounces** to 3 or 4 for better quality. Saved settings and presets keep their value.
+- Added screenshots to the README.
 
 ## 2.0.1
 
-- **Projects for several platforms:** FrameBoost can stay installed when you build for Android, iOS, the web, Linux, macOS or a console. Those builds no longer contain its
-  shaders and its code for Windows. Before, they contained both, and the camera tried to start there.
-- Ray tracing no longer adds shader variants of URP to builds for other platforms.
-- Path tracing no longer covers what other render passes draw after the opaque objects, for example snow, mud or decals of your own.
-- Ray tracing no longer logs `doesn't have a texture property '_MainTex'` for materials whose shader has no texture.
-- **Changed:** the rays now skip particles, trails and lines whose **Ray Tracing Mode** is **Off**, as they already did with other objects. Unity starts with Off for them, so they
-  disappear from ray traced reflections and path traced light until you change the setting. The README shows how.
-- In Play mode, FrameBoost is off while another platform than Windows is chosen in Build Profiles. You see what the other platform gets.
-- Setup shows a build target that is not Windows as a hint, not as an error.
-- The README and the guide now say that DLSS Frame Generation needs Reflex, and in which order to switch them on.
+- FrameBoost can stay installed when you build for Android, iOS, the web, Linux, macOS or consoles. Its shaders and Windows code are no longer included in those builds, and the camera no longer tries to start there.
+- Ray tracing no longer adds URP shader variants to builds for other platforms.
+- Path tracing no longer overwrites what other passes draw after opaques, such as custom snow, mud or decals.
+- Fixed the `doesn't have a texture property '_MainTex'` log message for materials without a texture.
+- **Changed:** rays now skip particles, trails and lines whose **Ray Tracing Mode** is **Off**, like they do for other objects. Off is Unity's default for these, so they disappear from ray traced reflections and path tracing until you [change it](Documentation~/RAY_TRACING.md#particles-trails-and-lines).
+- In Play mode, FrameBoost is off while a platform other than Windows is selected in Build Profiles.
+- Setup shows a non-Windows build target as a hint instead of an error.
+- Documented that DLSS Frame Generation requires Reflex.
 
 ## 2.0.0
 
-**This version is for the Universal Render Pipeline (URP) and needs Unity 6.7. If your project uses the Built-in Render Pipeline, install the version from the branch `BiRP` instead:** `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`
+**This version is for URP and requires Unity 6.7. For the Built-in Render Pipeline, install the `BiRP` branch:** `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`
 
-- FrameBoost runs as an upscaler inside URP. You do not have to change your URP asset.
-- New: ray traced shadows, bounce light, ambient occlusion and reflections, and path tracing. They work on NVIDIA and AMD cards and are off at first. The rays also see terrain, trees, grass, particles, and materials with your own shaders.
-- New: DLSS Ray Reconstruction for the ray traced picture. AMD's FSR Ray Regeneration is built in for RX 9000 cards too, but not tested on one yet.
-- DLSS and FSR get the exposure of your scene. Bright, thin things on a dark background keep their shape with DLSS.
-- The sharpness slider now works for DLSS too.
-- DLSS model L is the default. It leaves fewer trails than K.
-- DLSS 5 runs after the upscaler and gets the colors it expects. Lamps and dark areas keep their brightness much better.
-- DLSS Frame Generation now knows where your UI is, so the UI stays clean on the pictures that it adds.
-- DLSS Frame Generation is switched off before the window size changes, as NVIDIA asks. The graphics driver could crash at that moment.
-- Setup checks the URP settings that FrameBoost needs and can fix most of them.
-- After a build, FrameBoost warns you if Unity did not put the plugin into its start list.
-- The Artifact Bench sample is made for URP.
-- Post Processing v2 and its panel are not part of this version. URP has its own post-processing.
+- FrameBoost runs as an upscaler inside URP. Your URP asset doesn't need changes.
+- New: ray traced shadows, bounce light, ambient occlusion and reflections, plus path tracing, on NVIDIA and AMD cards. Off by default. Terrain, trees, grass, particles and custom shaders are supported.
+- New: DLSS Ray Reconstruction, and experimental support for FSR Ray Regeneration on RX 9000 cards.
+- DLSS and FSR receive the scene's exposure. Thin bright details on dark backgrounds keep their shape with DLSS.
+- The sharpness slider works with DLSS too.
+- DLSS model L is the default. It ghosts less than K.
+- DLSS 5 runs after the upscaler with the color range it expects, which preserves the brightness of lights and dark areas much better.
+- DLSS Frame Generation gets a UI mask, so the UI stays clean on generated frames.
+- DLSS Frame Generation is turned off before the window is resized, as NVIDIA requires. This could crash the driver before.
+- Setup checks the URP settings FrameBoost depends on and can fix most of them.
+- A warning after the build if Unity didn't add the plugin to its preload list.
+- The Artifact Bench sample now uses URP.
+- Removed the Post Processing v2 integration, which URP doesn't use.
 
 ## 1.0.1
 
-- The version for the Built-in Render Pipeline now has its own branch, `BiRP`. Install it with this address: `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`
-- Nothing has changed in the code.
+- The Built-in Render Pipeline version now has its own branch, `BiRP`. Install it from `https://github.com/ATG-Simulator/FrameBoost-Unity.git#BiRP`
+- No code changes.
 
 ## 1.0.0
 
@@ -128,9 +121,9 @@ First public release.
 
 - AMD FSR upscaling and Frame Generation
 - NVIDIA DLSS, DLAA, DLSS Frame Generation and Reflex
-- DLSS 5 (experimental), with an `nvngx_dlssnr.dll` that you add yourself
-- DLSS 5 on AMD Radeon RX 9000 cards (experimental, not tested on such a card yet), with DLSSNR-AMD by mochizuki0323
-- Works with Mono, IL2CPP and CoreCLR builds
+- DLSS 5 (experimental), with an `nvngx_dlssnr.dll` you provide
+- DLSS 5 on AMD Radeon RX 9000 cards (experimental, untested on that hardware) using DLSSNR-AMD by mochizuki0323
+- Mono, IL2CPP and CoreCLR builds
 - Setup window that checks your project
 - In-game menu, and an optional Post Processing v2 panel
 - "Artifact Bench" sample scene

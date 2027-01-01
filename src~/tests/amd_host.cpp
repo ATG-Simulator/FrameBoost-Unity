@@ -1,13 +1,13 @@
-// Tests FrameBoostNrAmd.dll without Unity. Documentation~/TESTING.md says how to build it.
+// Tests FrameBoostNrAmd.dll without Unity. Build steps are in Documentation~/TESTING.md.
 //
-// amd_host.exe <dll> <folder with dlssnr-amd> <number of the graphics card> <mode> [frames] [w h]
-//   refuse    for all cards that are no RX 9000: it has to say why and leave the picture alone
-//   run       same input = same picture, and intensity 0 changes nothing
-//   motion    a moving picture has to look like a still one, with wrong motion it must not
-//   stress    new sizes, 1 to 10 passes, extreme settings, close and open again
-//   quit      the program ends while it is still loading
-//   close     closing while it loads has to be quick, and opening again has to work
-//   control   does something wrong on purpose, the test has to notice it
+// amd_host.exe <dll> <folder with dlssnr-amd> <GPU index> <mode> [frames] [w h]
+//   refuse    for cards other than the RX 9000 series: has to give a reason and leave the image unchanged
+//   run       same input gives the same output, and intensity 0 changes nothing
+//   motion    a moving image has to match a still one, and must not match with wrong motion vectors
+//   stress    resizing, 1 to 10 passes, extreme settings, close and reopen
+//   quit      exit while it's still loading
+//   close     closing while it loads has to be quick, and reopening has to work
+//   control   feeds it wrong input on purpose, the test has to notice
 #include "../src/fb_nr_amd_abi.h"
 #include <d3d12sdklayers.h>
 #include <dxgi1_6.h>
@@ -161,7 +161,7 @@ struct Scene
     void Motion(float right, float down)
     {
         Pixels m{rw, rh, 2, std::vector<uint16_t>((size_t)rw * rh * 2)};
-        for (size_t i = 0; i < m.v.size(); i += 2) { m.v[i] = ToHalf(right / w); m.v[i + 1] = ToHalf(down / h); } // like Unity: now minus before
+        for (size_t i = 0; i < m.v.size(); i += 2) { m.v[i] = ToHalf(right / w); m.v[i + 1] = ToHalf(down / h); } // like Unity: current minus previous
         Transfer(motion, m, true);
     }
     int Frame(uint32_t index, Pixels* in = nullptr) { return Frame(index, Picture(w, h, (int)(index % 60) * 4), in); }
@@ -285,7 +285,7 @@ int wmain(int argc, wchar_t** argv)
         else if (mode == L"motion")
         {
             CHECK(WaitReady(s, index, 600) == kFbNrAmdRan);
-            // x and y of the picture, x and y of the motion
+            // image x and y, motion x and y
             const int cases[5][4] = {{0, 0, 0, 0}, {24, 0, 24, 0}, {24, 0, -24, 0}, {0, 12, 0, 12}, {0, 12, 0, -12}};
             Pixels out[5];
             for (int i = 0; i < 5; ++i)

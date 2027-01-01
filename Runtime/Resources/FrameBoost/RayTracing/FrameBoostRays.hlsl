@@ -1,26 +1,26 @@
 #ifndef FRAMEBOOST_RAYS_INCLUDED
 #define FRAMEBOOST_RAYS_INCLUDED
 
-// The hit shader can only write here. If it reads something from the ray, AMD's RDNA 2 cards crash.
-// So we hide two numbers in the ray: its length is 1 + how wide it is, and TMin is a tiny random number.
+// The hit shader must only write to the payload. Reading from it crashes AMD's RDNA 2 cards,
+// so two values are passed in the ray itself: its length is 1 + the cone width, and TMin is a tiny random number.
 #define RANDOM_TO_TMIN 3e-5
 struct Payload
 {
-    float t;          // distance, below 0 = hit nothing
+    float t;          // distance, below 0 = miss
     uint albedoMetal; // square root of the color, metallic
     uint normal;
     uint geoNormal;
-    float smoothness; // also says what it is: 10 and more = glass, -2 and less = terrain, -100 and less = clear coat (see PackCoat)
-    uint3 more;       // see PackMore, glass uses these for other things
+    float smoothness; // also encodes the type: 10 and up = glass, -2 and below = terrain, -100 and below = clear coat (see PackCoat)
+    uint3 more;       // see PackMore, glass uses these for other values
 };
 
-// switches of the material
+// material flags
 #define NO_HIGHLIGHT 1
 #define NO_REFLECTION 2
-#define NO_SHADOW 4   // gets no shadows
+#define NO_SHADOW 4   // receives no shadows
 #define SPECULAR 8    // uses the specular workflow
 
-// Three numbers in one float, so the ray doesn't get bigger.
+// Packs three values into one float, to keep the payload small.
 float PackCoat(float strength, float coatSmoothness,
     float smoothness) { uint3 u = (uint3)(saturate(float3(smoothness, coatSmoothness, strength)) * float3(255, 127, 63) + 0.5);
     return -100.0 - (u.x | u.y << 8 | u.z << 15); }

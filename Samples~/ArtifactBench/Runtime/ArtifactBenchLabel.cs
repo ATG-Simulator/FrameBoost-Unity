@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace FrameBoost.Samples
 {
-    // The font makes a new texture when it needs more letters. Our material has to use the new one then.
+    // The font creates a new texture when it needs more glyphs, so the material has to be updated.
     [ExecuteAlways]
     [RequireComponent(typeof(TextMesh))]
     [AddComponentMenu("FrameBoost/Samples/Artifact Bench Label")]

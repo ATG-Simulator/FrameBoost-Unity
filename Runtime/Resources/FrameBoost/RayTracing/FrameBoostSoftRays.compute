@@ -1,4 +1,4 @@
-// The rays for WebGPU, a browser has no ray tracing shaders. The code is in FrameBoostRayPrograms.hlsl.
+// Compute version of the rays for WebGPU, which has no ray tracing API. The code is in FrameBoostRayPrograms.hlsl.
 #pragma only_renderers webgpu
 #pragma kernel SoftGuides GUIDES
 #pragma kernel SoftShadows
@@ -10,11 +10,11 @@
 #pragma multi_compile _ FB_COOKIES // a light has a cookie
 #pragma multi_compile _ FB_COAT // a material has a clear coat (Complex Lit)
 #pragma multi_compile _ FB_INSIDE // a material has light inside
-#pragma warning (disable : 3556 3557 4000 4714) // tips about speed, and false alarms about variables
+#pragma warning (disable : 3556 3557 4000 4714) // performance hints, and false positives about uninitialized variables
 #define FB_SOFT
 #define FB_FINE
 
-// This is what ray tracing shaders normally get from the graphics card.
+// Normally provided by the ray tracing API.
 static uint3 s_id;
 #define DispatchRaysIndex() s_id
 #define RaytracingAccelerationStructure static int
@@ -31,7 +31,7 @@ static uint3 s_id;
 GUIDE<float4> _FB_Albedo, _FB_Normal, _FB_Emission, _FB_SpecularAlbedo, _FB_Coat;
 GUIDE<uint> _FB_GeoNormal, _FB_InsideNumber;
 RWTexture2D<float4> _FB_Diffuse, _FB_Specular;
-Texture2D<float4> _FB_DiffuseBefore, _FB_SpecularBefore; // copies of the two above, with more than one ray per pixel
+Texture2D<float4> _FB_DiffuseBefore, _FB_SpecularBefore; // copies of the two above, used with more than one ray per pixel
 #define BEFORE(name) name##Before
 
 #include "FrameBoostRayPrograms.hlsl"

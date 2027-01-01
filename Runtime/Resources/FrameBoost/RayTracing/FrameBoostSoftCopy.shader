@@ -1,4 +1,4 @@
-// Copies a texture into one layer of a bigger texture, see SoftPictures in FrameBoostSoftScene.cs.
+// Copies a texture into one layer of the texture array, see SoftPictures in FrameBoostSoftScene.cs.
 Shader "Hidden/FrameBoost/SoftCopy"
 {
     SubShader
@@ -15,7 +15,7 @@ Shader "Hidden/FrameBoost/SoftCopy"
 
             Texture2D _FB_From;
             SamplerState sampler_FB_From;
-            float4 _FB_Set; // x: 1 / size, y: mip level, z: 1 = move the numbers from -1..1 to 0..1
+            float4 _FB_Set; // x: 1 / size, y: mip level, z: 1 = remap from -1..1 to 0..1
 
             float4 Triangle(uint i : SV_VertexID) : SV_Position { return float4(float2(i & 1, i >> 1) * 4 - 1, 0.5, 1); }
 

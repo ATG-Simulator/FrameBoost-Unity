@@ -4,21 +4,21 @@ using UnityEngine;
 namespace FrameBoost
 {
     /// <summary>
-    /// Lets light go through or into a material, for ray tracing and path tracing.
-    /// Translucency is for thin things like leaves, cloth and paper. Scattering is for solid things like skin, wax and marble.
-    /// It works with every opaque URP material. You also find it in the Inspector of the material.
+    /// Translucency and subsurface scattering for ray tracing and path tracing.
+    /// Translucency is for thin things like leaves, cloth and paper, scattering for solid ones like skin, wax and marble.
+    /// Works with every opaque URP material. Also available in the material's Inspector.
     /// </summary>
     public struct FrameBoostMaterial
     {
         public const string Tag = "FrameBoostInside";
 
-        /// <summary>0 to 1: how much light comes out on the other side.</summary>
+        /// <summary>0 to 1: how much light passes through to the other side.</summary>
         public float translucency;
-        /// <summary>The color of that light. It gets mixed with the Base Map.</summary>
+        /// <summary>Tint of that light, multiplied with the Base Map.</summary>
         public Color translucencyColor;
-        /// <summary>How far the light goes inside, in millimeters. 0 = off. You can use the numbers from HDRP's Diffusion Profiles.</summary>
+        /// <summary>How far light travels inside, in millimeters. 0 = off. Same values as in HDRP's Diffusion Profiles.</summary>
         public float scatteringDistance;
-        /// <summary>How far red, green and blue go, from 0 to 1. In skin, red goes the farthest.</summary>
+        /// <summary>Fraction of that distance for red, green and blue, 0 to 1. In skin, red travels farthest.</summary>
         public Color scatteringColor;
 
         /// <summary>Everything off.</summary>
@@ -26,7 +26,7 @@ namespace FrameBoost
 
         public static FrameBoostMaterial Of(Material material) => Parse(material.GetTag(Tag, false, ""));
 
-        /// <summary>Saves the values in the material.</summary>
+        /// <summary>Writes the values to the material.</summary>
         public void ApplyTo(Material material)
         {
             string s = "";

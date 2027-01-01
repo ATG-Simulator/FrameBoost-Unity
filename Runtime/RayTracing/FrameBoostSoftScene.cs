@@ -1,6 +1,6 @@
 #if UNITY_WEBGL || UNITY_EDITOR
-// A browser can't use the ray tracing cores of a graphics card. So for WebGPU we put all triangles into a tree of boxes here,
-// and FrameBoostSoftRays.hlsl looks for hits in it. The functions have the same names as in Unity's RayTracingAccelerationStructure,
+// WebGPU has no access to ray tracing hardware, so this builds a BVH over all triangles
+// and FrameBoostSoftRays.hlsl traverses it. The functions have the same names as in Unity's RayTracingAccelerationStructure,
 // so FrameBoostRayScene.cs works with both.
 using System;
 using System.Collections.Generic;
@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 
 namespace FrameBoost
 {
-    // An array that is on the graphics card too. You can take a part of it and give it back later.
+    // Array with a copy on the GPU. Ranges can be allocated and returned.
     sealed class SoftTable<T> : IDisposable where T : struct
     {
         public T[] data = new T[256];
@@ -82,7 +82,7 @@ namespace FrameBoost
 
     sealed class FrameBoostSoftScene : IDisposable
     {
-        // These have to look the same in FrameBoostSoftRays.hlsl.
+        // Must match FrameBoostSoftRays.hlsl.
         internal struct Node { public Vector3 low; public int first; public Vector3 high; public int count; }
         struct Rows { public Vector4 x, y, z; }
         struct Thing { public Rows toWorld, toObject; public int root, material; public uint mask, flags; }
@@ -93,14 +93,14 @@ namespace FrameBoost
             public int baseMap, bumpMap, glossMap, emissionMap, occlusionMap, coatMap, unused1, unused2;
         }
         const uint TwoSided = 1, Flipped = 2, Holes = 4;
-        const int MostTriangles = 1500000; // more can fill up the memory of a web page, and then the game stops
+        const int MostTriangles = 1500000; // more can exhaust the memory of a web page and crash the game
 
         // the triangles of one mesh
         sealed class Shape
         {
             public Mesh mesh;
             public int sub, users, nodes, nodeCount, triangles, triangleCount;
-            public int[] order; // which triangle of the mesh is at which place
+            public int[] order; // the triangle of the mesh at each position
             public bool waiting;
         }
 
@@ -117,10 +117,10 @@ namespace FrameBoost
         readonly List<Item> _items = new();
         readonly Stack<int> _emptyItems = new();
         readonly Dictionary<(Mesh, int), Shape> _shapes = new();
-        readonly List<Shape> _late = new(); // meshes that just came back from the graphics card
+        readonly List<Shape> _late = new(); // meshes whose readback just finished
         readonly SoftTable<Node> _nodes = new();
         readonly SoftTable<Rows> _triangles = new();
-        readonly SoftTable<Rows> _corners = new(); // same places as in _triangles
+        readonly SoftTable<Rows> _corners = new(); // same offsets as in _triangles
         readonly SoftTable<Thing> _things = new();
         readonly SoftTable<Look> _looks = new();
         readonly Dictionary<Material, (int look, int users)> _shared = new();
@@ -239,7 +239,7 @@ namespace FrameBoost
 
         static readonly VertexAttribute[] s_wanted = { VertexAttribute.Position, VertexAttribute.Normal, VertexAttribute.Tangent, VertexAttribute.TexCoord0, VertexAttribute.Color };
 
-        // Most meshes of a game are only on the graphics card. Then the answer comes a few frames later.
+        // Most meshes only exist on the GPU. In that case the readback arrives a few frames later.
         void Read(Shape s)
         {
             if (s.waiting)
@@ -390,7 +390,7 @@ namespace FrameBoost
                 uint u = Byte(c.x) | Byte(c.y) << 8 | Byte(c.z) << 16 | Byte(c.w) << 24;
                 return new Vector4(at.x, at.y, at.z, *(float*)&u);
             }
-            if (same) // like a character that moves: the tree stays, only its boxes change
+            if (same) // e.g. an animated character: keep the tree and only refit the boxes
                 for (int i = s.nodes + s.nodeCount - 1; i >= s.nodes; i--)
                 {
                     ref Node n = ref _nodes.data[i];
@@ -435,7 +435,7 @@ namespace FrameBoost
 
         const int Bins = 12, DeepEnough = 22;
 
-        // Builds the tree. It cuts the boxes into two groups, again and again, always where a ray has the least work (surface area heuristic).
+        // Builds the BVH top down with the surface area heuristic.
         internal static Node[] Split(Vector3[] low, Vector3[] high, int count, int leaf, out int[] order, out int nodeCount)
         {
             order = new int[count];
@@ -524,7 +524,7 @@ namespace FrameBoost
             return nodes;
         }
 
-        // Rounding can give one bin too many.
+        // Rounding can produce one bin too many.
         static int Bin(float at, float scale) => Mathf.Clamp((int)(at * scale), 0, Bins - 1);
 
         static void Grow(ref Bounds all, ref int n, Bounds b, int count)
@@ -549,7 +549,7 @@ namespace FrameBoost
             s_metallicMap = Shader.PropertyToID("_MetallicGlossMap"), s_specMap = Shader.PropertyToID("_SpecGlossMap"), s_emissionMap = Shader.PropertyToID("_EmissionMap"),
             s_occlusionMap = Shader.PropertyToID("_OcclusionMap"), s_coatMap = Shader.PropertyToID("_ClearCoatMap");
 
-        // Takes the values from the copy of the material (see FrameBoostRayMaterial.cs). The values of a MaterialPropertyBlock win.
+        // Reads the values from the material's twin (see FrameBoostRayMaterial.cs). A MaterialPropertyBlock takes priority.
         void Describe(int at, Material m, MaterialPropertyBlock block)
         {
             float Float(int id) => block != null && block.HasFloat(id) ? block.GetFloat(id) : m.GetFloat(id);
@@ -600,7 +600,7 @@ namespace FrameBoost
 
         Vector3[] _low = new Vector3[64], _high = new Vector3[64];
 
-        // the tree with all objects
+        // top-level tree over all objects
         void BuildTop()
         {
             if (_root >= 0)
@@ -665,7 +665,7 @@ namespace FrameBoost
         }
     }
 
-    // All textures of the scene in one texture with many layers. A browser can't let a shader choose between hundreds of separate textures.
+    // All textures of the scene in one texture array. WebGPU shaders can't index into hundreds of separate textures.
     sealed class SoftPictures : IDisposable
     {
         const int Size = 512, Mips = 10;
@@ -707,8 +707,8 @@ namespace FrameBoost
             Array.Create();
         }
 
-        // Returns the layer of this texture. signed: it has numbers below 0 in it.
-        // shortcut: layers of deleted textures stay until the scene is gone
+        // Returns the layer of this texture. signed: it contains negative values.
+        // shortcut: layers of deleted textures stay allocated until the scene is unloaded
         public int Place(Texture t, bool signed = false)
         {
             if (t == null || t == Texture2D.whiteTexture)

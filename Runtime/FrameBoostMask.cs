@@ -1,4 +1,4 @@
-// Turns ray tracing effects off (or on) in one part of the picture.
+// Turns ray tracing effects off (or on) in part of the image.
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace FrameBoost
 {
-    /// <summary>You can use several masks. Where they overlap, they add up.</summary>
+    /// <summary>Overlapping masks add up.</summary>
     [AddComponentMenu("Rendering/FrameBoost Mask")]
     public sealed class FrameBoostMask : MonoBehaviour
     {

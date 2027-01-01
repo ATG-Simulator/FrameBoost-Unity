@@ -1,4 +1,4 @@
-// Draws the masks, see FrameBoostMasks.cs. Don't move this file, it is loaded by its name.
+// Renders the masks, see FrameBoostMasks.cs. Loaded by name, don't move this file.
 Shader "Hidden/FrameBoost/Mask"
 {
     HLSLINCLUDE
@@ -24,7 +24,7 @@ Shader "Hidden/FrameBoost/Mask"
         return c;
     }
 
-    // only the part of the object that the camera sees, so the holes in leaves stay free
+    // only the visible part of the object, so holes in leaves stay unmasked
     Off FragObject(float4 at : SV_POSITION)
     {
         float seen = 1.0 / (_FB_MaskDepth[at.xy] * _FB_MaskLinear.x + _FB_MaskLinear.y);
@@ -40,8 +40,8 @@ Shader "Hidden/FrameBoost/Mask"
         Tags { "RenderPipeline" = "UniversalPipeline" }
         Cull Off ZTest Always ZWrite Off
 
-        // Is this pixel inside of the volume? Every wall behind it counts: +1 for a way out, -1 for a way in. Inside, 1 is left over.
-        // or walls that are very far away would be missing
+        // Counts the volume's faces behind the pixel: +1 when leaving the volume, -1 when entering. The sum is 1 inside.
+        // ZClip is off, otherwise distant faces would be missing.
         Pass // 0: Volume
         {
             ZClip False
@@ -85,7 +85,7 @@ Shader "Hidden/FrameBoost/Mask"
             ENDHLSL
         }
 
-        Pass // 3: Floor, if two "Only inside" masks overlap the number falls below 0
+        Pass // 3: Floor, where two "Only Inside" masks overlap the value drops below 0
         {
             Blend One One
             BlendOp Max

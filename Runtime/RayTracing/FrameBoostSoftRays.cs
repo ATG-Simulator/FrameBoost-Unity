@@ -1,6 +1,6 @@
 #if UNITY_WEBGL || UNITY_EDITOR
-// On a web page the rays run in a compute shader. The functions here have the same names as Unity's functions for ray tracing shaders,
-// so FrameBoostRayTracing.cs doesn't have to know the difference.
+// On the web, rays run in a compute shader. These functions have the same names as Unity's ray tracing API,
+// so FrameBoostRayTracing.cs works with both.
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -14,7 +14,7 @@ namespace FrameBoost
 
         public LocalKeywordSpace keywordSpace => shader.keywordSpace;
 
-        // Browsers have limits. Every graphics card for games has enough, but some phones don't.
+        // WebGPU limits. Desktop cards are fine, but some phones support less.
         internal static bool Supported => FrameBoostRuntime.OnWeb && SystemInfo.supportsComputeShaders
             && SystemInfo.supportedRandomWriteTargetCount >= 5 && SystemInfo.maxComputeBufferInputsCompute >= 6;
 
@@ -55,7 +55,7 @@ namespace FrameBoost
         {
             foreach (int k in r.kernels)
                 cmd.SetComputeTextureParam(r.shader, k, id, v);
-            // With more rays per pixel the shader adds them up. A browser can't read and write the same texture, so it reads a copy.
+            // With several rays per pixel the shader accumulates. WebGPU can't read and write the same texture, so it reads a copy.
             int before = id == s_diffuse ? s_diffuseBefore : id == s_specular ? s_specularBefore : 0;
             if (before == 0)
                 return;

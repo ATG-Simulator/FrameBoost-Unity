@@ -1,5 +1,5 @@
-// Writes FrameBoost.boot.cfg into the build. The plugin reads this file when the game starts.
-// If the player picks something else in the menu, that wins. It is saved in %LOCALAPPDATA%\FrameBoost\<exe>.cfg.
+// Writes FrameBoost.boot.cfg into the build. The plugin reads it at startup.
+// %LOCALAPPDATA%\FrameBoost\<exe>.cfg, written by the in-game menu, overrides it.
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -48,7 +48,7 @@ namespace FrameBoost.Editor
                 return;
             }
 
-            // Unity sometimes reuses this file from an older build. Then our plugin is missing in it and doesn't load at startup.
+            // Unity can reuse this file from an older build. Our plugin is then missing from it and doesn't load at startup.
             string managers = Path.Combine(Path.GetDirectoryName(outputPath) ?? "", exeName + "_Data", "globalgamemanagers");
             if (File.Exists(managers) && !Encoding.ASCII.GetString(File.ReadAllBytes(managers)).Contains(Path.GetFileNameWithoutExtension(PluginFileName)) &&
                 FrameBoostSetup.FindPluginImporter() is { isPreloaded: true })
@@ -63,7 +63,7 @@ namespace FrameBoost.Editor
             cfg.AppendLine("ffx=" + (s.enableFsr ? 1 : 0));
             cfg.AppendLine("allow_ota=" + (s.allowOta ? 1 : 0));
             cfg.AppendLine("verbose_log=" + (s.verboseLog ? 1 : 0));
-            // NVIDIA asks for a project id, so we use Unity's.
+            // Streamline requires a project id, Unity's works
             cfg.AppendLine("project_id=" + PlayerSettings.productGUID.ToString("D"));
             cfg.AppendLine("engine_version=" + Application.unityVersion);
 

@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace FrameBoost.Samples
 {
-    /// <summary>The camera goes to this object.</summary>
+    /// <summary>Camera position for a station.</summary>
     [AddComponentMenu("FrameBoost/Samples/Artifact Bench Station")]
     public sealed class ArtifactBenchStation : MonoBehaviour
     {

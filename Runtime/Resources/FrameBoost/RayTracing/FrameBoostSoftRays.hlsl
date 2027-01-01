@@ -1,26 +1,26 @@
-// Finds out what a ray hits, without ray tracing cores. For WebGPU, browsers can't use the cores yet.
-// FrameBoostSoftScene.cs puts all triangles into a tree of boxes. A ray only looks into the boxes that it touches.
-// First comes a tree with all objects, then every object has its own tree with its triangles.
+// Ray traversal for WebGPU, which has no access to ray tracing hardware.
+// FrameBoostSoftScene.cs builds the BVH: a top-level tree over all objects,
+// and one tree per object over its triangles.
 #ifndef FRAMEBOOST_SOFT_RAYS_INCLUDED
 #define FRAMEBOOST_SOFT_RAYS_INCLUDED
 
-struct SoftNode { float3 low; uint first; float3 high; uint count; }; // count 0: first and first + 1 are the two smaller boxes
+struct SoftNode { float3 low; uint first; float3 high; uint count; }; // count 0: inner node, its children are first and first + 1
 struct SoftObject
 {
     float4 toWorld[3], toObject[3];
     uint root, material, mask, flags;
 };
-// the names are the same as in FrameBoostRayHit.shader
+// same names as in FrameBoostRayHit.shader
 struct SoftMaterial
 {
     float4 baseMapST, baseColor, specColor, emissionColor;
     float4 maps, kind, more;
     float bumpScale, metallic, smoothness, cutoff;
     float occlusionStrength, coat, coatSmoothness, unused;
-    int baseMap, bumpMap, glossMap, emissionMap; // place in _FB_SoftColors or _FB_SoftData, -1 = none
+    int baseMap, bumpMap, glossMap, emissionMap; // index into _FB_SoftColors or _FB_SoftData, -1 = none
     int occlusionMap, coatMap, unused1, unused2;
 };
-struct SoftTriangle { uint4 corner[3]; }; // position, color with 8 bits each
+struct SoftTriangle { uint4 corner[3]; }; // position, color (8 bits per channel)
 struct SoftCorners { uint4 corner[3]; };   // normal, tangent, uv
 StructuredBuffer<SoftNode> _FB_SoftNodes;
 StructuredBuffer<SoftTriangle> _FB_SoftTriangles;
@@ -29,11 +29,11 @@ StructuredBuffer<SoftObject> _FB_SoftObjects;
 StructuredBuffer<SoftMaterial> _FB_SoftMaterials;
 Texture2DArray<float4> _FB_SoftColors, _FB_SoftData;
 SamplerState sampler_LinearRepeat;
-int _FB_SoftRoot; // where the tree with all objects starts, -1 = there are none
+int _FB_SoftRoot; // root of the top-level tree, -1 = empty scene
 
 #define OBJECT_TWO_SIDED 1
 #define OBJECT_FLIPPED 2
-#define OBJECT_HOLES 4 // cut out or see-through
+#define OBJECT_HOLES 4 // cutout or transparent
 
 #define RayDesc SoftRay
 struct SoftRay { float3 Origin; float TMin; float3 Direction; float TMax; };
@@ -70,7 +70,7 @@ float4 SoftColor(SoftMaterial m, SoftTriangle t, float3 w)
     return m.kind.w == 0 ? 1 : UnpackUnorm4(t.corner[0].w) * w.x + UnpackUnorm4(t.corner[1].w) * w.y + UnpackUnorm4(t.corner[2].w) * w.z;
 }
 
-// Is there a hole at this place?
+// Is there a cutout at this point?
 bool SoftHole(SoftObject object, uint found, float2 at, float random, uint number)
 {
     SoftMaterial m = _FB_SoftMaterials[object.material];
@@ -84,7 +84,7 @@ bool SoftHole(SoftObject object, uint found, float2 at, float random, uint numbe
     return (m.kind.z > 0 ? SoftCover(m, c) : c.a) <= limit;
 }
 
-// distance to a box, 1e30 = the ray misses it
+// distance to a box, 1e30 = miss
 float SoftBox(SoftNode n, float3 origin, float3 inverse, float tMin, float tMax)
 {
     float3 a = (n.low - origin) * inverse, b = (n.high - origin) * inverse, near = min(a, b), far = max(a, b);
@@ -94,7 +94,7 @@ float SoftBox(SoftNode n, float3 origin, float3 inverse, float tMin, float tMax)
 
 float3 SoftInverse(float3 d) { return 1 / (abs(d) < 1e-20 ? 1e-20 : d); }
 
-// Tells the ray what is there, same as Surface in FrameBoostRayHit.shader.
+// Fills the payload, same as Surface in FrameBoostRayHit.shader.
 void SoftSurface(inout Payload p, SoftObject object, uint found, float2 at, bool back, float t, float3 direction)
 {
     SoftMaterial m = _FB_SoftMaterials[object.material];
@@ -121,7 +121,7 @@ void SoftSurface(inout Payload p, SoftObject object, uint found, float2 at, bool
     float smoothness = m.smoothness, metallic = m.metallic, occlusion = 1;
     if (m.bumpMap >= 0)
     {
-        // the last bit of the tangent says in which direction the other one goes
+        // the last bit of the tangent is the sign of the bitangent
         float3 t = normalize(mul(toWorld, UnpackDirection(c0.y & ~1u) * w.x + UnpackDirection(c1.y & ~1u) * w.y + UnpackDirection(c2.y & ~1u) * w.z));
         float3 bt = cross(normal, t) * ((c0.y & 1) != 0 ? -1 : 1) * (determinant(toWorld) < 0 ? -1 : 1), n;
         float4 drawn = SoftRead(_FB_SoftData, m.bumpMap, uv, covered);
@@ -195,11 +195,11 @@ void SoftTrace(uint flags, uint mask, SoftRay ray, inout Payload p)
     if (_FB_SoftRoot < 0)
         return;
     uint stack[SOFT_STACK];
-    int top = 0, leave = 0;    // leave: when only this many boxes are left, we are done with this object
+    int top = 0, leave = 0;    // leave: stack size at which the current object is finished
     uint node = _FB_SoftRoot, hitTriangle = 0, hitNumber = 0, number = 0;
     float2 hitAt = 0;
     float best = ray.TMax;
-    bool hit = false, hitBack = false, inside = false; // inside: in the tree of one object
+    bool hit = false, hitBack = false, inside = false; // inside: currently in the tree of an object
     float3 origin = ray.Origin, direction = ray.Direction, inverse = SoftInverse(direction);
     SoftObject object = (SoftObject)0;
     [loop]
@@ -247,7 +247,7 @@ void SoftTrace(uint flags, uint mask, SoftRay ray, inout Payload p)
                 float3 s = origin - p0, r = cross(s, e1);
                 float2 at = float2(dot(s, q), dot(direction, r)) / det;
                 float t = dot(e2, r) / det;
-                if (at.x < -1e-5 || at.y < -1e-5 || at.x + at.y > 1.00001 || // a tiny bit more, or rays slip through between two triangles
+                if (at.x < -1e-5 || at.y < -1e-5 || at.x + at.y > 1.00001 || // slightly enlarged, otherwise rays slip through between two triangles
                      t <= ray.TMin || t >= best)
                     continue;
                 if ((object.flags & OBJECT_HOLES) != 0 && (flags & RAY_FLAG_FORCE_OPAQUE) == 0 && SoftHole(object, n.first + i, at, ray.TMin / RANDOM_TO_TMIN, number))

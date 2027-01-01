@@ -9,7 +9,7 @@ using UnityEngine.Rendering.Universal;
 
 namespace FrameBoost.Editor
 {
-    // Unity throws away shader variants that it thinks nobody uses. Ray tracing needs some of them, so we keep those.
+    // Keeps the shader variants that ray tracing needs. Unity would strip them as unused.
     sealed class FrameBoostRayTracingStripper : IShaderVariantStripper, IShaderVariantStripperScope
     {
         const string Screen = "_MAIN_LIGHT_SHADOWS_SCREEN";
@@ -18,7 +18,7 @@ namespace FrameBoost.Editor
 
         IShaderVariantStripper[] _others;
 
-        // Don't move this check into CanRemoveVariant. If we are the only stripper, that would remove every variant.
+        // Don't move this check into CanRemoveVariant. If this is the only stripper, every variant would be removed.
         public bool active => EditorUserBuildSettings.activeBuildTarget is BuildTarget.StandaloneWindows64 or BuildTarget.WebGL && FrameBoostRayTracingSetup.IsOn;
 
         public void BeforeShaderStripping(Shader shader)
@@ -38,12 +38,12 @@ namespace FrameBoost.Editor
 
         public bool CanRemoveVariant(Shader shader, ShaderSnippetData pass, ShaderCompilerData variant)
         {
-            // For shaders that aren't from URP we draw the material with one of its own passes, see FrameBoostRayMaterial.cs.
+            // Shaders from outside URP are baked with one of their own passes, see FrameBoostRayMaterial.cs.
             if (pass.passType == PassType.Meta && !Twin.IsUrps(shader))
                 return variant.shaderKeywordSet.IsEnabled(new ShaderKeyword("EDITOR_VISUALIZATION"));
             ShaderKeywordSet set = variant.shaderKeywordSet;
             bool Has(string name) => shader.keywordSpace.FindKeyword(name).isValid && set.IsEnabled(shader.keywordSpace.FindKeyword(name));
-            // A shader that only has parts for other platforms has no subshader here, like our ray shader in web builds.
+            // A shader made only for other platforms has no subshader here, like our ray tracing shader in web builds.
             if (!Twin.IsUrps(shader) && pass.pass.SubshaderIndex < shader.subshaderCount && shader.FindPassTagValue((int)pass.pass.SubshaderIndex, (int)pass.pass.PassIndex,
                 Twin.LightMode).name == Twin.SurfacePass && !Twin.CameraKeywords.Any(Has))
                 return false;
@@ -53,7 +53,7 @@ namespace FrameBoost.Editor
                 return true;
             if (ours.Contains(s_keywords[0]) && ours.Contains(s_keywords[1]))
                 return true;
-            // This is the real variant and not a copy, so put everything back.
+            // This is the live variant, not a copy, so restore it.
             foreach (string name in ours)
                 set.Disable(new ShaderKeyword(shader, name));
             if (shadows)

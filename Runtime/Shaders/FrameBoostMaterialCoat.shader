@@ -1,6 +1,6 @@
 // The passes are the ones of URP 17.7.0's ComplexLit.shader, com.unity.render-pipelines.universal copyright (c) 2020 Unity Technologies ApS,
-// Unity Companion License, see LICENSE. They are written out, because UsePass leaves the shader empty in a built game.
-// The same as FrameBoost/Material plus a clear coat. The Inspector switches to it when you turn the coat on.
+// Unity Companion License, see LICENSE. The passes are copied in full, because UsePass leaves the shader empty in builds.
+// FrameBoost/Material plus a clear coat. The Inspector switches to this shader when the coat is turned on.
 Shader "FrameBoost/Material Coat"
 {
     Properties

@@ -1,4 +1,4 @@
-// Fills the places where a mask turns an effect off. Runs after the noise filter.
+// Fills in the areas where a mask turns an effect off. Runs after the denoiser.
 Shader "Hidden/FrameBoost/RayMix"
 {
     HLSLINCLUDE
@@ -32,10 +32,10 @@ Shader "Hidden/FrameBoost/RayMix"
     {
         Tags { "RenderPipeline" = "UniversalPipeline" }
         ZTest Always ZWrite Off Cull Off
-        // Alpha gets smaller too. URP uses it to mix our reflections with its own.
+        // Alpha fades too. URP uses it to blend our reflections with its own.
         Blend SrcAlpha OneMinusSrcAlpha, Zero OneMinusSrcAlpha
 
-        Pass // 0: Value, always the same number
+        Pass // 0: Value, a constant
         {
             HLSLPROGRAM
             #pragma vertex Vert
@@ -76,7 +76,7 @@ Shader "Hidden/FrameBoost/RayMix"
             ENDHLSL
         }
 
-        Pass // 3: Raw, the rays without the noise filter
+        Pass // 3: Raw, the rays without denoising
         {
             Blend SrcAlpha OneMinusSrcAlpha, Zero One
             HLSLPROGRAM

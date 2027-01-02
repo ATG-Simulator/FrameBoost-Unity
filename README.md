@@ -54,7 +54,7 @@ Without Git, use **Code > Download ZIP** on the [`BiRP` branch](https://github.c
 FrameBoost is also on [OpenUPM](https://openupm.com):
 
 1. In **Project Settings > Package Manager**, add a scoped registry with the URL `https://package.openupm.com` and the scope `com.atg-simulator.frameboost`.
-2. In the Package Manager, use **+ > Install package by name** with the name `com.atg-simulator.frameboost` and the version `1.1.0`.
+2. In the Package Manager, use **+ > Install package by name** with the name `com.atg-simulator.frameboost` and the version `1.1.1`.
 
 Enter the version, otherwise you may get version 2, which is for URP. Don't update to version 2 in the Package Manager either. Unity 6.3 and newer mention that the package isn't signed, which is expected.
 

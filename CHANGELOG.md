@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1
 
 - Rewrote the documentation and code comments. No code changes.
 

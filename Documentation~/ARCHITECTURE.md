@@ -308,5 +308,10 @@ Problems that were hard to track down, and the code that prevents them. Check th
 | Dark edges on bumpy metal | normal maps reflecting rays into the surface | `HitSurface`, `Outside` |
 | False shadows on grass and leaves | geometric normal reconstructed from neighboring depth, which fails on thin objects | `Guides` stores the real geometric normal |
 | Web: page runs out of memory in large scenes | rays need their own copy of all triangles | cap of 1.5 million triangles, with a Console warning |
+| Web: memory grows with every camera change until the page crashes | on the web, the garbage collector doesn't free large managed arrays | large data is in `NativeArray`, and the next camera takes over the ray scene (`Keep` in `FrameBoostRayTracing`) |
+| Web: error "'R8G8B8A8_SNorm' is not supported for Render usage", objects with custom shaders missing for rays | browsers can't render to this format | `FrameBoostRayMaterial` uses `R16G16B16A16_SFloat` there |
+| Web: surfaces with custom shaders glow red for rays where the normal map tilts them | when drawing the material into textures, Unity sets `unity_SHAr` to 1 in browsers even though the property block sets it to 0 | `FrameBoostRayMaterial` also sets `unity_LightmapST` and `unity_DynamicLightmapST`, then it stays 0 |
+| Windows: materials with custom shaders are black for rays if they're visible when the first camera starts rendering | URP only sets `urp_ZBins` later in its first frame, and Unity skips draws with a missing buffer | `Draw` in `FrameBoostRayMaterial` starts one frame later |
+| Holes with the background color in tessellated surfaces while rays are on | `DispatchRays` with a camera sets `_WorldSpaceCameraPos` again, rounded differently than URP's value, so the color pass no longer matches the depth prepass | `DispatchRays` gets `null` as camera |
 | Web platform in the Editor: `IndexOutOfRangeException`, objects missing for rays | higher float precision in the Editor put a triangle into a 13th SAH bin | `Bin` clamps to 0 to 11 |
 | Path tracing slows down with many small lights | every ray tested up to 128 emitters | `GroupGlow` |

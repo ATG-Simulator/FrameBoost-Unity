@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using Unity.Collections;
 using UnityEngine;
 
 namespace FrameBoost.Editor.Tests
@@ -21,7 +22,8 @@ namespace FrameBoost.Editor.Tests
                 low[i] = Vector3.one * away + Point(spread);
                 high[i] = low[i] + (spread > 0 ? Point(spread / 10) : Vector3.one);
             }
-            FrameBoostSoftScene.Node[] tree = FrameBoostSoftScene.Split(low, high, count, 4, out int[] order, out int nodes);
+            using NativeArray<FrameBoostSoftScene.Node> tree = FrameBoostSoftScene.Split(low, high, count, 4, out NativeArray<int> order, out int nodes);
+            using NativeArray<int> _ = order;
 
             var seen = new int[count];
             for (int i = 0; i < nodes; i++)

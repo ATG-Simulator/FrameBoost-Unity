@@ -14,9 +14,10 @@ using Object = UnityEngine.Object;
 namespace FrameBoost
 {
     // Array with a copy on the GPU. Ranges can be allocated and returned.
+    // Large data is in native memory here, because on the web the garbage collector doesn't free large arrays.
     sealed class SoftTable<T> : IDisposable where T : struct
     {
-        public T[] data = new T[256];
+        public NativeArray<T> data = new(256, Allocator.Persistent);
         readonly List<(int at, int size)> _free = new(), _changed = new();
         GraphicsBuffer _buffer;
         int _end;
@@ -36,7 +37,12 @@ namespace FrameBoost
             }
             _end += size;
             if (_end > data.Length)
-                Array.Resize(ref data, Mathf.Max(_end, data.Length + data.Length / 2));
+            {
+                var bigger = new NativeArray<T>(Mathf.Max(_end, data.Length + data.Length / 2), Allocator.Persistent);
+                NativeArray<T>.Copy(data, bigger, data.Length);
+                data.Dispose();
+                data = bigger;
+            }
             return _end - size;
         }
 
@@ -77,7 +83,11 @@ namespace FrameBoost
             return _buffer;
         }
 
-        public void Dispose() => _buffer?.Dispose();
+        public void Dispose()
+        {
+            _buffer?.Dispose();
+            data.Dispose();
+        }
     }
 
     sealed class FrameBoostSoftScene : IDisposable
@@ -100,7 +110,7 @@ namespace FrameBoost
         {
             public Mesh mesh;
             public int sub, users, nodes, nodeCount, triangles, triangleCount;
-            public int[] order; // the triangle of the mesh at each position
+            public NativeArray<int> order; // the triangle of the mesh at each position
             public bool waiting;
         }
 
@@ -138,6 +148,8 @@ namespace FrameBoost
 
         public void Dispose()
         {
+            foreach (Shape s in _shapes.Values)
+                s.order.Dispose();
             _nodes.Dispose();
             _triangles.Dispose();
             _corners.Dispose();
@@ -235,6 +247,7 @@ namespace FrameBoost
             _corners.Give(s.triangles, s.triangleCount);
             _triangleCount -= s.triangleCount;
             s.nodeCount = s.triangleCount = 0;
+            s.order.Dispose();
         }
 
         static readonly VertexAttribute[] s_wanted = { VertexAttribute.Position, VertexAttribute.Normal, VertexAttribute.Tangent, VertexAttribute.TexCoord0, VertexAttribute.Color };
@@ -256,7 +269,8 @@ namespace FrameBoost
             }
             s.waiting = true;
             int left = mesh.vertexBufferCount + 1;
-            var parts = new byte[left][];
+            var parts = new NativeArray<byte>[left];
+            bool failed = false;
             for (int i = 0; i < parts.Length; i++)
             {
                 int part = i;
@@ -269,17 +283,17 @@ namespace FrameBoost
                 _reader.Dispatch(0, Mathf.Min(1024, (count + 63) / 64), (count + 65535) / 65536, 1);
                 AsyncGPUReadback.Request(copy, r =>
                 {
-                    parts[part] = r.hasError ? null : r.GetData<byte>().ToArray();
+                    failed |= r.hasError;
+                    if (!r.hasError)
+                        parts[part] = new NativeArray<byte>(r.GetData<byte>(), Allocator.Persistent);
                     copy.Dispose();
                     if (--left > 0)
                         return;
                     s.waiting = false;
-                    if (s.users == 0 || s.mesh == null || Array.IndexOf(parts, null) >= 0)
-                        return;
-                    var arrays = new NativeArray<byte>[parts.Length];
-                    for (int k = 0; k < parts.Length; k++)
-                        arrays[k] = new NativeArray<byte>(parts[k], Allocator.Temp);
-                    Fill(s, arrays[0], arrays.AsSpan(1).ToArray());
+                    if (s.users > 0 && s.mesh != null && !failed)
+                        Fill(s, parts[0], parts.AsSpan(1).ToArray());
+                    foreach (NativeArray<byte> p in parts)
+                        p.Dispose();
                 });
             }
         }
@@ -331,11 +345,10 @@ namespace FrameBoost
                 return part.baseVertex + (wide ? ((int*)index)[i] : ((ushort*)index)[i]);
             }
 
-            bool same = s.order != null && s.triangleCount == count;
+            bool same = s.order.IsCreated && s.triangleCount == count;
             if (!same)
             {
                 Empty(s);
-                s.order = null;
                 if (_triangleCount + count > MostTriangles)
                 {
                     if (!_full)
@@ -347,20 +360,22 @@ namespace FrameBoost
                 s.triangles = _triangles.Take(count);
                 _corners.Take(count);
                 s.triangleCount = count;
-                var low = new Vector3[count];
-                var high = new Vector3[count];
+                using var low = new NativeArray<Vector3>(count, Allocator.Persistent);
+                using var high = new NativeArray<Vector3>(count, Allocator.Persistent);
+                Span<Vector3> lows = low.AsSpan(), highs = high.AsSpan();
                 for (int i = 0; i < count; i++)
                 {
                     Vector3 a = Get(0, Vertex(i, 0)), b = Get(0, Vertex(i, 1)), c = Get(0, Vertex(i, 2));
-                    low[i] = Vector3.Min(a, Vector3.Min(b, c));
-                    high[i] = Vector3.Max(a, Vector3.Max(b, c));
+                    lows[i] = Vector3.Min(a, Vector3.Min(b, c));
+                    highs[i] = Vector3.Max(a, Vector3.Max(b, c));
                 }
-                Node[] tree = Split(low, high, count, 4, out s.order, out s.nodeCount);
+                using NativeArray<Node> tree = Split(lows, highs, count, 4, out s.order, out s.nodeCount);
                 s.nodes = _nodes.Take(s.nodeCount);
                 for (int i = 0; i < s.nodeCount; i++)
                 {
-                    tree[i].first += tree[i].count > 0 ? s.triangles : s.nodes;
-                    _nodes.data[s.nodes + i] = tree[i];
+                    Node n = tree[i];
+                    n.first += n.count > 0 ? s.triangles : s.nodes;
+                    _nodes.data[s.nodes + i] = n;
                 }
             }
             for (int i = 0; i < count; i++)
@@ -393,7 +408,7 @@ namespace FrameBoost
             if (same) // e.g. an animated character: keep the tree and only refit the boxes
                 for (int i = s.nodes + s.nodeCount - 1; i >= s.nodes; i--)
                 {
-                    ref Node n = ref _nodes.data[i];
+                    Node n = _nodes.data[i];
                     n.low = Vector3.positiveInfinity;
                     n.high = Vector3.negativeInfinity;
                     for (int k = n.first; k < n.first + n.count; k++)
@@ -407,6 +422,7 @@ namespace FrameBoost
                         n.low = Vector3.Min(n.low, _nodes.data[k].low);
                         n.high = Vector3.Max(n.high, _nodes.data[k].high);
                     }
+                    _nodes.data[i] = n;
                 }
             _nodes.Changed(s.nodes, s.nodeCount);
             _triangles.Changed(s.triangles, count);
@@ -436,12 +452,15 @@ namespace FrameBoost
         const int Bins = 12, DeepEnough = 22;
 
         // Builds the BVH top down with the surface area heuristic.
-        internal static Node[] Split(Vector3[] low, Vector3[] high, int count, int leaf, out int[] order, out int nodeCount)
+        // The caller has to dispose both arrays.
+        internal static NativeArray<Node> Split(ReadOnlySpan<Vector3> low, ReadOnlySpan<Vector3> high, int count, int leaf, out NativeArray<int> orders, out int nodeCount)
         {
-            order = new int[count];
+            orders = new NativeArray<int>(count, Allocator.Persistent);
+            var all = new NativeArray<Node>(Mathf.Max(1, count * 2), Allocator.Persistent);
+            Span<int> order = orders.AsSpan();
+            Span<Node> nodes = all.AsSpan();
             for (int i = 0; i < count; i++)
                 order[i] = i;
-            var nodes = new Node[Mathf.Max(1, count * 2)];
             var todo = new Stack<(int node, int from, int count, int depth)>();
             todo.Push((0, 0, count, 0));
             nodeCount = 1;
@@ -477,20 +496,20 @@ namespace FrameBoost
                         else
                             bins[b].SetMinMax(Vector3.Min(bins[b].min, low[order[i]]), Vector3.Max(bins[b].max, high[order[i]]));
                     }
-                    Bounds all = default;
+                    Bounds box = default;
                     int n = 0;
                     for (int b = Bins - 1; b > 0; b--)
                     {
-                        Grow(ref all, ref n, bins[b], amount[b]);
-                        right[b] = n * Area(all, n);
+                        Grow(ref box, ref n, bins[b], amount[b]);
+                        right[b] = n * Area(box, n);
                     }
                     n = 0;
                     float best = float.MaxValue;
                     int cut = 1;
                     for (int b = 1; b < Bins; b++)
                     {
-                        Grow(ref all, ref n, bins[b - 1], amount[b - 1]);
-                        float cost = n * Area(all, n) + right[b];
+                        Grow(ref box, ref n, bins[b - 1], amount[b - 1]);
+                        float cost = n * Area(box, n) + right[b];
                         if (cost < best && n > 0 && n < size)
                         {
                             best = cost;
@@ -521,7 +540,7 @@ namespace FrameBoost
                 todo.Push((nodeCount + 1, middle, from + size - middle, depth + 1));
                 nodeCount += 2;
             }
-            return nodes;
+            return all;
         }
 
         // Rounding can produce one bin too many.
@@ -598,8 +617,6 @@ namespace FrameBoost
             _changed = false;
         }
 
-        Vector3[] _low = new Vector3[64], _high = new Vector3[64];
-
         // top-level tree over all objects
         void BuildTop()
         {
@@ -616,8 +633,9 @@ namespace FrameBoost
             if (_count == 0)
                 return;
             _things.Take(_count);
-            if (_low.Length < _count)
-                (_low, _high) = (new Vector3[_count * 2], new Vector3[_count * 2]);
+            using var low = new NativeArray<Vector3>(_count, Allocator.Persistent);
+            using var high = new NativeArray<Vector3>(_count, Allocator.Persistent);
+            Span<Vector3> lows = low.AsSpan(), highs = high.AsSpan();
             int n = 0;
             foreach (Item item in _items)
             {
@@ -627,7 +645,7 @@ namespace FrameBoost
                 Vector3 center = item.matrix.MultiplyPoint3x4((box.low + box.high) * 0.5f), half = (box.high - box.low) * 0.5f, size = default;
                 for (int k = 0; k < 3; k++)
                     size[k] = Mathf.Abs(item.matrix[k, 0]) * half.x + Mathf.Abs(item.matrix[k, 1]) * half.y + Mathf.Abs(item.matrix[k, 2]) * half.z + 1e-5f;
-                (_low[n], _high[n]) = (center - size, center + size);
+                (lows[n], highs[n]) = (center - size, center + size);
                 Matrix4x4 back = item.matrix.inverse;
                 _things.data[n++] = new Thing
                 {
@@ -637,13 +655,15 @@ namespace FrameBoost
                     flags = item.matrix.determinant < 0 ? item.flags ^ Flipped : item.flags,
                 };
             }
-            Node[] tree = Split(_low, _high, _count, 1, out int[] order, out _rootSize);
+            using NativeArray<Node> tree = Split(lows, highs, _count, 1, out NativeArray<int> order, out _rootSize);
             _root = _nodes.Take(_rootSize);
             for (int i = 0; i < _rootSize; i++)
             {
-                tree[i].first = tree[i].count > 0 ? order[tree[i].first] : tree[i].first + _root;
-                _nodes.data[_root + i] = tree[i];
+                Node box = tree[i];
+                box.first = box.count > 0 ? order[box.first] : box.first + _root;
+                _nodes.data[_root + i] = box;
             }
+            order.Dispose();
             _nodes.Changed(_root, _rootSize);
             _things.Changed(0, _count);
         }

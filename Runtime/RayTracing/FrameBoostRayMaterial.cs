@@ -122,8 +122,15 @@ namespace FrameBoost
 
         static float Brightness(Color c) => Mathf.Max(0, 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b);
 
+        static int s_firstFrame = -1;
+
         public void Draw(Material m, bool unlit)
         {
+            // Unity skips the draw if a buffer of URP's lighting is missing (urp_ZBins). In the first frame, URP sets them after this.
+            if (s_firstFrame < 0)
+                s_firstFrame = Time.frameCount;
+            if (Time.frameCount == s_firstFrame)
+                return;
             // builds only have these passes if the renderer feature is present
             bool built = FrameBoostRayTracingFeature.InBuild;
             int surface = unlit || !built || IsUrps(m.shader) ? -1 : Pass(m, SurfacePass);
@@ -157,7 +164,8 @@ namespace FrameBoost
                         s_surfaces++;
                     size = s_surfaces > ManySurfaces ? Mathf.Max(size / 2, MinSize) : size;
                     Make(ref _surface, size, GraphicsFormat.R8G8B8A8_UNorm);
-                    Make(ref _normal, size, GraphicsFormat.R8G8B8A8_SNorm);
+                    Make(ref _normal, size, SystemInfo.IsFormatSupported(GraphicsFormat.R8G8B8A8_SNorm, GraphicsFormatUsage.Render)
+                        ? GraphicsFormat.R8G8B8A8_SNorm : GraphicsFormat.R16G16B16A16_SFloat); // browsers can't render to SNorm
                     Draw(m, pass, Vector4.zero, null, _surface, _normal);
                 }
             }
@@ -234,8 +242,9 @@ namespace FrameBoost
                 s_props.SetFloat(s_maximum, 1);
                 s_props.SetFloat(s_linear, QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 : 0);
                 // The lighting target also contains ambient light. Only the emission is needed, so turn ambient off.
+                // In browsers, unity_SHAr only stays 0 if the two lightmap vectors are set as well.
                 foreach (string sh in new[] { "unity_SHAr", "unity_SHAg", "unity_SHAb", "unity_SHBr", "unity_SHBg", "unity_SHBb", "unity_SHC",
-                    "_GlossyEnvironmentColor", "unity_SpecCube0_HDR", "_GlossyEnvironmentCubeMap_HDR" })
+                    "unity_LightmapST", "unity_DynamicLightmapST", "_GlossyEnvironmentColor", "unity_SpecCube0_HDR", "_GlossyEnvironmentCubeMap_HDR" })
                     s_props.SetVector(sh, Vector4.zero);
                 s_props.SetTexture("unity_SpecCube0", CoreUtils.blackCubeTexture);
                 s_props.SetTexture("_GlossyEnvironmentCubeMap", CoreUtils.blackCubeTexture);

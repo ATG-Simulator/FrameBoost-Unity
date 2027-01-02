@@ -433,6 +433,7 @@ namespace FrameBoost
         readonly Material[] _kinds = new Material[s_kinds.Length];
         readonly Mesh _hidden;
         int _frame, _nextMaterial, _search, _roots;
+        Camera _viewer;
 
         public RayTracingAccelerationStructure Structure => _structure;
         public GraphicsBuffer Lights => _lightBuffer;
@@ -447,6 +448,20 @@ namespace FrameBoost
         }
         public int RendererCount => _known.Count;
         public int MaterialCount => _twins.Count;
+
+        // Materials that nothing uses anymore stay until they are deleted. True if most are like that, so that a new scene is better.
+        internal bool MostlyLeftovers
+        {
+            get
+            {
+                var used = new HashSet<Material>();
+                foreach (List<Entry> list in new[] { _meshes, _characters })
+                    foreach (Entry e in list)
+                        if (e.renderer != null)
+                            used.UnionWith(e.drawn);
+                return _twins.Count > used.Count * 2 + 16;
+            }
+        }
 
         public FrameBoostRayCookies Cookies { get; }
         public int SunCookie { get; private set; }
@@ -505,6 +520,8 @@ namespace FrameBoost
         public void Update(CommandBuffer cmd, Camera camera, Light sun)
         {
             _frame++;
+            bool cut = _viewer is not null && _viewer != camera; // another camera has other layers and LODs, so check everything now
+            _viewer = camera;
             // Remove old objects before adding new ones. Unity can reuse the id of a destroyed object.
             for (int i = _meshes.Count - 1; i >= 0; i--)
             {
@@ -523,7 +540,7 @@ namespace FrameBoost
             for (int i = 0; i < SceneManager.sceneCount; i++)
                 if (SceneManager.GetSceneAt(i).isLoaded)
                     roots += SceneManager.GetSceneAt(i).rootCount;
-            bool search = --_search < 0 || roots != _roots;
+            bool search = --_search < 0 || roots != _roots || cut;
             if (search)
             {
                 _roots = roots;
@@ -543,7 +560,7 @@ namespace FrameBoost
             foreach (Entry e in _now)
                 Update(cmd, e, camera);
             _now.Clear();
-            int turns = Mathf.Clamp(_meshes.Count / ObjectsPerFrame, 1, SearchEvery);
+            int turns = cut ? 1 : Mathf.Clamp(_meshes.Count / ObjectsPerFrame, 1, SearchEvery);
             for (int i = _frame % turns; i < _meshes.Count; i += turns)
                 Update(cmd, _meshes[i], camera);
             new FindMoved { last = _last, moved = _moved }.ScheduleReadOnly(_transforms, 64).Complete();

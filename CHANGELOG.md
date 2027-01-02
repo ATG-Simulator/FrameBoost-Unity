@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.4.3
+
+### Fixed
+
+- Web: every camera change rebuilt the ray tracing scene and used more memory until the page crashed. The next camera now continues with the same scene. This also removes the stutter on Windows when a game switches cameras.
+- Web: objects with some custom shaders were missing for rays, with the error "'R8G8B8A8_SNorm' is not supported for Render usage".
+- Windows: objects with custom shaders that were visible in the first frame of the game stayed black for rays.
+- Ray tracing on Windows changed the camera position for later passes by a tiny rounding difference. Tessellated surfaces could get holes with the background color.
+
+## 2.4.2
+
+- Corrected two code comments. Nothing else changed.
+
 ## 2.4.1
 
 ### Changed

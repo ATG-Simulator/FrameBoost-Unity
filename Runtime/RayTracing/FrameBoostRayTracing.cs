@@ -11,6 +11,7 @@ using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 #if UNITY_WEBGL && !UNITY_EDITOR
 using RayTracingShader = FrameBoost.FrameBoostSoftRays;
@@ -38,7 +39,7 @@ namespace FrameBoost
             public bool mirror, sharp;
         }
 
-        readonly Camera _camera;
+        Camera _camera;
         readonly RayTracingShader _rays;
         readonly LocalKeyword _fineKeyword, _maskKeyword, _denoiseMaskKeyword, _cookieKeyword, _glassKeyword, _coatKeyword, _insideKeyword;
         readonly ComputeShader _denoise;
@@ -76,8 +77,73 @@ namespace FrameBoost
         internal Vector2Int Size => _size;
         internal FrameBoostMasks Masks;
 
+        // Building the scene is slow. When the game switches cameras, the next camera takes over the one from the last camera.
+        const int KeepFrames = 10;
+        static FrameBoostRayTracing s_kept;
+        static int s_keptAt;
+        static bool s_quitting;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void NewSession()
+        {
+            s_quitting = false;
+            Application.quitting -= Quit;
+            Application.quitting += Quit;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= Quit;
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += Quit;
+#endif
+        }
+
+        static void Quit()
+        {
+            s_quitting = true;
+            TakeKept()?.Dispose();
+        }
+
+        /// <summary>Use this instead of Dispose if another camera may continue. Without one, it's disposed after a few frames.</summary>
+        public void Keep()
+        {
+            TakeKept()?.Dispose();
+            if (s_quitting)
+            {
+                Dispose();
+                return;
+            }
+            s_kept = this;
+            s_keptAt = Time.frameCount;
+            RenderPipelineManager.endContextRendering += DropOld;
+            SceneManager.sceneUnloaded += DropUnloaded;
+        }
+
+        static FrameBoostRayTracing TakeKept()
+        {
+            FrameBoostRayTracing kept = s_kept;
+            s_kept = null;
+            RenderPipelineManager.endContextRendering -= DropOld;
+            SceneManager.sceneUnloaded -= DropUnloaded;
+            return kept;
+        }
+
+        static void DropOld(ScriptableRenderContext context, List<Camera> cameras)
+        {
+            if (Time.frameCount - s_keptAt > KeepFrames)
+                TakeKept()?.Dispose();
+        }
+
+        // Otherwise it would keep the materials of the old scene in memory.
+        static void DropUnloaded(Scene scene) => TakeKept()?.Dispose();
+
         public static FrameBoostRayTracing Create(Camera camera)
         {
+            FrameBoostRayTracing kept = TakeKept();
+            if (kept != null && !kept._scene.MostlyLeftovers)
+            {
+                kept._camera = camera;
+                kept._reset = true;
+                return kept;
+            }
+            kept?.Dispose();
 #if UNITY_WEBGL && !UNITY_EDITOR
             var soft = Resources.Load<ComputeShader>(Folder + "FrameBoostSoftRays");
             RayTracingShader rays = soft != null ? new FrameBoostSoftRays(soft) : null;
@@ -696,11 +762,13 @@ namespace FrameBoost
             cmd.ClearRenderTarget(false, true, Color.clear);
             cmd.SetRayTracingMatrixParam(_rays, "_FB_WorldToClip", d.viewProj);
             var side = (uint)(Mathf.Clamp(s.rayFocusedLightRays, 128, 1024) / Mathf.Sqrt(count));
-            cmd.DispatchRays(_rays, "FocusedLight", side, side, (uint)count, _camera);
+            cmd.DispatchRays(_rays, "FocusedLight", side, side, (uint)count, null);
         }
 
-        void Trace(CommandBuffer cmd, string rays) => cmd.DispatchRays(_rays, rays, (uint)_size.x, (uint)_size.y, 1, _camera);
-        void TraceFast(CommandBuffer cmd, string rays) => cmd.DispatchRays(_rays, rays, (uint)(_size.x + 1) / 2, (uint)(_size.y + 1) / 2, 1, _camera);
+        // Don't pass the camera to DispatchRays. Unity would set _WorldSpaceCameraPos again, with a tiny rounding difference to URP's value.
+        // Passes after this one then no longer match the depth prepass.
+        void Trace(CommandBuffer cmd, string rays) => cmd.DispatchRays(_rays, rays, (uint)_size.x, (uint)_size.y, 1, null);
+        void TraceFast(CommandBuffer cmd, string rays) => cmd.DispatchRays(_rays, rays, (uint)(_size.x + 1) / 2, (uint)(_size.y + 1) / 2, 1, null);
 
         Vector4 MaskUsed => Masks?.RaysUsed ?? Vector4.zero;
 

@@ -17,7 +17,7 @@ The package includes 54 PBR materials: cloth, leather, wood, metal, plastic, sto
 1. Open **Window > Package Management > Package Manager** and select **FrameBoost**.
 2. On the **Samples** tab, click **Import** next to **Materials**.
 
-They end up in `Assets/Samples/FrameBoost/2.4.1/Materials`. Delete whatever you don't need. Unity only includes materials in a build if a scene uses them.
+They end up in `Assets/Samples/FrameBoost/2.4.3/Materials`. Delete whatever you don't need. Unity only includes materials in a build if a scene uses them.
 
 All of them can be used in commercial games. `CREDITS.md` in the same folder lists the author and license of each file.
 

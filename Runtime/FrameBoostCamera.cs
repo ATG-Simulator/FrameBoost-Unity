@@ -6,6 +6,7 @@
 //
 // Signs and directions are documented in Documentation~/CONVENTIONS.md. Read it before changing any.
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -47,6 +48,7 @@ namespace FrameBoost
         static IntPtr s_ring;      // allocated once, never freed
         static int s_ringSlot;
         static FrameBoostCamera s_owner; // only one camera can be active
+        static readonly List<FrameBoostCamera> s_tracing = new(); // cameras with _rays
 
         internal static FrameBoostCamera Rendering { get; private set; }
 
@@ -57,6 +59,7 @@ namespace FrameBoost
         bool _upscaling, _frameGen;
         FrameGenerationPass _frameGenPass;
         FrameBoostRayTracing _rays;
+        bool _byScript; // a script renders this camera, its Camera component is off
         FrameBoostMasks _masks;
         IntPtr _frame;
         string _warned;
@@ -138,7 +141,7 @@ namespace FrameBoost
             if (s_owner == this)
                 FrameBoostRuntime.FrameGenerationOffNow();
             Deactivate();
-            ReleaseRays();
+            ReleaseRays(true);
             _masks?.Dispose();
             _masks = null;
             ReleaseTargets();
@@ -170,6 +173,7 @@ namespace FrameBoost
         {
             if (cam != _cam)
                 return;
+            _byScript |= !cam.enabled;
             FrameBoostSettings s = FrameBoostRuntime.Settings;
             UpdateRays(s);
             UpdateMasks();
@@ -235,9 +239,17 @@ namespace FrameBoost
                 ReleaseRays();
                 return;
             }
-            _rays ??= FrameBoostRayTracing.Create(_cam);
             if (_rays == null)
-                return;
+            {
+                // Some games switch cameras by turning only the Camera component off. Then OnDisable isn't called.
+                for (int i = s_tracing.Count - 1; i >= 0; i--)
+                    if (!s_tracing[i]._cam.enabled && !s_tracing[i]._byScript)
+                        s_tracing[i].ReleaseRays(true);
+                _rays = FrameBoostRayTracing.Create(_cam);
+                if (_rays == null)
+                    return;
+                s_tracing.Add(this);
+            }
             _rays.Reconstruct = false;
             _rays.RayLayers = rayLayers;
             _rays.OnlyForRays = onlyForRays;
@@ -246,10 +258,17 @@ namespace FrameBoost
             _rays.Enqueue(_cam.GetUniversalAdditionalCameraData().scriptableRenderer, effects);
         }
 
-        void ReleaseRays()
+        // forNext: another camera may continue with them
+        void ReleaseRays(bool forNext = false)
         {
-            _rays?.Dispose();
+            if (_rays == null)
+                return;
+            if (forNext)
+                _rays.Keep();
+            else
+                _rays.Dispose();
             _rays = null;
+            s_tracing.Remove(this);
         }
 
         void OnEndCamera(ScriptableRenderContext context, Camera cam)
